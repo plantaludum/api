@@ -1,0 +1,22 @@
+### Gradle ###
+.gradle/
+build/
+.kotlin/
+
+### Node (openapi-generator-cli) ###
+node_modules/
+package-lock.json
+
+### IDE ###
+.idea/
+*.iml
+.vscode/
+
+### OS ###
+.DS_Store
+
+# Local, machine-specific overrides (gpr.user / gpr.key, sdk.dir, …)
+local.properties
+
+# Keep the Gradle wrapper jar
+!gradle/wrapper/gradle-wrapper.jar
