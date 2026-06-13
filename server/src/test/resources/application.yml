@@ -1,0 +1,30 @@
+logging:
+  level:
+    org.springframework: INFO
+    org.plantaludum: DEBUG
+
+common:
+  mode: dev
+
+spring:
+  reactor:
+    context-propagation: auto
+
+  datasource:
+    url: jdbc:h2:mem:hexdemo;DB_CLOSE_DELAY=-1;DB_CLOSE_ON_EXIT=FALSE
+    username: hexdemo
+    password:
+    driverClassName: org.h2.Driver
+  h2:
+    console:
+      enabled: false
+      path: /h2-console
+
+  jackson:
+    #    deserialization.UNWRAP_ROOT_VALUE: true
+
+security:
+  jwt:
+    token:
+      secretKey: ThisIsSecretForJWTHS512SignatureAlgorithmThatMUSTHave64ByteLength
+      validityInMs: 3600000 # 1 HOUR

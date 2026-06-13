@@ -1,0 +1,71 @@
+package org.plantaludum.base.server.config
+
+import org.plantaludum.base.user.application.port.`in`.JwtAuthenticationConverter
+import org.plantaludum.common.logging.LoggerDelegate
+import org.springframework.context.annotation.Bean
+import org.springframework.context.annotation.Configuration
+import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity
+import org.springframework.security.config.annotation.web.builders.HttpSecurity
+import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity
+import org.springframework.security.config.http.SessionCreationPolicy
+import org.springframework.security.web.SecurityFilterChain
+import org.springframework.web.cors.CorsConfiguration
+import org.springframework.web.cors.CorsConfigurationSource
+import org.springframework.web.cors.UrlBasedCorsConfigurationSource
+
+
+@Configuration
+@EnableWebSecurity
+@EnableMethodSecurity
+class SecurityConfig(
+  private val jwtConverter: JwtAuthenticationConverter
+) {
+
+  val log by LoggerDelegate()
+
+  @Bean
+  fun securityFilterChain(
+    http: HttpSecurity,
+  ): SecurityFilterChain {
+    return http
+      .csrf { it.disable() }
+      .httpBasic { it.disable() }
+      .cors {}
+      .authorizeHttpRequests { it
+        .requestMatchers("/api/test/**").permitAll()
+        .requestMatchers("/api/**").authenticated()
+        .requestMatchers("/error").permitAll() // required for proper error reporting back to client
+        .requestMatchers("/actuator/**").permitAll()
+        .requestMatchers(
+          "/v3/api-docs/**",
+          "/v3/api-docs.yaml",
+          "/swagger-ui/**",
+          "/swagger-ui.html"
+        ).permitAll()
+        .anyRequest().denyAll()
+      }
+      .sessionManagement { session ->
+        session.sessionCreationPolicy(SessionCreationPolicy.STATELESS)
+      }
+      .oauth2ResourceServer { oauth2 ->
+        oauth2.jwt { jwt ->
+          jwt.jwtAuthenticationConverter(jwtConverter)
+        }
+      }
+      .build()
+  }
+
+  @Bean
+  fun corsConfigurationSource(): CorsConfigurationSource {
+    val configuration = CorsConfiguration()
+    configuration.allowedOrigins = listOf("http://localhost:4040", "http://localhost:8080", "http://localhost:8090")
+    configuration.allowedMethods = listOf("*")
+    configuration.allowedHeaders = listOf("*")
+    configuration.exposedHeaders = listOf("*")
+    configuration.allowCredentials = true
+    val source = UrlBasedCorsConfigurationSource()
+    source.registerCorsConfiguration("/**", configuration)
+    return source
+  }
+}
+

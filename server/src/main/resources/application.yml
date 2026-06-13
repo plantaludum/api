@@ -1,0 +1,56 @@
+---
+logging:
+  level:
+    org.springframework: INFO
+    org.plantaludum: DEBUG
+
+spring:
+  reactor:
+    context-propagation: auto
+  web:
+    error:
+      include-message: always
+
+  datasource:
+    url: jdbc:postgresql://localhost:5455/plantaludum
+    username: plantaludum
+    password: password
+
+  liquibase:
+    change-log: classpath:db/changelog/db.changelog-master.yaml
+
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          issuer-uri: http://localhost:8095/realms/plantaludum
+
+#  jackson:
+#    deserialization:
+#
+#    serialization:
+
+common:
+  mode: dev
+
+  jackson:
+#    deserialization.UNWRAP_ROOT_VALUE: true
+
+  mvc:
+    format:
+      date: yyyy-MM-dd
+      date-time: yyyy-MM-dd HH:mm:ss
+
+  threads:
+    virtual:
+      enabled: true
+
+#security:
+#  oauth2:
+#    resourceserver:
+#      jwt:
+#        audience:
+#  jwt:
+#    token:
+#      secretKey: ThisIsSecretForJWTHS512SignatureAlgorithmThatMUSTHave64ByteLength
+#      validityInMs: 3600000 # 1 HOUR
