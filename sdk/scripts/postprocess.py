@@ -58,6 +58,64 @@ def relax_serializer(text: str) -> str:
     )
 
 
+# Matches a generated function header and captures its parameter list. The
+# kotlin/multiplatform templates produce single-line `(...)` parameter lists.
+FUN_HEADER = re.compile(
+    r"(?:open |override |suspend |private |internal |public )*fun\s+`?\w+`?\s*\((?P<params>[^)]*)\)",
+    re.MULTILINE,
+)
+
+
+def _split_params(params: str):
+    """Split a parameter list on top-level commas (ignoring commas inside <…>)."""
+    out, depth, current = [], 0, []
+    for ch in params:
+        if ch == "<":
+            depth += 1
+        elif ch == ">":
+            depth -= 1
+        if ch == "," and depth == 0:
+            out.append("".join(current))
+            current = []
+        else:
+            current.append(ch)
+    if "".join(current).strip():
+        out.append("".join(current))
+    return out
+
+
+def strip_unnecessary_safe_calls(text: str) -> str:
+    """Drop `param?.` safe calls on required (non-null) parameters.
+
+    The kotlin/multiplatform templates emit `name?.apply { … }` when adding a query
+    parameter, even when `name` is a required, non-null value. The Kotlin compiler
+    then warns "Unnecessary safe call on a non-null receiver". We rewrite `name?.`
+    to `name.` only for parameters whose declared type is non-nullable, scoped to
+    each function body so that genuinely optional (nullable) parameters keep their
+    safe call.
+    """
+    headers = list(FUN_HEADER.finditer(text))
+    if not headers:
+        return text
+    pieces, cursor = [], 0
+    for i, header in enumerate(headers):
+        body_start = header.end()
+        body_end = headers[i + 1].start() if i + 1 < len(headers) else len(text)
+        pieces.append(text[cursor:body_start])
+        body = text[body_start:body_end]
+        for param in _split_params(header.group("params")):
+            decl = re.match(r"\s*`?(\w+)`?\s*:\s*(.+)", param.strip())
+            if not decl:
+                continue
+            name, ptype = decl.group(1), decl.group(2).strip().rstrip(",")
+            if not ptype.endswith("?"):  # non-null receiver -> the `?.` is redundant
+                body = re.sub(rf"\b{re.escape(name)}\?\.", f"{name}.", body)
+        pieces.append(body)
+        cursor = body_end
+    pieces.append(text[cursor:])
+    return "".join(pieces)
+
+
 def main():
     if len(sys.argv) < 2:
         sys.exit("usage: postprocess.py <dir> [<dir> ...]")
@@ -67,6 +125,7 @@ def main():
         for path in pathlib.Path(root).rglob("*.kt"):
             original = path.read_text()
             updated = clean(original)
+            updated = strip_unnecessary_safe_calls(updated)
             if path.name in ("ApiClient.kt", "Serializer.kt"):
                 updated = relax_serializer(updated)
             if updated != original:

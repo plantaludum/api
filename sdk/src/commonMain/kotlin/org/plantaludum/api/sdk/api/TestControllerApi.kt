@@ -69,7 +69,7 @@ open class TestControllerApi : ApiClient {
         val localVariableBody = postCarotteDto
 
         val localVariableQuery = mutableMapOf<String, List<String>>()
-        name?.apply { localVariableQuery["name"] = listOf("$name") }
+        name.apply { localVariableQuery["name"] = listOf("$name") }
         val localVariableHeaders = mutableMapOf<String, String>()
 
         val localVariableConfig = RequestConfig<kotlin.Any?>(

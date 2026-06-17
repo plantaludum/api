@@ -48,7 +48,7 @@ import org.plantaludum.api.sdk.api.UserControllerApi
  * @param tokenProvider supplies the current bearer access token, or null for none.
  * @param configure extra configuration applied to the shared [HttpClient].
  */
-class PlantaludumClient(
+open class PlantaludumClient(
     engine: HttpClientEngine? = null,
     baseUrl: String = DEFAULT_BASE_URL,
     tokenProvider: (suspend () -> String?)? = null,
