@@ -10,6 +10,8 @@ class DependencyRuleTests {
 
   val module = "user"
 
+  // user has no workflows, persistence, or outbound ports by design (see UserModuleConfig's
+  // KDoc) — only the layers actually present are declared here.
   @Test
   fun validateUserContextArchitecture() {
     HexagonalArchitecture.boundedContext("org.plantaludum.base.$module")
@@ -18,14 +20,11 @@ class DependencyRuleTests {
 
       .withAdaptersLayer("adapter")
       .incoming("in.web")
-      .outgoing("out.persistence")
-      .outgoing("out.module")
+      .incoming("in.keycloak")
       .and()
 
       .withApplicationLayer("application")
-      .workflows("workflows")
       .incomingPorts("port.in")
-      .outgoingPorts("port.out")
       .and()
       .withConfiguration("config")
       .check(
@@ -58,20 +57,6 @@ class DependencyRuleTests {
           .importPackages("org.plantaludum.base.$module..")
       )
 
-  }
-
-  @Test
-  fun testWorkflowPackageDependencies() {
-    noClasses()
-      .that()
-      .resideInAPackage("org.plantaludum.base.$module.application.workflows..")
-      .should()
-      .dependOnClassesThat()
-      .resideInAnyPackage("org.plantaludum.base.$module.adapter..")
-      .check(
-        ClassFileImporter()
-          .importPackages("org.plantaludum.base.$module..")
-      )
   }
 
   @Test

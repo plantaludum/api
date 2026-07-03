@@ -5,6 +5,7 @@ import org.plantaludum.base.taxon.application.port.`in`.GetTaxonWithIdQuery
 import org.plantaludum.base.taxon.application.port.`in`.RegisterTaxonCommand
 import org.plantaludum.base.taxon.application.port.`in`.TaxonApi
 import org.plantaludum.base.taxon.application.port.`in`.TaxonDtoIn
+import org.plantaludum.base.user.application.port.`in`.HasRole
 import org.plantaludum.common.application.error.ApplicationError
 import org.plantaludum.common.application.error.AuthorizationApplicationError
 import org.plantaludum.common.application.error.ConflictApplicationError
@@ -25,7 +26,7 @@ class TaxonController(
 ) {
 
   @PostMapping(V1TaxonPaths.REGISTER_TAXON)
-  @PreAuthorize("hasRole('ADMIN')")
+  @PreAuthorize(HasRole.ADMIN)
   suspend fun register(@RequestBody dto: TaxonDtoIn): ResponseEntity<*> =
     taxonApi.registerTaxon(RegisterTaxonCommand(dto))
       .fold({ it.toErrorResponse() }, { ResponseEntity.ok(RegisterTaxonResponse(id = it.taxonId, taxonDto = it.taxonDto)) })
