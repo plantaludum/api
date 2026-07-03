@@ -1,0 +1,74 @@
+package org.plantaludum.base.taxon.adapter.out.persistence
+
+import arrow.core.Either
+import arrow.core.raise.either
+import org.plantaludum.base.taxon.application.port.`in`.TaxonDtoIn
+import org.plantaludum.base.taxon.application.port.`in`.TaxonEvent
+import org.plantaludum.base.taxon.application.port.`in`.TaxonRegisteredEvent
+import org.plantaludum.base.taxon.application.port.`in`.TaxonRetrievedEvent
+import org.plantaludum.base.taxon.application.port.out.FindTaxonPort
+import org.plantaludum.base.taxon.application.port.out.TaxonEventPort
+import org.plantaludum.base.taxon.domain.GbifReference
+import org.plantaludum.base.taxon.domain.Lineage
+import org.plantaludum.base.taxon.domain.RegisteredTaxon
+import org.plantaludum.base.taxon.domain.ScientificName
+import org.plantaludum.base.taxon.domain.Taxon
+import org.plantaludum.base.taxon.domain.TaxonRank
+import org.plantaludum.base.taxon.domain.TaxonRef
+import org.plantaludum.common.ext.withContextIO
+import org.plantaludum.common.ext.workflowBoundary
+import org.plantaludum.common.types.ValidationErrors
+import org.plantaludum.common.workflow.ServerError
+import org.plantaludum.common.workflow.WorkflowError
+import org.plantaludum.common.workflow.WorkflowValidationError
+
+internal class TaxonPersistenceAdapter(
+    private val taxonRepository: TaxonRepository,
+) : FindTaxonPort, TaxonEventPort {
+
+    override suspend fun findById(id: Long): Either<WorkflowError, Taxon?> = withContextIO {
+        either {
+            val entity = workflowBoundary { taxonRepository.findById(id).orElse(null) } ?: return@either null
+            entity.toRegisteredTaxon().bind()
+        }
+    }
+
+    override suspend fun findByGbifUsageKey(usageKey: Long): Either<WorkflowError, Taxon?> = withContextIO {
+        either {
+            val entity = workflowBoundary { taxonRepository.findByGbifUsageKey(usageKey) } ?: return@either null
+            entity.toRegisteredTaxon().bind()
+        }
+    }
+
+    @Suppress("UNCHECKED_CAST")
+    override suspend fun <T : TaxonEvent> handle(event: T): Either<WorkflowError, T> = withContextIO {
+        either {
+            when (event) {
+                is TaxonRegisteredEvent -> {
+                    val saved = workflowBoundary { taxonRepository.save(event.taxonDto.toEntity()) }
+                    TaxonRegisteredEvent(taxonId = saved.id!!, taxonDto = event.taxonDto) as T
+                }
+                is TaxonRetrievedEvent -> raise(ServerError("TaxonRetrievedEvent is not a persistable event"))
+            }
+        }
+    }
+
+    private fun TaxonEntity.toRegisteredTaxon(): Either<WorkflowError, Taxon> =
+        either<ValidationErrors, Taxon> {
+            val scientificName = ScientificName.of(scientificNameFull, scientificNameCanonical, scientificNameAuthorship)
+            val lineage = Lineage.of(ancestors.map { TaxonRef.of(it.key, it.name, TaxonRank.valueOf(it.rank)) })
+            val gbifReference = GbifReference.of(gbifUsageKey, gbifNubKey, gbifParentKey, gbifAcceptedKey)
+            RegisteredTaxon.of(id!!, scientificName, lineage, gbifReference)
+        }.mapLeft { WorkflowValidationError(it) }
+
+    private fun TaxonDtoIn.toEntity(): TaxonEntity = TaxonEntity(
+        scientificNameFull = scientificName.full,
+        scientificNameCanonical = scientificName.canonical,
+        scientificNameAuthorship = scientificName.authorship,
+        gbifUsageKey = gbifReference.usageKey,
+        gbifNubKey = gbifReference.nubKey,
+        gbifParentKey = gbifReference.parentKey,
+        gbifAcceptedKey = gbifReference.acceptedKey,
+        ancestors = lineage.map { TaxonAncestorRecord(it.key, it.name, it.rank) }.toSet(),
+    )
+}

@@ -1,0 +1,43 @@
+package org.plantaludum.base.taxon.application.workflows
+
+import arrow.core.Either
+import arrow.core.raise.either
+import org.plantaludum.base.taxon.application.port.`in`.ClassificationDtoOut
+import org.plantaludum.base.taxon.application.port.`in`.GbifReferenceDtoOut
+import org.plantaludum.base.taxon.application.port.`in`.GetTaxonWithIdQuery
+import org.plantaludum.base.taxon.application.port.`in`.TaxonDtoOut
+import org.plantaludum.base.taxon.application.port.`in`.TaxonNotFoundError
+import org.plantaludum.base.taxon.application.port.`in`.TaxonRetrievedEvent
+import org.plantaludum.base.taxon.application.port.out.FindTaxonPort
+import org.plantaludum.base.taxon.domain.Taxon
+import org.plantaludum.common.application.error.ApplicationError
+
+internal class GetTaxonUseCase(
+  private val findTaxonPort: FindTaxonPort,
+) {
+  suspend fun execute(query: GetTaxonWithIdQuery): Either<ApplicationError, TaxonRetrievedEvent> =
+    either {
+      val taxon = findTaxonPort.findById(query.taxonId).mapLeft { it.toApplicationError() }.bind()
+        ?: raise(TaxonNotFoundError("No taxon found for id ${query.taxonId}"))
+      TaxonRetrievedEvent(taxonDto = taxon.toDtoOut())
+    }
+
+  private fun Taxon.toDtoOut(): TaxonDtoOut = TaxonDtoOut(
+    id = id.value,
+    scientificName = scientificName.full.value,
+    classification = ClassificationDtoOut(
+      kingdom = lineage.kingdom?.name?.value,
+      phylum = lineage.phylum?.name?.value,
+      clazz = lineage.clazz?.name?.value,
+      order = lineage.order?.name?.value,
+      family = lineage.family?.name?.value,
+      genus = lineage.genus?.name?.value,
+    ),
+    gbifReference = GbifReferenceDtoOut(
+      usageKey = gbifReference.usageKey,
+      nubKey = gbifReference.nubKey,
+      parentKey = gbifReference.parentKey,
+      acceptedKey = gbifReference.acceptedKey,
+    ),
+  )
+}

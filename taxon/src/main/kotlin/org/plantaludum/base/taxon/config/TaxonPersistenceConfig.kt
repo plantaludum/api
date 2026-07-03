@@ -1,0 +1,15 @@
+package org.plantaludum.base.taxon.config
+
+import org.plantaludum.base.taxon.adapter.out.persistence.TaxonPersistenceAdapter
+import org.plantaludum.base.taxon.adapter.out.persistence.TaxonRepository
+import org.springframework.context.annotation.Bean
+import org.springframework.context.annotation.Configuration
+import org.springframework.data.jdbc.repository.config.EnableJdbcRepositories
+
+@Configuration
+@EnableJdbcRepositories(basePackages = ["org.plantaludum.base.taxon.adapter.out.persistence"])
+internal class TaxonPersistenceConfig {
+  @Bean
+  fun taxonPersistenceAdapter(taxonRepository: TaxonRepository): TaxonPersistenceAdapter =
+    TaxonPersistenceAdapter(taxonRepository)
+}

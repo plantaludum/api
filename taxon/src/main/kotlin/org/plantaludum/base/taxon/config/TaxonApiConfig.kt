@@ -1,0 +1,34 @@
+package org.plantaludum.base.taxon.config
+
+import org.plantaludum.base.taxon.application.port.`in`.GetTaxonWithIdQuery
+import org.plantaludum.base.taxon.application.port.`in`.RegisterTaxonCommand
+import org.plantaludum.base.taxon.application.port.`in`.TaxonApi
+import org.plantaludum.base.taxon.application.port.out.FindTaxonPort
+import org.plantaludum.base.taxon.application.port.out.TaxonEventPort
+import org.plantaludum.base.taxon.application.workflows.GetTaxonUseCase
+import org.plantaludum.base.taxon.application.workflows.RegisterTaxonUseCase
+import org.plantaludum.common.context.ModuleApiRegistration
+import org.plantaludum.common.context.ModuleApiRegistry
+import org.springframework.context.annotation.Bean
+import org.springframework.context.annotation.Configuration
+
+@Configuration
+class TaxonApiConfig {
+
+  @Bean
+  internal fun taxonApiRegistration(
+    findTaxonPort: FindTaxonPort,
+    taxonEventPort: TaxonEventPort,
+  ): ModuleApiRegistration<TaxonApi> {
+    val getTaxonUseCase = GetTaxonUseCase(findTaxonPort)
+    val registerTaxonUseCase = RegisterTaxonUseCase(findTaxonPort, taxonEventPort)
+
+    return ModuleApiRegistry.register(TaxonApi::class, object : TaxonApi {
+      override suspend fun getTaxonWithId(query: GetTaxonWithIdQuery) =
+        getTaxonUseCase.execute(query)
+
+      override suspend fun registerTaxon(command: RegisterTaxonCommand) =
+        registerTaxonUseCase.execute(command)
+    })
+  }
+}

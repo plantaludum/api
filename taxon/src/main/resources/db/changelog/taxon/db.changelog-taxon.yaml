@@ -1,0 +1,77 @@
+databaseChangeLog:
+  - changeSet:
+      id: taxon-1
+      author: celestin.besson
+      changes:
+        - createTable:
+            tableName: taxon
+            columns:
+              - column:
+                  name: id
+                  type: BIGINT
+                  autoIncrement: true
+                  constraints:
+                    primaryKey: true
+                    nullable: false
+              - column:
+                  name: scientific_name_full
+                  type: TEXT
+                  constraints:
+                    nullable: false
+              - column:
+                  name: scientific_name_canonical
+                  type: TEXT
+                  constraints:
+                    nullable: false
+              - column:
+                  name: scientific_name_authorship
+                  type: TEXT
+              - column:
+                  name: gbif_usage_key
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+                    unique: true
+              - column:
+                  name: gbif_nub_key
+                  type: BIGINT
+              - column:
+                  name: gbif_parent_key
+                  type: BIGINT
+              - column:
+                  name: gbif_accepted_key
+                  type: BIGINT
+        - createTable:
+            tableName: taxon_ancestor
+            columns:
+              - column:
+                  name: taxon_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+              - column:
+                  name: key
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+              - column:
+                  name: name
+                  type: TEXT
+                  constraints:
+                    nullable: false
+              - column:
+                  name: rank
+                  type: VARCHAR(20)
+                  constraints:
+                    nullable: false
+        - addPrimaryKey:
+            tableName: taxon_ancestor
+            columnNames: taxon_id, rank
+            constraintName: pk_taxon_ancestor
+        - addForeignKeyConstraint:
+            constraintName: fk_taxon_ancestor_taxon
+            baseTableName: taxon_ancestor
+            baseColumnNames: taxon_id
+            referencedTableName: taxon
+            referencedColumnNames: id
+            onDelete: CASCADE
