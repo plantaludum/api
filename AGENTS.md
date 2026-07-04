@@ -132,4 +132,5 @@ Useful commands:
 - Update or add ArchUnit tests when introducing new package areas or new module-level rules.
 
 ## Source of Truth
-The README describes the intended architecture of this project and should remain consistent with this file. When the README and code diverge, prefer the actual enforced architecture in the code and update the documentation.
+The `docs/modulith.md` describes the intended architecture of this project and should remain consistent with this file. When the `docs/modulith.md` and code diverge, prefer the actual enforced architecture in the code and update the documentation.
+A modulith project example is present in the `.context` folder, you must refer to it.
