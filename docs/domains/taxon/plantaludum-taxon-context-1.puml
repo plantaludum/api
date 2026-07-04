@@ -1,0 +1,120 @@
+@startuml PlantaludumTaxonContext
+title Plantaludum v3 — Bounded Context "Taxon" (modele de domaine DDD)
+
+skinparam classAttributeIconSize 0
+hide empty members
+
+legend top left
+  Mapping cible depuis le backbone taxonomique GBIF (= dwc:Taxon).
+  L'Anti-Corruption Layer (module :api) traduit le DTO GBIF vers ces value objects.
+  <<VO>> = Value Object (immuable)   <<AR>> = Aggregate Root
+end legend
+
+' ============================================================
+'  Aggregate Root
+' ============================================================
+class Taxon <<AR>> <<Entity>> {
+  +id : TaxonId
+  +name : ScientificName
+  +rank : TaxonRank
+  +status : TaxonomicStatus
+  +classification : Classification
+  +vernacularNames : List<VernacularName>
+  +synonyms : List<SynonymLink>
+  +gbifRef : GbifReference
+  +remarks : String?
+  --
+  +isAccepted() : Boolean
+  +commonName(locale : Locale) : VernacularName?
+  +matches(answer : String) : Boolean
+}
+
+' ============================================================
+'  Value Objects
+' ============================================================
+class TaxonId <<VO>> {
+  +value : String
+}
+
+class GbifReference <<VO>> {
+  +usageKey : Long
+  +nubKey : Long?
+  +parentKey : Long?
+  +acceptedKey : Long?
+}
+
+class ScientificName <<VO>> {
+  +full : String
+  +canonical : String
+  +authorship : String?
+  +genericName : String?
+  +specificEpithet : String?
+  +infraspecificEpithet : String?
+  +cultivarEpithet : String?
+}
+
+class Classification <<VO>> {
+  +kingdom : String?
+  +phylum : String?
+  +clazz : String?
+  +order : String?
+  +family : String?
+  +genus : String?
+  +parentId : TaxonId?
+}
+
+class VernacularName <<VO>> {
+  +name : String
+  +locale : Locale
+  +preferred : Boolean
+}
+
+class SynonymLink <<VO>> {
+  +synonymName : ScientificName
+  +acceptedTaxonId : TaxonId
+}
+
+enum TaxonRank {
+  KINGDOM
+  PHYLUM
+  CLASS
+  ORDER
+  FAMILY
+  GENUS
+  SPECIES
+  SUBSPECIES
+  VARIETY
+  FORM
+}
+
+enum TaxonomicStatus {
+  ACCEPTED
+  SYNONYM
+  DOUBTFUL
+}
+
+' ============================================================
+'  Port (repository) — la persistance (SQLDelight) vit dans :data
+' ============================================================
+interface TaxonRepository <<Port>> {
+  +findById(id : TaxonId) : Taxon?
+  +findByCanonicalName(name : String) : List<Taxon>
+  +save(taxon : Taxon)
+}
+
+' ============================================================
+'  Composition de l'agregat
+' ============================================================
+Taxon *-- "1" TaxonId
+Taxon *-- "1" ScientificName
+Taxon *-- "1" Classification
+Taxon *-- "1" TaxonRank
+Taxon *-- "1" TaxonomicStatus
+Taxon *-- "1" GbifReference
+Taxon *-- "0..*" VernacularName
+Taxon *-- "0..*" SynonymLink
+Classification o-- "0..1" TaxonId : parentId
+SynonymLink o-- "1" TaxonId : acceptedTaxonId
+TaxonRepository ..> Taxon : gere
+
+@enduml

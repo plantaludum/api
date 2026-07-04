@@ -1,0 +1,165 @@
+@startuml PlantaludumObservationContext
+title Plantaludum v3 — Bounded Context "Observation" (modele de domaine DDD)
+
+skinparam classAttributeIconSize 0
+hide empty members
+
+legend top left
+  Source : occurrences GBIF (= dwc:Occurrence + dwc:Event + dcterms:Location
+  + extension Multimedia/AC). L'ACL (module :api) traduit le DTO GBIF vers ces objets.
+  <<VO>> = Value Object (immuable)   <<AR>> = Aggregate Root   <<Entity>> = entite locale a l'agregat
+  Le contexte reference le Taxon par identifiant uniquement (TaxonId), jamais par objet.
+end legend
+
+' ============================================================
+'  Aggregate Root
+' ============================================================
+class Observation <<AR>> <<Entity>> {
+  +id : ObservationId
+  +taxonId : TaxonId
+  +eventDate : LocalDate
+  +recordedBy : String?
+  +occurrenceStatus : OccurrenceStatus
+  +location : Location
+  +identification : Identification
+  +media : List<MediaItem>
+  +gbifRef : GbifReference
+  +remarks : String?
+  --
+  +images() : List<MediaItem>
+  +primaryImage() : MediaItem?
+  +isVerified() : Boolean
+  +hasUsableMedia() : Boolean
+}
+
+' ============================================================
+'  Entite locale a l'agregat
+' ============================================================
+class MediaItem <<Entity>> {
+  +id : MediaId
+  +type : MediaType
+  +url : Url
+  +format : String?
+  +title : String?
+  +creator : String?
+  +source : String?
+  +license : License
+  +createdDate : LocalDate?
+  --
+  +isImage() : Boolean
+  +attributionText() : String
+}
+
+' ============================================================
+'  Value Objects
+' ============================================================
+class ObservationId <<VO>> {
+  +value : String
+}
+
+class MediaId <<VO>> {
+  +value : String
+}
+
+class GbifReference <<VO>> {
+  +gbifID : Long
+  +datasetKey : String?
+}
+
+class Location <<VO>> {
+  +decimalLatitude : Double?
+  +decimalLongitude : Double?
+  +geodeticDatum : String?
+  +coordinateUncertaintyInMeters : Double?
+  +country : String?
+  +countryCode : String?
+  +locality : String?
+  --
+  +hasCoordinates() : Boolean
+}
+
+class Identification <<VO>> {
+  +identifiedBy : String?
+  +dateIdentified : LocalDate?
+  +verificationStatus : VerificationStatus
+  +remarks : String?
+}
+
+class License <<VO>> {
+  +type : LicenseType
+  +rightsHolder : String?
+  +attributionRequired : Boolean
+  +sourceUrl : Url?
+  --
+  +allowsReuse() : Boolean
+}
+
+' ============================================================
+'  Enumerations
+' ============================================================
+enum MediaType {
+  STILL_IMAGE
+  MOVING_IMAGE
+  SOUND
+  INTERACTIVE_RESOURCE
+}
+
+enum OccurrenceStatus {
+  PRESENT
+  ABSENT
+}
+
+enum VerificationStatus {
+  VERIFIED
+  UNVERIFIED
+  REQUIRES_VERIFICATION
+}
+
+enum LicenseType {
+  CC0
+  CC_BY
+  CC_BY_NC
+  CC_BY_SA
+  CC_BY_NC_SA
+  ALL_RIGHTS_RESERVED
+  UNKNOWN
+}
+
+' ============================================================
+'  Port (repository) — l'actual SQLDelight vit dans :data
+' ============================================================
+interface ObservationRepository <<Port>> {
+  +findById(id : ObservationId) : Observation?
+  +findByTaxonId(taxonId : TaxonId) : List<Observation>
+  +findImagesByTaxonId(taxonId : TaxonId, onlyReusable : Boolean) : List<MediaItem>
+  +save(observation : Observation)
+}
+
+' ============================================================
+'  Composition de l'agregat
+' ============================================================
+Observation *-- "1" ObservationId
+Observation *-- "1" Location
+Observation *-- "1" Identification
+Observation *-- "1" GbifReference
+Observation *-- "1" OccurrenceStatus
+Observation *-- "0..*" MediaItem
+MediaItem *-- "1" MediaId
+MediaItem *-- "1" MediaType
+MediaItem *-- "1" License
+License *-- "1" LicenseType
+Identification *-- "1" VerificationStatus
+ObservationRepository ..> Observation : gere
+
+' Reference inter-contexte (par identifiant)
+Observation ..> TaxonId : taxonId
+
+class TaxonId <<VO>> #lightgray {
+  +value : String
+}
+note bottom of TaxonId
+  Defini dans core:domain (Shared Kernel des identifiants),
+  propriete du Bounded Context "Taxon".
+end note
+
+@enduml

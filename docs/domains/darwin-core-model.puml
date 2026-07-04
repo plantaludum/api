@@ -1,0 +1,202 @@
+@startuml DarwinCore
+title Darwin Core — Modele conceptuel (sous-ensemble des classes principales)
+
+skinparam classAttributeIconSize 0
+skinparam packageStyle rectangle
+hide empty members
+
+legend top left
+  dwc:     = termes Darwin Core
+  dcterms: = termes Dublin Core reutilises
+  --
+  Trait plein  = specialisation (heritage conceptuel)
+  Trait pointille (..>) = lien logique via identifiant (*ID), et non une cle etrangere stricte
+  Les attributs listes sont un sous-ensemble curate (DwC compte ~200 termes)
+end legend
+
+' ============================================================
+'  Niveau transversal (mixin applicable a tout enregistrement)
+' ============================================================
+abstract class RecordLevel {
+  +type : string
+  +modified : date
+  +language : string
+  +license : string
+  +rightsHolder : string
+  +basisOfRecord : string
+  +datasetID : string
+  +datasetName : string
+  +institutionCode : string
+  +collectionCode : string
+  +dynamicProperties : json
+}
+
+' ============================================================
+'  Occurrence / Organism
+' ============================================================
+class Occurrence {
+  +occurrenceID : string
+  +recordedBy : string
+  +individualCount : int
+  +organismQuantity : string
+  +sex : string
+  +lifeStage : string
+  +reproductiveCondition : string
+  +behavior : string
+  +establishmentMeans : string
+  +occurrenceStatus : string
+  +associatedTaxa : string
+  +occurrenceRemarks : string
+}
+
+class Organism {
+  +organismID : string
+  +organismScope : string
+  +organismName : string
+  +associatedOrganisms : string
+  +previousIdentifications : string
+}
+
+' ============================================================
+'  Event / Location / GeologicalContext
+' ============================================================
+class Event {
+  +eventID : string
+  +parentEventID : string
+  +eventType : string
+  +eventDate : string
+  +year : int
+  +month : int
+  +day : int
+  +habitat : string
+  +samplingProtocol : string
+}
+
+class Location <<dcterms>> {
+  +locationID : string
+  +continent : string
+  +country : string
+  +countryCode : string
+  +stateProvince : string
+  +locality : string
+  +decimalLatitude : double
+  +decimalLongitude : double
+  +geodeticDatum : string
+  +coordinateUncertaintyInMeters : double
+}
+
+class GeologicalContext {
+  +geologicalContextID : string
+  +earliestEraOrLowestErathem : string
+  +formation : string
+  +member : string
+}
+
+' ============================================================
+'  Identification / Taxon
+' ============================================================
+class Identification {
+  +identificationID : string
+  +verbatimIdentification : string
+  +identificationQualifier : string
+  +typeStatus : string
+  +identifiedBy : string
+  +dateIdentified : string
+  +identificationVerificationStatus : string
+}
+
+class Taxon {
+  +taxonID : string
+  +scientificNameID : string
+  +acceptedNameUsageID : string
+  +parentNameUsageID : string
+  +scientificName : string
+  +scientificNameAuthorship : string
+  +taxonRank : string
+  +taxonomicStatus : string
+  +nomenclaturalCode : string
+  +nomenclaturalStatus : string
+  +kingdom : string
+  +phylum : string
+  +class : string
+  +order : string
+  +family : string
+  +genus : string
+  +specificEpithet : string
+  +infraspecificEpithet : string
+  +higherClassification : string
+  +vernacularName : string
+  +taxonRemarks : string
+}
+
+' ============================================================
+'  Entites materielles
+' ============================================================
+class MaterialEntity {
+  +materialEntityID : string
+  +materialEntityCategory : string
+  +catalogNumber : string
+  +preparations : string
+  +disposition : string
+  +associatedSequences : string
+}
+class MaterialSample {
+  +materialSampleID : string
+}
+class PreservedSpecimen
+class LivingSpecimen
+class FossilSpecimen
+
+' ============================================================
+'  Acteurs, mesures, relations
+' ============================================================
+class Agent <<dcterms>> {
+  +agentID : string
+  +agentType : string
+}
+
+class MeasurementOrFact {
+  +measurementID : string
+  +measurementType : string
+  +measurementValue : string
+  +measurementUnit : string
+}
+
+class ResourceRelationship {
+  +resourceRelationshipID : string
+  +relationshipOfResource : string
+  +resourceID : string
+  +relatedResourceID : string
+}
+
+' ============================================================
+'  Specialisations
+' ============================================================
+RecordLevel <|-- Occurrence
+RecordLevel <|-- Event
+RecordLevel <|-- Taxon
+RecordLevel <|-- MaterialEntity
+Event <|-- Occurrence
+MaterialEntity <|-- MaterialSample
+MaterialEntity <|-- PreservedSpecimen
+MaterialEntity <|-- LivingSpecimen
+MaterialEntity <|-- FossilSpecimen
+
+' ============================================================
+'  Associations (via identifiants, liens logiques)
+' ============================================================
+Occurrence "0..*" ..> "0..1" Organism : organismID
+Occurrence "0..*" ..> "0..1" Event : eventID
+Event "0..*" ..> "0..1" Location : locationID
+Event "0..*" ..> "0..1" GeologicalContext : geologicalContextID
+Organism "1" ..> "0..*" Identification : identifie par
+Identification "0..*" ..> "1" Taxon : taxonID / scientificName
+MaterialEntity "0..*" ..> "0..1" Occurrence : preuve de
+Taxon "0..*" ..> "0..1" Taxon : parentNameUsageID
+Taxon "0..*" ..> "0..1" Taxon : acceptedNameUsageID (synonymie)
+MeasurementOrFact "0..*" ..> "1" RecordLevel : mesure de (toute ressource)
+ResourceRelationship ..> RecordLevel : resourceID / relatedResourceID
+Occurrence ..> Agent : recordedByID
+Identification ..> Agent : identifiedByID
+
+@enduml

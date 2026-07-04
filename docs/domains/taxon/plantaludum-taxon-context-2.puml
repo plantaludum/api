@@ -1,0 +1,133 @@
+@startuml PlantaludumTaxonContext
+title Plantaludum v3 — Bounded Context "Taxon" (modele de domaine DDD)
+
+skinparam classAttributeIconSize 0
+hide empty members
+
+legend top left
+  Mapping cible depuis le backbone taxonomique GBIF (= dwc:Taxon).
+  L'Anti-Corruption Layer (module :api) traduit le DTO GBIF vers ces value objects.
+  <<VO>> = Value Object (immuable)   <<AR>> = Aggregate Root
+end legend
+
+' ============================================================
+'  Aggregate Root
+' ============================================================
+class Taxon <<AR>> <<Entity>> {
+  +id : TaxonId
+  +name : ScientificName
+  +rank : TaxonRank
+  +status : TaxonomicStatus
+  +lineage : Lineage
+  +vernacularNames : List<VernacularName>
+  +synonyms : List<SynonymLink>
+  +gbifRef : GbifReference
+  +remarks : String?
+  --
+  +isAccepted() : Boolean
+  +commonName(locale : Locale) : VernacularName?
+  +matches(answer : String) : Boolean
+}
+
+' ============================================================
+'  Value Objects
+' ============================================================
+class TaxonId <<VO>> {
+  +value : String
+}
+
+class GbifReference <<VO>> {
+  +usageKey : Long
+  +nubKey : Long?
+  +parentKey : Long?
+  +acceptedKey : Long?
+}
+
+class ScientificName <<VO>> {
+  +full : String
+  +canonical : String
+  +authorship : String?
+  +genericName : String?
+  +specificEpithet : String?
+  +infraspecificEpithet : String?
+  +cultivarEpithet : String?
+}
+
+class Lineage <<VO>> {
+  +ancestors : List<TaxonRef>
+  --
+  +byRank(rank : TaxonRank) : TaxonRef?
+  +parent : TaxonRef?
+  +kingdom : TaxonRef?
+  +family : TaxonRef?
+  +genus : TaxonRef?
+}
+
+class TaxonRef <<VO>> {
+  +key : Long
+  +name : String
+  +rank : TaxonRank
+}
+note right of TaxonRef
+  Un ancetre = nom + rang + cle GBIF (kingdomKey, familyKey...).
+  La cle rend chaque ancetre navigable vers le contexte Taxon.
+  La lignee contient les ancetres uniquement (rang > rang du taxon),
+  ordonnes du plus general au parent immediat.
+end note
+
+class VernacularName <<VO>> {
+  +name : String
+  +locale : Locale
+  +preferred : Boolean
+}
+
+class SynonymLink <<VO>> {
+  +synonymName : ScientificName
+  +acceptedTaxonId : TaxonId
+}
+
+enum TaxonRank {
+  KINGDOM
+  PHYLUM
+  CLASS
+  ORDER
+  FAMILY
+  GENUS
+  SPECIES
+  SUBSPECIES
+  VARIETY
+  FORM
+}
+
+enum TaxonomicStatus {
+  ACCEPTED
+  SYNONYM
+  DOUBTFUL
+}
+
+' ============================================================
+'  Port (repository) — la persistance (SQLDelight) vit dans :data
+' ============================================================
+interface TaxonRepository <<Port>> {
+  +findById(id : TaxonId) : Taxon?
+  +findByCanonicalName(name : String) : List<Taxon>
+  +save(taxon : Taxon)
+}
+
+' ============================================================
+'  Composition de l'agregat
+' ============================================================
+Taxon *-- "1" TaxonId
+Taxon *-- "1" ScientificName
+Taxon *-- "1" Lineage
+Taxon *-- "1" TaxonRank
+Taxon *-- "1" TaxonomicStatus
+Taxon *-- "1" GbifReference
+Taxon *-- "0..*" VernacularName
+Taxon *-- "0..*" SynonymLink
+Lineage *-- "0..*" TaxonRef : ancestors
+TaxonRef *-- "1" TaxonRank
+SynonymLink o-- "1" TaxonId : acceptedTaxonId
+TaxonRepository ..> Taxon : gere
+
+@enduml

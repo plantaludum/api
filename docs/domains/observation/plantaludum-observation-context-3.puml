@@ -1,0 +1,236 @@
+@startuml PlantaludumObservationContext
+title Plantaludum v3 — Bounded Context "Observation" (modele de domaine DDD)
+
+skinparam classAttributeIconSize 0
+hide empty members
+
+legend top left
+  Source : occurrences GBIF (= dwc:Occurrence + dwc:Event + dcterms:Location
+  + extension Multimedia/AC). L'ACL est un adaptateur sortant du module
+  observation lui-meme (adapter.out.gbif) qui traduit le DTO GBIF vers ces
+  objets — il n'y a pas de module dedie a l'ACL dans cette architecture Maven.
+  <<VO>> = Value Object (immuable)   <<AR>> = Aggregate Root   <<Entity>> = entite locale a l'agregat
+  Le contexte reference le Taxon par identifiant uniquement (TaxonId : Long, cf. taxon-api), jamais par objet.
+  Portee : cache metadata uniquement. MediaItem.url pointe vers l'URL source
+  externe (iNaturalist/Pl@ntnet/GBIF) ; aucun re-hebergement des fichiers media.
+end legend
+
+' ============================================================
+'  Aggregate Root
+' ============================================================
+class Observation <<AR>> <<Entity>> {
+  +id : ObservationId
+  +taxonId : TaxonId
+  +gbifRef : GbifReference
+  +eventDate : LocalDate
+  +recordedBy : String?
+  +location : Location
+  +identification : Identification
+  +media : List<MediaItem>
+  +remarks : String?
+  --
+  +images() : List<MediaItem>
+  +primaryImage() : MediaItem?
+  +isVerified() : Boolean
+  +hasUsableMedia() : Boolean
+}
+note right of Observation
+  OccurrenceStatus supprime par rapport aux versions precedentes :
+  l'ACL GBIF ne traduit jamais une occurrence ABSENT en Observation
+  (aucun media exploitable pour un quiz), donc le champ n'a pas de
+  valeur observable une fois dans l'agregat. Le filtre PRESENT/ABSENT
+  est une responsabilite d'ingestion (adapter.out.gbif), pas du domaine.
+end note
+
+' ============================================================
+'  Entite locale a l'agregat
+' ============================================================
+class MediaItem <<Entity>> {
+  +id : MediaId
+  +taxonId : TaxonId
+  +type : MediaType
+  +url : Url
+  +format : String?
+  +title : String?
+  +creator : String?
+  +source : String?
+  +license : License
+  +createdDate : LocalDate?
+  --
+  +isImage() : Boolean
+  +attributionText() : String
+}
+note right of MediaItem
+  Le taxonId est denormalise depuis l'Observation parente
+  lors de l'ingestion GBIF : il rend les medias interrogeables
+  directement par taxon (galerie du quiz) sans charger
+  toute la provenance. Reste coherent avec Observation.taxonId.
+end note
+
+' ============================================================
+'  Value Objects
+' ============================================================
+class ObservationId <<VO>> {
+  +value : String
+}
+note bottom of ObservationId
+  Identite generee localement (non derivee du gbifID) : permet d'ingerer
+  un jour depuis des sources sans identifiant GBIF stable (iNaturalist,
+  Pl@ntnet directement). La dedup/upsert GBIF passe par
+  FindObservationPort.findByGbifId(gbifID), pas par cet id.
+end note
+
+class MediaId <<VO>> {
+  +value : String
+}
+note bottom of MediaId
+  GBIF ne fournit aucun identifiant stable par media (juste une URL) :
+  id genere localement, pas de cle naturelle possible ici (contrairement
+  a ObservationId qui pourrait en avoir une un jour).
+end note
+
+class GbifReference <<VO>> {
+  +gbifID : Long
+  +datasetKey : String?
+}
+note bottom of GbifReference
+  Concept GBIF distinct du GbifReference du module taxon
+  (usageKey/nubKey/parentKey/acceptedKey, API Species) : meme nom,
+  deux objets differents issus de deux API GBIF differentes (Occurrence
+  vs Species/Taxonomy). Pas de partage de type entre les deux modules.
+end note
+
+class Location <<VO>> {
+  +decimalLatitude : Double?
+  +decimalLongitude : Double?
+  +geodeticDatum : String?
+  +coordinateUncertaintyInMeters : Double?
+  +country : String?
+  +countryCode : String?
+  +locality : String?
+  --
+  +hasCoordinates() : Boolean
+}
+
+class Identification <<VO>> {
+  +identifiedBy : String?
+  +dateIdentified : LocalDate?
+  +verificationStatus : VerificationStatus
+  +remarks : String?
+}
+
+class License <<VO>> {
+  +type : LicenseType
+  +rightsHolder : String?
+  +attributionRequired : Boolean
+  +sourceUrl : Url?
+  --
+  +allowsReuse() : Boolean
+}
+
+' ============================================================
+'  Enumerations
+' ============================================================
+enum MediaType {
+  STILL_IMAGE
+  MOVING_IMAGE
+  SOUND
+  INTERACTIVE_RESOURCE
+}
+
+enum VerificationStatus {
+  VERIFIED
+  UNVERIFIED
+  REQUIRES_VERIFICATION
+}
+
+enum LicenseType {
+  CC0
+  CC_BY
+  CC_BY_NC
+  CC_BY_SA
+  CC_BY_NC_SA
+  ALL_RIGHTS_RESERVED
+  UNKNOWN
+}
+
+enum MediaReusePolicy {
+  ANY
+  REUSABLE_ONLY
+}
+
+' ============================================================
+'  Ports sortants (application/port/out) — repository technique
+'  (adapter/out/persistence) separe du port applicatif, comme dans taxon
+' ============================================================
+interface FindObservationPort <<Port>> {
+  +findById(id : ObservationId) : Either<WorkflowError, Observation?>
+  +findByGbifId(gbifID : Long) : Either<WorkflowError, Observation?>
+  +findByTaxonId(taxonId : TaxonId) : Either<WorkflowError, List<Observation>>
+}
+
+interface FindMediaPort <<Port>> {
+  +findImagesByTaxonId(taxonId : TaxonId, limit : Int, reuse : MediaReusePolicy) : Either<WorkflowError, List<MediaItem>>
+}
+
+interface ObservationEventPort <<Port>> {
+  +handle(event : T) : Either<WorkflowError, T>
+}
+note bottom of ObservationEventPort
+  Generique <T : ObservationEvent>, meme style que TaxonEventPort : coherence
+  entre modules pour l'ecriture (ingestion = evenement, pas juste "save").
+end note
+
+' ============================================================
+'  ACL GBIF (adapter.out.gbif) — hors modele de domaine, cite pour contexte
+' ============================================================
+interface GbifOccurrenceClientPort <<Port>> {
+  +fetchOccurrences(gbifUsageKey : Long, limit : Int) : Either<WorkflowError, List<GbifOccurrenceDto>>
+}
+note bottom of GbifOccurrenceClientPort
+  Recoit le gbifUsageKey directement (le module appelant le connait deja,
+  pas besoin de le re-resoudre depuis TaxonId).
+  Declenchement hybride (decide le 2026-07-04) :
+  1. Eager, best-effort : a l'enregistrement du taxon, RegisterTaxonUseCase
+     (module taxon) declenche l'ingestion de quelques observations via un
+     port sortant de taxon (ObservationIngestionPort, adapter.out.module,
+     ModuleApiRegistry.require<ObservationApi>()) -- meme mecanisme que
+     taxon -> user-api. Echec non bloquant pour l'enregistrement du taxon.
+  2. Lazy, a la demande : si le cache reste insuffisant quand le quiz
+     interroge FindMediaPort, observation complete via ce port au moment
+     de la requete.
+  Pas de job planifie dans les deux cas.
+end note
+
+' ============================================================
+'  Composition de l'agregat
+' ============================================================
+Observation *-- "1" ObservationId
+Observation *-- "1" GbifReference
+Observation *-- "1" Location
+Observation *-- "1" Identification
+Observation *-- "0..*" MediaItem
+MediaItem *-- "1" MediaId
+MediaItem *-- "1" MediaType
+MediaItem *-- "1" License
+License *-- "1" LicenseType
+Identification *-- "1" VerificationStatus
+FindObservationPort ..> Observation : lit
+FindMediaPort ..> MediaItem : lit (projection CQRS, hors agregat)
+ObservationEventPort ..> Observation : ecrit
+
+' Reference inter-contexte (par identifiant)
+Observation ..> TaxonId : taxonId
+MediaItem ..> TaxonId : taxonId (denormalise)
+GbifOccurrenceClientPort ..> TaxonId : resolu via TaxonApi
+
+class TaxonId <<VO>> #lightgray {
+  +value : Long
+}
+note bottom of TaxonId
+  Defini dans taxon-api (SimpleType<Long>), propriete du Bounded Context
+  "Taxon". Corrige par rapport aux versions precedentes du diagramme qui
+  indiquaient value:String par erreur.
+end note
+
+@enduml

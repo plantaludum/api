@@ -1,0 +1,60 @@
+@startuml PlantaludumContextMap
+title Plantaludum v3 — Context Map
+
+skinparam componentStyle rectangle
+skinparam rectangle {
+  roundCorner 12
+}
+left to right direction
+
+legend top left
+  U = Upstream (amont, fournit)   D = Downstream (aval, consomme)
+  ACL = Anti-Corruption Layer (module :api)
+  C/S = Customer / Supplier
+  Le sens des fleches va de l'amont (U) vers l'aval (D).
+end legend
+
+' ============================================================
+'  Systeme externe
+' ============================================================
+rectangle "**GBIF**\n<<Systeme externe>>\nbackbone taxonomique\n+ occurrences + multimedia" as GBIF #ffe6cc
+
+' ============================================================
+'  Coeur applicatif Plantaludum
+' ============================================================
+package "Plantaludum" {
+
+  rectangle "**Taxon**\n<<Bounded Context>>\nnoms, rangs, hierarchie,\nsynonymie, noms vernaculaires" as TAXON #d5e8d4
+
+  rectangle "**Observation**\n<<Bounded Context>>\noccurrences, localisation,\nidentification, medias + licences" as OBS #d5e8d4
+
+  rectangle "**Quiz / Learning**\n<<Bounded Context>>\ncoeur metier : tirage des questions,\nprogression, score" as QUIZ #dae8fc
+
+  rectangle "**core:domain**\n<<Shared Kernel>>\nidentifiants partages\n(TaxonId, ObservationId, MediaId)" as SK #f5f5f5
+}
+
+' ============================================================
+'  Relations (U -> D)
+' ============================================================
+GBIF --> TAXON : "[U] -> [D]\nACL"
+GBIF --> OBS : "[U] -> [D]\nACL"
+
+TAXON --> OBS : "[U] -> [D]\nC/S (reference par TaxonId)"
+
+TAXON --> QUIZ : "[U] -> [D]\nC/S"
+OBS --> QUIZ : "[U] -> [D]\nC/S"
+
+' ============================================================
+'  Shared Kernel
+' ============================================================
+SK .. TAXON
+SK .. OBS
+SK .. QUIZ
+
+note bottom of OBS
+  Requete cle du quiz : "donne-moi des images du taxon X".
+  Observation.findImagesByTaxonId(...) sert directement la galerie,
+  sans traverser le contexte Taxon (lien par identifiant seulement).
+end note
+
+@enduml
