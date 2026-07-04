@@ -1,0 +1,161 @@
+package org.plantaludum.base.observation.adapter.out.persistence
+
+import arrow.core.Either
+import arrow.core.raise.either
+import assertk.assertThat
+import assertk.assertions.hasSize
+import assertk.assertions.isEqualTo
+import assertk.assertions.isNull
+import assertk.assertions.isTrue
+import kotlinx.coroutines.runBlocking
+import liquibase.Contexts
+import liquibase.Liquibase
+import liquibase.database.DatabaseFactory
+import liquibase.database.jvm.JdbcConnection
+import liquibase.resource.ClassLoaderResourceAccessor
+import org.junit.jupiter.api.BeforeAll
+import org.junit.jupiter.api.Test
+import org.plantaludum.base.observation.domain.CachedObservation
+import org.plantaludum.base.observation.domain.GbifReference
+import org.plantaludum.base.observation.domain.Identification
+import org.plantaludum.base.observation.domain.License
+import org.plantaludum.base.observation.domain.LicenseType
+import org.plantaludum.base.observation.domain.Location
+import org.plantaludum.base.observation.domain.MediaItem
+import org.plantaludum.base.observation.domain.MediaReusePolicy
+import org.plantaludum.base.observation.domain.MediaType
+import org.plantaludum.base.observation.domain.Observation
+import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.boot.autoconfigure.EnableAutoConfiguration
+import org.springframework.boot.test.context.SpringBootTest
+import org.springframework.context.annotation.Bean
+import org.springframework.context.annotation.Configuration
+import org.springframework.data.jdbc.repository.config.EnableJdbcRepositories
+import org.springframework.test.context.DynamicPropertyRegistry
+import org.springframework.test.context.DynamicPropertySource
+import org.testcontainers.containers.PostgreSQLContainer
+import org.testcontainers.junit.jupiter.Container
+import org.testcontainers.junit.jupiter.Testcontainers
+import java.sql.DriverManager
+import java.time.LocalDate
+
+// Boots a minimal local context instead of ObservationModuleConfig (in the config package) so
+// this adapter-package test doesn't cross the "adapter must not depend on config" ArchUnit boundary.
+@Configuration
+@EnableAutoConfiguration
+@EnableJdbcRepositories(basePackages = ["org.plantaludum.base.observation.adapter.out.persistence"])
+internal class TestPersistenceConfig {
+  @Bean
+  fun observationPersistenceAdapter(observationRepository: ObservationRepository): ObservationPersistenceAdapter =
+    ObservationPersistenceAdapter(observationRepository)
+}
+
+@Testcontainers
+@SpringBootTest(classes = [TestPersistenceConfig::class])
+class ObservationPersistenceAdapterArrowContractTest {
+
+  companion object {
+    @Container
+    @JvmStatic
+    val postgres: PostgreSQLContainer<*> = PostgreSQLContainer("postgres:16-alpine")
+
+    @DynamicPropertySource
+    @JvmStatic
+    fun registerProperties(registry: DynamicPropertyRegistry) {
+      registry.add("spring.datasource.url", postgres::getJdbcUrl)
+      registry.add("spring.datasource.username", postgres::getUsername)
+      registry.add("spring.datasource.password", postgres::getPassword)
+    }
+
+    // Spring Boot no longer runs Liquibase migrations automatically on startup (schema
+    // management for this project happens through the liquibase-maven-plugin, a build-time
+    // step, not a runtime autoconfiguration). Run the observation changelog directly against
+    // the container before the Spring context boots.
+    @JvmStatic
+    @BeforeAll
+    fun runMigrations() {
+      DriverManager.getConnection(postgres.jdbcUrl, postgres.username, postgres.password).use { connection ->
+        val database = DatabaseFactory.getInstance().findCorrectDatabaseImplementation(JdbcConnection(connection))
+        Liquibase("db/changelog/observation/db.changelog-observation.yaml", ClassLoaderResourceAccessor(), database)
+          .update(Contexts())
+      }
+    }
+  }
+
+  @Autowired
+  private lateinit var observationPersistenceAdapter: ObservationPersistenceAdapter
+
+  private fun observationFixture(gbifId: Long, taxonId: Long = 1L) = either {
+    CachedObservation.of(
+      id = 0L,
+      taxonId = taxonId,
+      gbifRef = GbifReference.of(gbifId),
+      eventDate = LocalDate.of(2024, 5, 1),
+      recordedBy = "jdoe",
+      location = Location(decimalLatitude = 48.85, decimalLongitude = 2.35, country = "France", countryCode = "FR"),
+      identification = Identification(identifiedBy = "asmith"),
+      media = listOf(
+        MediaItem.of(
+          id = 0L,
+          taxonId = taxonId,
+          type = MediaType.STILL_IMAGE,
+          url = "https://example.org/$gbifId.jpg",
+          license = License(type = LicenseType.CC_BY, rightsHolder = "asmith"),
+        ),
+        MediaItem.of(
+          id = 0L,
+          taxonId = taxonId,
+          type = MediaType.STILL_IMAGE,
+          url = "https://example.org/$gbifId-2.jpg",
+          license = License(type = LicenseType.ALL_RIGHTS_RESERVED),
+        ),
+      ),
+    )
+  }.getOrNull()!!
+
+  @Test
+  fun `saves observations and finds them by gbifId and taxonId`() {
+    runBlocking {
+      val gbifId = 9001L
+      val observation = observationFixture(gbifId = gbifId, taxonId = 501L)
+
+      val saved = observationPersistenceAdapter.saveAll(listOf(observation))
+      assertThat(saved.isRight()).isTrue()
+      val savedObservation = (saved as Either.Right).value.first()
+      assertThat(savedObservation.media).hasSize(2)
+
+      val byGbifId = observationPersistenceAdapter.findByGbifId(gbifId)
+      assertThat(byGbifId.isRight()).isTrue()
+      assertThat((byGbifId as Either.Right).value?.id?.value).isEqualTo(savedObservation.id.value)
+
+      val byTaxonId = observationPersistenceAdapter.findByTaxonId(501L)
+      assertThat(byTaxonId.isRight()).isTrue()
+      assertThat((byTaxonId as Either.Right).value).hasSize(1)
+    }
+  }
+
+  @Test
+  fun `findImagesByTaxonId filters to reusable licenses only when requested`() {
+    runBlocking {
+      val taxonId = 502L
+      observationPersistenceAdapter.saveAll(listOf(observationFixture(gbifId = 9002L, taxonId = taxonId)))
+
+      val reusableOnly = observationPersistenceAdapter.findImagesByTaxonId(taxonId, limit = 10, reuse = MediaReusePolicy.REUSABLE_ONLY)
+      assertThat(reusableOnly.isRight()).isTrue()
+      assertThat((reusableOnly as Either.Right).value).hasSize(1)
+
+      val any = observationPersistenceAdapter.findImagesByTaxonId(taxonId, limit = 10, reuse = MediaReusePolicy.ANY)
+      assertThat(any.isRight()).isTrue()
+      assertThat((any as Either.Right).value).hasSize(2)
+    }
+  }
+
+  @Test
+  fun `findByGbifId returns null for an unknown gbifId`() {
+    runBlocking {
+      val result = observationPersistenceAdapter.findByGbifId(Long.MAX_VALUE)
+      assertThat(result.isRight()).isTrue()
+      assertThat((result as Either.Right).value).isNull()
+    }
+  }
+}

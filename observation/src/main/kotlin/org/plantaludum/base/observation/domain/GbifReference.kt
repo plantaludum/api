@@ -1,0 +1,28 @@
+package org.plantaludum.base.observation.domain
+
+import arrow.core.raise.Raise
+import arrow.core.raise.context.bind
+import org.plantaludum.common.types.ValidationErrors
+import org.plantaludum.common.types.ensure
+import org.valiktor.functions.isPositive
+import org.valiktor.validate
+
+/**
+ * GBIF Occurrence API reference (`gbifID`/`datasetKey`) — unrelated to
+ * `org.plantaludum.base.taxon.domain.GbifReference` (GBIF Species/Taxonomy
+ * API `usageKey`/`nubKey`/`parentKey`/`acceptedKey`), despite the shared
+ * name. No code sharing between the two modules' GBIF concepts.
+ */
+internal class GbifReference private constructor(
+    val gbifId: Long,
+    val datasetKey: String?,
+) {
+    companion object {
+        context(_: Raise<ValidationErrors>)
+        fun of(gbifId: Long, datasetKey: String? = null): GbifReference = ensure {
+            validate(GbifReference(gbifId, datasetKey)) {
+                validate(GbifReference::gbifId).isPositive()
+            }
+        }.bind()
+    }
+}

@@ -1,0 +1,89 @@
+package org.plantaludum.base.observation.application.workflows
+
+import arrow.core.Either
+import arrow.core.raise.either
+import assertk.assertThat
+import assertk.assertions.isEqualTo
+import assertk.assertions.isTrue
+import kotlinx.coroutines.runBlocking
+import org.junit.jupiter.api.Test
+import org.plantaludum.base.observation.application.port.`in`.IngestObservationsForTaxonCommand
+import org.plantaludum.base.observation.domain.CachedObservation
+import org.plantaludum.base.observation.domain.GbifReference
+import org.plantaludum.base.observation.domain.Identification
+import org.plantaludum.base.observation.domain.License
+import org.plantaludum.base.observation.domain.LicenseType
+import org.plantaludum.base.observation.domain.Location
+import org.plantaludum.base.observation.domain.MediaItem
+import org.plantaludum.base.observation.domain.MediaType
+import org.plantaludum.common.workflow.ServerError
+import java.time.LocalDate
+
+class IngestObservationsForTaxonUseCaseTest {
+
+  private fun anObservation(gbifId: Long, taxonId: Long = 1L) = either {
+    CachedObservation.of(
+      id = 0L,
+      taxonId = taxonId,
+      gbifRef = GbifReference.of(gbifId),
+      eventDate = LocalDate.of(2024, 5, 1),
+      location = Location(),
+      identification = Identification(),
+      media = listOf(
+        MediaItem.of(
+          id = 0L,
+          taxonId = taxonId,
+          type = MediaType.STILL_IMAGE,
+          url = "https://example.org/$gbifId.jpg",
+          license = License(type = LicenseType.CC_BY),
+        )
+      ),
+    )
+  }.getOrNull()!!
+
+  @Test
+  fun `ingests newly fetched observations and returns the count`() {
+    runBlocking {
+      val store = FakeObservationStore()
+      val gbif = FakeGbifOccurrenceClientPort(result = Either.Right(listOf(anObservation(gbifId = 1L), anObservation(gbifId = 2L))))
+      val useCase = IngestObservationsForTaxonUseCase(gbif, store, store)
+
+      val result = useCase.execute(IngestObservationsForTaxonCommand(taxonId = 1L, limit = 10))
+
+      result.fold(
+        { throw AssertionError("expected success, got error $it") },
+        { assertThat(it.ingestedCount).isEqualTo(2) },
+      )
+    }
+  }
+
+  @Test
+  fun `does not re-ingest an observation already cached by gbifId`() {
+    runBlocking {
+      val store = FakeObservationStore()
+      store.seed(anObservation(gbifId = 1L))
+      val gbif = FakeGbifOccurrenceClientPort(result = Either.Right(listOf(anObservation(gbifId = 1L), anObservation(gbifId = 2L))))
+      val useCase = IngestObservationsForTaxonUseCase(gbif, store, store)
+
+      val result = useCase.execute(IngestObservationsForTaxonCommand(taxonId = 1L, limit = 10))
+
+      result.fold(
+        { throw AssertionError("expected success, got error $it") },
+        { assertThat(it.ingestedCount).isEqualTo(1) },
+      )
+    }
+  }
+
+  @Test
+  fun `propagates a gbif failure`() {
+    runBlocking {
+      val store = FakeObservationStore()
+      val gbif = FakeGbifOccurrenceClientPort(result = Either.Left(ServerError("gbif unavailable")))
+      val useCase = IngestObservationsForTaxonUseCase(gbif, store, store)
+
+      val result = useCase.execute(IngestObservationsForTaxonCommand(taxonId = 1L, limit = 10))
+
+      assertThat(result.isLeft()).isTrue()
+    }
+  }
+}

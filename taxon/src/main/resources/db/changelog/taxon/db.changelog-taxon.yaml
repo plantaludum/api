@@ -7,9 +7,10 @@ databaseChangeLog:
             tableName: taxon
             columns:
               - column:
+                  # Natural key: GBIF is Plantaludum's reference taxonomy, so a taxon's
+                  # own id IS its GBIF usage key (assigned explicitly, never auto-generated).
                   name: id
                   type: BIGINT
-                  autoIncrement: true
                   constraints:
                     primaryKey: true
                     nullable: false
@@ -26,12 +27,6 @@ databaseChangeLog:
               - column:
                   name: scientific_name_authorship
                   type: TEXT
-              - column:
-                  name: gbif_usage_key
-                  type: BIGINT
-                  constraints:
-                    nullable: false
-                    unique: true
               - column:
                   name: gbif_nub_key
                   type: BIGINT

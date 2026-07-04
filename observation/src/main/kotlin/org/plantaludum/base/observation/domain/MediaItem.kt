@@ -1,0 +1,57 @@
+package org.plantaludum.base.observation.domain
+
+import arrow.core.raise.Raise
+import arrow.core.raise.context.bind
+import org.plantaludum.base.taxon.TaxonId
+import org.plantaludum.common.types.NonEmptyString
+import org.plantaludum.common.types.ValidationErrors
+import org.plantaludum.common.types.ensure
+import org.plantaludum.common.types.toNonEmptyString
+import org.valiktor.validate
+import java.time.LocalDate
+
+/**
+ * Local to the [Observation] aggregate. [id] is a DB-generated identifier
+ * assigned at persistence time (placeholder `0L` before save) — GBIF's
+ * Multimedia extension has no stable per-media identifier of its own, only
+ * a URL, so there is no natural key to derive it from.
+ */
+internal class MediaItem private constructor(
+    val id: Long,
+    val taxonId: TaxonId,
+    val type: MediaType,
+    val url: NonEmptyString,
+    val format: String?,
+    val title: String?,
+    val creator: String?,
+    val source: String?,
+    val license: License,
+    val createdDate: LocalDate?,
+) {
+    fun isImage(): Boolean = type == MediaType.STILL_IMAGE
+
+    fun attributionText(): String {
+        val holder = license.rightsHolder ?: creator ?: source ?: "Unknown"
+        return "$holder — ${license.type}"
+    }
+
+    companion object {
+        context(_: Raise<ValidationErrors>)
+        fun of(
+            id: Long,
+            taxonId: Long,
+            type: MediaType,
+            url: String,
+            license: License,
+            format: String? = null,
+            title: String? = null,
+            creator: String? = null,
+            source: String? = null,
+            createdDate: LocalDate? = null,
+        ): MediaItem = ensure {
+            validate(
+                MediaItem(id, TaxonId.of(taxonId), type, url.toNonEmptyString(), format, title, creator, source, license, createdDate)
+            ) {}
+        }.bind()
+    }
+}

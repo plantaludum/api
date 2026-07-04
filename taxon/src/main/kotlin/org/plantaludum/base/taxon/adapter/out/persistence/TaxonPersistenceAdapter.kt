@@ -21,9 +21,11 @@ import org.plantaludum.common.types.ValidationErrors
 import org.plantaludum.common.workflow.ServerError
 import org.plantaludum.common.workflow.WorkflowError
 import org.plantaludum.common.workflow.WorkflowValidationError
+import org.springframework.data.jdbc.core.JdbcAggregateOperations
 
 internal class TaxonPersistenceAdapter(
     private val taxonRepository: TaxonRepository,
+    private val jdbcAggregateOperations: JdbcAggregateOperations,
 ) : FindTaxonPort, TaxonEventPort {
 
     override suspend fun findById(id: Long): Either<WorkflowError, Taxon?> = withContextIO {
@@ -33,19 +35,15 @@ internal class TaxonPersistenceAdapter(
         }
     }
 
-    override suspend fun findByGbifUsageKey(usageKey: Long): Either<WorkflowError, Taxon?> = withContextIO {
-        either {
-            val entity = workflowBoundary { taxonRepository.findByGbifUsageKey(usageKey) } ?: return@either null
-            entity.toRegisteredTaxon().bind()
-        }
-    }
-
     @Suppress("UNCHECKED_CAST")
     override suspend fun <T : TaxonEvent> handle(event: T): Either<WorkflowError, T> = withContextIO {
         either {
             when (event) {
                 is TaxonRegisteredEvent -> {
-                    val saved = workflowBoundary { taxonRepository.save(event.taxonDto.toEntity()) }
+                    // Natural key (= gbif usage key), not DB-generated: use insert() explicitly.
+                    // save() decides insert vs. update by whether the id looks "new", which is
+                    // ambiguous once the id is assigned up front instead of auto-incremented.
+                    val saved = workflowBoundary { jdbcAggregateOperations.insert(event.taxonDto.toEntity(id = event.taxonId)) }
                     TaxonRegisteredEvent(taxonId = saved.id!!, taxonDto = event.taxonDto) as T
                 }
                 is TaxonRetrievedEvent -> raise(ServerError("TaxonRetrievedEvent is not a persistable event"))
@@ -57,15 +55,15 @@ internal class TaxonPersistenceAdapter(
         either<ValidationErrors, Taxon> {
             val scientificName = ScientificName.of(scientificNameFull, scientificNameCanonical, scientificNameAuthorship)
             val lineage = Lineage.of(ancestors.map { TaxonRef.of(it.key, it.name, TaxonRank.valueOf(it.rank)) })
-            val gbifReference = GbifReference.of(gbifUsageKey, gbifNubKey, gbifParentKey, gbifAcceptedKey)
-            RegisteredTaxon.of(id!!, scientificName, lineage, gbifReference)
+            val gbifReference = GbifReference.of(id!!, gbifNubKey, gbifParentKey, gbifAcceptedKey)
+            RegisteredTaxon.of(id, scientificName, lineage, gbifReference)
         }.mapLeft { WorkflowValidationError(it) }
 
-    private fun TaxonDtoIn.toEntity(): TaxonEntity = TaxonEntity(
+    private fun TaxonDtoIn.toEntity(id: Long): TaxonEntity = TaxonEntity(
+        id = id,
         scientificNameFull = scientificName.full,
         scientificNameCanonical = scientificName.canonical,
         scientificNameAuthorship = scientificName.authorship,
-        gbifUsageKey = gbifReference.usageKey,
         gbifNubKey = gbifReference.nubKey,
         gbifParentKey = gbifReference.parentKey,
         gbifAcceptedKey = gbifReference.acceptedKey,

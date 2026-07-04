@@ -23,6 +23,7 @@ import org.springframework.boot.autoconfigure.EnableAutoConfiguration
 import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
+import org.springframework.data.jdbc.core.JdbcAggregateOperations
 import org.springframework.data.jdbc.repository.config.EnableJdbcRepositories
 import org.springframework.test.context.DynamicPropertyRegistry
 import org.springframework.test.context.DynamicPropertySource
@@ -38,8 +39,8 @@ import java.sql.DriverManager
 @EnableJdbcRepositories(basePackages = ["org.plantaludum.base.taxon.adapter.out.persistence"])
 internal class TestPersistenceConfig {
   @Bean
-  fun taxonPersistenceAdapter(taxonRepository: TaxonRepository): TaxonPersistenceAdapter =
-    TaxonPersistenceAdapter(taxonRepository)
+  fun taxonPersistenceAdapter(taxonRepository: TaxonRepository, jdbcAggregateOperations: JdbcAggregateOperations): TaxonPersistenceAdapter =
+    TaxonPersistenceAdapter(taxonRepository, jdbcAggregateOperations)
 }
 
 @Testcontainers
@@ -87,26 +88,22 @@ class TaxonPersistenceAdapterArrowContractTest {
   )
 
   @Test
-  fun `handle registration then find by id and gbif usage key`() {
+  fun `handle registration assigns the gbif usage key as the taxon id, then finds it by id`() {
       runBlocking {
           val usageKey = 3170048L
           val dto = taxonDtoInFixture(usageKey)
 
-          val registered = taxonPersistenceAdapter.handle(TaxonRegisteredEvent(taxonId = 0L, taxonDto = dto))
+          val registered = taxonPersistenceAdapter.handle(TaxonRegisteredEvent(taxonId = usageKey, taxonDto = dto))
           assertThat(registered.isRight()).isTrue()
           val registeredId = (registered as Either.Right).value.taxonId
+          assertThat(registeredId).isEqualTo(usageKey)
 
           val byId = taxonPersistenceAdapter.findById(registeredId)
           assertThat(byId.isRight()).isTrue()
           val taxonById = (byId as Either.Right).value
           assertThat(taxonById).isNotNull()
-          assertThat(taxonById!!.id.value).isEqualTo(registeredId)
+          assertThat(taxonById!!.id.value).isEqualTo(usageKey)
           assertThat(taxonById.gbifReference.usageKey).isEqualTo(usageKey)
-
-          val byUsageKey = taxonPersistenceAdapter.findByGbifUsageKey(usageKey)
-          assertThat(byUsageKey.isRight()).isTrue()
-          val taxonByUsageKey = (byUsageKey as Either.Right).value
-          assertThat(taxonByUsageKey!!.id.value).isEqualTo(registeredId)
       }
   }
 

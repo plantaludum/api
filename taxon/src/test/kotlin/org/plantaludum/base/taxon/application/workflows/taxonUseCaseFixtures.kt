@@ -5,11 +5,11 @@ import org.plantaludum.base.taxon.application.port.`in`.TaxonEvent
 import org.plantaludum.base.taxon.application.port.`in`.TaxonRegisteredEvent
 import org.plantaludum.base.taxon.application.port.`in`.TaxonRetrievedEvent
 import org.plantaludum.base.taxon.application.port.out.FindTaxonPort
+import org.plantaludum.base.taxon.application.port.out.ObservationIngestionPort
 import org.plantaludum.base.taxon.application.port.out.TaxonEventPort
 import org.plantaludum.base.taxon.domain.Taxon
 import org.plantaludum.common.workflow.ServerError
 import org.plantaludum.common.workflow.WorkflowError
-import java.util.concurrent.atomic.AtomicLong
 
 internal class FakeFindTaxonPort(
   private val taxa: MutableMap<Long, Taxon> = mutableMapOf(),
@@ -20,19 +20,25 @@ internal class FakeFindTaxonPort(
 
   override suspend fun findById(id: Long): Either<WorkflowError, Taxon?> =
     Either.Right(taxa[id])
-
-  override suspend fun findByGbifUsageKey(usageKey: Long): Either<WorkflowError, Taxon?> =
-    Either.Right(taxa.values.firstOrNull { it.gbifReference.usageKey == usageKey })
 }
 
-internal class FakeTaxonEventPort(
-  private val nextId: AtomicLong = AtomicLong(1),
-) : TaxonEventPort {
+internal class FakeTaxonEventPort : TaxonEventPort {
+  // The id is assigned by the caller (= gbif usage key), not generated here -- mirrors
+  // the real persistence adapter, which now does an explicit natural-key insert.
   override suspend fun <T : TaxonEvent> handle(event: T): Either<WorkflowError, T> = when (event) {
-    is TaxonRegisteredEvent -> {
-      @Suppress("UNCHECKED_CAST")
-      Either.Right(TaxonRegisteredEvent(taxonId = nextId.getAndIncrement(), taxonDto = event.taxonDto) as T)
-    }
+    is TaxonRegisteredEvent -> Either.Right(event)
     is TaxonRetrievedEvent -> Either.Left(ServerError("TaxonRetrievedEvent is not a persistable event"))
+  }
+}
+
+internal class FakeObservationIngestionPort(
+  private val result: Either<WorkflowError, Int> = Either.Right(0),
+) : ObservationIngestionPort {
+  var lastCall: Long? = null
+    private set
+
+  override suspend fun ingestSampleObservations(taxonId: Long, limit: Int): Either<WorkflowError, Int> {
+    lastCall = taxonId
+    return result
   }
 }

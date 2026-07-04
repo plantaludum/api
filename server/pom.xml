@@ -29,11 +29,9 @@
             <groupId>org.plantaludum</groupId>
             <artifactId>taxon</artifactId>
         </dependency>
-
         <dependency>
-            <groupId>org.plantaludum.gbif</groupId>
-            <artifactId>gbif-api-kotlin-sdk-jvm</artifactId>
-            <version>0.1.2</version>
+            <groupId>org.plantaludum</groupId>
+            <artifactId>observation</artifactId>
         </dependency>
 
         <dependency>
@@ -90,12 +88,6 @@
             <groupId>io.gatling.highcharts</groupId>
             <artifactId>gatling-charts-highcharts</artifactId>
             <version>${gatling.version}</version>
-            <scope>test</scope>
-        </dependency>
-        <dependency>
-            <groupId>org.jetbrains.kotlinx</groupId>
-            <artifactId>kotlinx-serialization-json-jvm</artifactId>
-            <version>1.10.0</version>
             <scope>test</scope>
         </dependency>
 

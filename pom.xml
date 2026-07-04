@@ -42,6 +42,10 @@
         <module>server</module>
         <module>user</module>
         <module>user-api</module>
+        <module>taxon</module>
+        <module>taxon-api</module>
+        <module>observation</module>
+        <module>observation-api</module>
 <!--        <module></module>-->
 <!--        <module>-api</module>-->
     </modules>
@@ -202,12 +206,6 @@
             <version>1.4.1</version>
             <scope>test</scope>
         </dependency>
-
-        <dependency>
-            <groupId>org.plantaludum.gbif</groupId>
-            <artifactId>gbif-api-kotlin-sdk-jvm</artifactId>
-            <version>0.1.1</version>
-        </dependency>
     </dependencies>
 
     <dependencyManagement>
@@ -230,6 +228,26 @@
             <dependency>
                 <groupId>org.plantaludum</groupId>
                 <artifactId>user</artifactId>
+                <version>1.0-SNAPSHOT</version>
+            </dependency>
+            <dependency>
+                <groupId>org.plantaludum</groupId>
+                <artifactId>taxon-api</artifactId>
+                <version>1.0-SNAPSHOT</version>
+            </dependency>
+            <dependency>
+                <groupId>org.plantaludum</groupId>
+                <artifactId>taxon</artifactId>
+                <version>1.0-SNAPSHOT</version>
+            </dependency>
+            <dependency>
+                <groupId>org.plantaludum</groupId>
+                <artifactId>observation-api</artifactId>
+                <version>1.0-SNAPSHOT</version>
+            </dependency>
+            <dependency>
+                <groupId>org.plantaludum</groupId>
+                <artifactId>observation</artifactId>
                 <version>1.0-SNAPSHOT</version>
             </dependency>
 
@@ -274,6 +292,24 @@
                 <groupId>org.plantaludum.gbif</groupId>
                 <artifactId>gbif-api-kotlin-sdk-jvm</artifactId>
                 <version>0.1.2</version>
+            </dependency>
+            <!--
+            gbif-api-kotlin-sdk-jvm's own POM declares this as a compile-scope
+            dependency (org.jetbrains.kotlinx:kotlinx-serialization-json-jvm:1.9.0),
+            but Maven's nearest-wins mediation silently dropped it in practice
+            whenever something elsewhere in the reactor declared the same artifact
+            at a shallower depth (e.g. a test-scoped dependency directly in a leaf
+            module's own pom.xml): that shallower declaration's scope wins for
+            the whole build, which can exclude the class from the runtime/packaged
+            jar entirely (NoClassDefFoundError on kotlinx.serialization.json.JsonBuilder
+            at Spring Boot startup) even though `mvn test` looked fine, since the
+            test classpath still had it. Declaring it explicitly here pins one
+            compile-scope version for the whole reactor.
+            -->
+            <dependency>
+                <groupId>org.jetbrains.kotlinx</groupId>
+                <artifactId>kotlinx-serialization-json-jvm</artifactId>
+                <version>1.9.0</version>
             </dependency>
         </dependencies>
     </dependencyManagement>
@@ -395,7 +431,7 @@
                 <inherited>false</inherited>
                 <configuration>
                     <propertyFile>liquibase.properties</propertyFile>
-                    <searchPath>${project.basedir},${project.basedir}/server/src/main/resources,${project.basedir}/patient/src/main/resources</searchPath>
+                    <searchPath>${project.basedir},${project.basedir}/server/src/main/resources,${project.basedir}/taxon/src/main/resources,${project.basedir}/observation/src/main/resources</searchPath>
                 </configuration>
             </plugin>
         </plugins>

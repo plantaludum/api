@@ -1,10 +1,12 @@
 package org.plantaludum.base.taxon.application.workflows
 
+import arrow.core.Either
 import arrow.core.raise.either
 import assertk.assertThat
 import assertk.assertions.isEqualTo
 import assertk.assertions.isInstanceOf
 import kotlinx.coroutines.runBlocking
+import org.plantaludum.common.workflow.ServerError
 import org.junit.jupiter.api.Test
 import org.plantaludum.base.taxon.application.port.`in`.GbifReferenceDtoIn
 import org.plantaludum.base.taxon.application.port.`in`.RegisterTaxonCommand
@@ -27,15 +29,15 @@ class RegisterTaxonUseCaseTest {
   )
 
   @Test
-  fun `registers a new taxon and returns its assigned id`() {
+  fun `registers a new taxon whose id is its gbif usage key`() {
     runBlocking {
-      val useCase = RegisterTaxonUseCase(FakeFindTaxonPort(), FakeTaxonEventPort())
+      val useCase = RegisterTaxonUseCase(FakeFindTaxonPort(), FakeTaxonEventPort(), FakeObservationIngestionPort())
 
-      val result = useCase.execute(RegisterTaxonCommand(dtoFixture()))
+      val result = useCase.execute(RegisterTaxonCommand(dtoFixture(usageKey = 3170048L)))
 
       result.fold(
         { throw AssertionError("expected success, got error $it") },
-        { assertThat(it.taxonId).isEqualTo(1L) },
+        { assertThat(it.taxonId).isEqualTo(3170048L) },
       )
     }
   }
@@ -43,9 +45,10 @@ class RegisterTaxonUseCaseTest {
   @Test
   fun `rejects a duplicate gbif usage key`() {
     runBlocking {
+      // id == gbif usage key, per the invariant RegisterTaxonUseCase now relies on.
       val existing = either {
         RegisteredTaxon.of(
-          id = 1L,
+          id = 3170048L,
           scientificName = ScientificName.of("Papaver rhoeas L.", "Papaver rhoeas", "L."),
           lineage = Lineage.of(emptyList()),
           gbifReference = GbifReference.of(3170048L),
@@ -53,7 +56,7 @@ class RegisterTaxonUseCaseTest {
       }.getOrNull()!!
       val findTaxonPort = FakeFindTaxonPort()
       findTaxonPort.seed(existing)
-      val useCase = RegisterTaxonUseCase(findTaxonPort, FakeTaxonEventPort())
+      val useCase = RegisterTaxonUseCase(findTaxonPort, FakeTaxonEventPort(), FakeObservationIngestionPort())
 
       val result = useCase.execute(RegisterTaxonCommand(dtoFixture(usageKey = 3170048L)))
 
@@ -65,9 +68,42 @@ class RegisterTaxonUseCaseTest {
   }
 
   @Test
+  fun `triggers an observation pre-warm with the registered taxon id`() {
+    runBlocking {
+      val observationIngestionPort = FakeObservationIngestionPort()
+      val useCase = RegisterTaxonUseCase(FakeFindTaxonPort(), FakeTaxonEventPort(), observationIngestionPort)
+
+      val result = useCase.execute(RegisterTaxonCommand(dtoFixture(usageKey = 3170048L)))
+
+      result.fold(
+        { throw AssertionError("expected success, got error $it") },
+        { assertThat(observationIngestionPort.lastCall).isEqualTo(it.taxonId) },
+      )
+    }
+  }
+
+  @Test
+  fun `still registers the taxon when the observation pre-warm fails`() {
+    runBlocking {
+      val useCase = RegisterTaxonUseCase(
+        FakeFindTaxonPort(),
+        FakeTaxonEventPort(),
+        FakeObservationIngestionPort(result = Either.Left(ServerError("gbif unavailable"))),
+      )
+
+      val result = useCase.execute(RegisterTaxonCommand(dtoFixture(usageKey = 3170048L)))
+
+      result.fold(
+        { throw AssertionError("expected success, got error $it") },
+        { assertThat(it.taxonId).isEqualTo(3170048L) },
+      )
+    }
+  }
+
+  @Test
   fun `rejects an invalid dto`() {
     runBlocking {
-      val useCase = RegisterTaxonUseCase(FakeFindTaxonPort(), FakeTaxonEventPort())
+      val useCase = RegisterTaxonUseCase(FakeFindTaxonPort(), FakeTaxonEventPort(), FakeObservationIngestionPort())
       val invalidDto = dtoFixture(usageKey = -1L)
 
       val result = useCase.execute(RegisterTaxonCommand(invalidDto))
