@@ -1,0 +1,39 @@
+package org.plantaludum.base.quiz.adapter.out.persistence
+
+import org.springframework.data.annotation.Id
+import org.springframework.data.relational.core.mapping.MappedCollection
+import org.springframework.data.relational.core.mapping.Table
+import java.time.LocalDateTime
+
+/**
+ * [id] is the assigned quiz id (UUID string), never DB-generated — so the persistence adapter
+ * uses an explicit `insert()` rather than `save()`, whose insert-vs-update guess is ambiguous
+ * once the id is set up front. [type] discriminates the sealed domain Quiz variant; [assignedTo]
+ * is only set for SYSTEM_GENERATED quizzes.
+ */
+@Table("quiz")
+internal data class QuizEntity(
+    @Id val id: String,
+    val name: String,
+    val type: String,
+    val visibility: String,
+    val author: String,
+    val assignedTo: String?,
+    val createdAt: LocalDateTime,
+    val updatedAt: LocalDateTime,
+    @MappedCollection(idColumn = "quiz_id")
+    val species: Set<QuizSpeciesRecord> = emptySet(),
+)
+
+@Table("quiz_species")
+internal data class QuizSpeciesRecord(
+    @Id val id: Long? = null,
+    val taxonId: Long,
+    @MappedCollection(idColumn = "quiz_species_id")
+    val observations: Set<QuizSpeciesObservationRecord> = emptySet(),
+)
+
+@Table("quiz_species_observation")
+internal data class QuizSpeciesObservationRecord(
+    val observationId: Long,
+)

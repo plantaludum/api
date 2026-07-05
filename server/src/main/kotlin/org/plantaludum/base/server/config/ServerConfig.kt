@@ -1,6 +1,7 @@
 package org.plantaludum.base.server.config
 
 import org.plantaludum.base.observation.config.ObservationModuleConfig
+import org.plantaludum.base.quiz.config.QuizModuleConfig
 import org.plantaludum.base.taxon.config.TaxonModuleConfig
 import org.plantaludum.base.user.config.UserModuleConfig
 import org.plantaludum.common.config.CommonConfig
@@ -12,7 +13,8 @@ import org.springframework.context.annotation.Import
   CommonConfig::class,
   UserModuleConfig::class,
   TaxonModuleConfig::class,
-  ObservationModuleConfig::class
+  ObservationModuleConfig::class,
+  QuizModuleConfig::class
 )
 class ServerConfig
 

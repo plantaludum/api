@@ -1,0 +1,101 @@
+databaseChangeLog:
+  - changeSet:
+      id: quiz-1
+      author: celestin.besson
+      changes:
+        - createTable:
+            tableName: quiz
+            columns:
+              - column:
+                  # Assigned UUID id, never auto-generated.
+                  name: id
+                  type: VARCHAR(255)
+                  constraints:
+                    primaryKey: true
+                    nullable: false
+              - column:
+                  name: name
+                  type: TEXT
+                  constraints:
+                    nullable: false
+              - column:
+                  # Discriminates the sealed domain Quiz variant (USER_REGISTERED / SYSTEM_GENERATED).
+                  name: type
+                  type: VARCHAR(20)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: visibility
+                  type: VARCHAR(20)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: author
+                  type: VARCHAR(255)
+                  constraints:
+                    nullable: false
+              - column:
+                  # Only set for SYSTEM_GENERATED quizzes (the user the quiz was generated for).
+                  name: assigned_to
+                  type: VARCHAR(255)
+              - column:
+                  name: created_at
+                  type: TIMESTAMP
+                  constraints:
+                    nullable: false
+              - column:
+                  name: updated_at
+                  type: TIMESTAMP
+                  constraints:
+                    nullable: false
+        - createTable:
+            tableName: quiz_species
+            columns:
+              - column:
+                  name: id
+                  type: BIGINT
+                  autoIncrement: true
+                  constraints:
+                    primaryKey: true
+                    nullable: false
+              - column:
+                  name: quiz_id
+                  type: VARCHAR(255)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: taxon_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+        - createTable:
+            tableName: quiz_species_observation
+            columns:
+              - column:
+                  name: quiz_species_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+              - column:
+                  name: observation_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+        - addPrimaryKey:
+            tableName: quiz_species_observation
+            columnNames: quiz_species_id, observation_id
+            constraintName: pk_quiz_species_observation
+        - addForeignKeyConstraint:
+            constraintName: fk_quiz_species_quiz
+            baseTableName: quiz_species
+            baseColumnNames: quiz_id
+            referencedTableName: quiz
+            referencedColumnNames: id
+            onDelete: CASCADE
+        - addForeignKeyConstraint:
+            constraintName: fk_quiz_species_observation_species
+            baseTableName: quiz_species_observation
+            baseColumnNames: quiz_species_id
+            referencedTableName: quiz_species
+            referencedColumnNames: id
+            onDelete: CASCADE

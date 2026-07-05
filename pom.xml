@@ -46,6 +46,8 @@
         <module>taxon-api</module>
         <module>observation</module>
         <module>observation-api</module>
+        <module>quiz</module>
+        <module>quiz-api</module>
 <!--        <module></module>-->
 <!--        <module>-api</module>-->
     </modules>
@@ -250,6 +252,16 @@
                 <artifactId>observation</artifactId>
                 <version>1.0-SNAPSHOT</version>
             </dependency>
+            <dependency>
+                <groupId>org.plantaludum</groupId>
+                <artifactId>quiz-api</artifactId>
+                <version>1.0-SNAPSHOT</version>
+            </dependency>
+            <dependency>
+                <groupId>org.plantaludum</groupId>
+                <artifactId>quiz</artifactId>
+                <version>1.0-SNAPSHOT</version>
+            </dependency>
 
             <dependency>
                 <groupId>org.valiktor</groupId>
@@ -330,7 +342,7 @@
                 <version>${kotlin.version}</version>
                 <extensions>true</extensions>
                 <configuration>
-                    <jvmTarget>1.8</jvmTarget>
+                    <jvmTarget>${maven.compiler.release}</jvmTarget>
                     <args>
                         <arg>-Xjsr305=strict</arg>
                         <arg>-Xcontext-parameters</arg>
@@ -431,7 +443,7 @@
                 <inherited>false</inherited>
                 <configuration>
                     <propertyFile>liquibase.properties</propertyFile>
-                    <searchPath>${project.basedir},${project.basedir}/server/src/main/resources,${project.basedir}/taxon/src/main/resources,${project.basedir}/observation/src/main/resources</searchPath>
+                    <searchPath>${project.basedir},${project.basedir}/server/src/main/resources,${project.basedir}/taxon/src/main/resources,${project.basedir}/observation/src/main/resources,${project.basedir}/quiz/src/main/resources</searchPath>
                 </configuration>
             </plugin>
         </plugins>

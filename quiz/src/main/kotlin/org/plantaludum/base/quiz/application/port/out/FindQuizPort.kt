@@ -1,0 +1,9 @@
+package org.plantaludum.base.quiz.application.port.out
+
+import arrow.core.Either
+import org.plantaludum.base.quiz.domain.Quiz
+import org.plantaludum.common.workflow.WorkflowError
+
+internal interface FindQuizPort {
+    suspend fun findById(id: String): Either<WorkflowError, Quiz?>
+}

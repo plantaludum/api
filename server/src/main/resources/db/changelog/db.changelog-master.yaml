@@ -3,3 +3,5 @@ databaseChangeLog:
       file: db/changelog/taxon/db.changelog-taxon.yaml
   - include:
       file: db/changelog/observation/db.changelog-observation.yaml
+  - include:
+      file: db/changelog/quiz/db.changelog-quiz.yaml

@@ -1,0 +1,37 @@
+package org.plantaludum.base.quiz.application.mappers
+
+import arrow.core.nonEmptyListOf
+import arrow.core.raise.Raise
+import org.plantaludum.base.quiz.application.port.`in`.QuizDtoOut
+import org.plantaludum.base.quiz.application.port.`in`.QuizSpeciesDtoOut
+import org.plantaludum.base.quiz.application.port.`in`.QuizType
+import org.plantaludum.base.quiz.domain.Quiz
+import org.plantaludum.base.quiz.domain.SystemGeneratedQuiz
+import org.plantaludum.base.quiz.domain.UserRegisteredQuiz
+import org.plantaludum.common.types.ValidationError
+import org.plantaludum.common.types.ValidationErrors
+
+internal fun Quiz.toDtoOut(): QuizDtoOut = QuizDtoOut(
+  id = id.value,
+  name = name.value,
+  type = when (this) {
+    is UserRegisteredQuiz -> QuizType.USER_REGISTERED
+    is SystemGeneratedQuiz -> QuizType.SYSTEM_GENERATED
+  },
+  visibility = visibility.name,
+  author = author.value,
+  assignedTo = when (this) {
+    is SystemGeneratedQuiz -> assignedTo.value
+    is UserRegisteredQuiz -> null
+  },
+  species = species.map { s -> QuizSpeciesDtoOut(s.taxonId.value, s.observations.map { it.value }) },
+  createdAt = createdAt,
+  updatedAt = updatedAt,
+)
+
+/** Parse a client-supplied enum string, raising a validation error instead of throwing. */
+context(raise: Raise<ValidationErrors>)
+internal inline fun <reified E : Enum<E>> parseQuizEnum(value: String): E =
+  runCatching { enumValueOf<E>(value) }.getOrElse {
+    raise.raise(nonEmptyListOf(ValidationError("Invalid ${E::class.simpleName} value: '$value'")))
+  }
