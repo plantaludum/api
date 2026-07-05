@@ -10,9 +10,10 @@ import org.springframework.context.annotation.Configuration
 import org.springframework.context.annotation.Import
 
 /**
- * This module deliberately has no workflows, persistence, or outbound ports. Keycloak is the
- * source of truth for identity; `user` only translates an already-verified JWT into
- * domain/DTO shapes and gates endpoints by role. See `docs/roles-and-permissions.md`.
+ * Keycloak is the source of truth for *identity*: `user` translates an already-verified JWT into
+ * domain/DTO shapes and gates endpoints by role (see `docs/roles-and-permissions.md`). It also
+ * owns the User bounded context's *social* data — friendships and blocks — with its own
+ * persistence and workflows (see `docs/specs/2026-07-05-user-social-slice-design.md`).
  */
 @Configuration
 @EnableAutoConfiguration
@@ -21,6 +22,7 @@ import org.springframework.context.annotation.Import
 @ConfigurationPropertiesScan(basePackages = ["org.plantaludum.base.user"])
 @Import(
   CommonConfig::class,
+  UserApiConfig::class,
 )
 class UserModuleConfig {
   val logger by LoggerDelegate()

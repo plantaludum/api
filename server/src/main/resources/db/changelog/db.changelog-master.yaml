@@ -5,3 +5,5 @@ databaseChangeLog:
       file: db/changelog/observation/db.changelog-observation.yaml
   - include:
       file: db/changelog/quiz/db.changelog-quiz.yaml
+  - include:
+      file: db/changelog/user/db.changelog-user.yaml

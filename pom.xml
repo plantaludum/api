@@ -443,7 +443,7 @@
                 <inherited>false</inherited>
                 <configuration>
                     <propertyFile>liquibase.properties</propertyFile>
-                    <searchPath>${project.basedir},${project.basedir}/server/src/main/resources,${project.basedir}/taxon/src/main/resources,${project.basedir}/observation/src/main/resources,${project.basedir}/quiz/src/main/resources</searchPath>
+                    <searchPath>${project.basedir},${project.basedir}/server/src/main/resources,${project.basedir}/user/src/main/resources,${project.basedir}/taxon/src/main/resources,${project.basedir}/observation/src/main/resources,${project.basedir}/quiz/src/main/resources</searchPath>
                 </configuration>
             </plugin>
         </plugins>

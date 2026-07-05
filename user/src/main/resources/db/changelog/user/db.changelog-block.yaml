@@ -1,0 +1,34 @@
+databaseChangeLog:
+  - changeSet:
+      id: block-1
+      author: celestin.besson
+      changes:
+        - createTable:
+            tableName: user_block
+            columns:
+              - column:
+                  # Assigned UUID id, never auto-generated.
+                  name: id
+                  type: VARCHAR(255)
+                  constraints:
+                    primaryKey: true
+                    nullable: false
+              - column:
+                  name: blocker
+                  type: VARCHAR(255)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: blocked
+                  type: VARCHAR(255)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: created_at
+                  type: TIMESTAMP
+                  constraints:
+                    nullable: false
+        - addUniqueConstraint:
+            tableName: user_block
+            columnNames: blocker, blocked
+            constraintName: uq_user_block_blocker_blocked

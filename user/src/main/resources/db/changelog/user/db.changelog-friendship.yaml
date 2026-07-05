@@ -1,0 +1,50 @@
+databaseChangeLog:
+  - changeSet:
+      id: friendship-1
+      author: celestin.besson
+      changes:
+        - createTable:
+            tableName: user_friendship
+            columns:
+              - column:
+                  # Assigned UUID id, never auto-generated.
+                  name: id
+                  type: VARCHAR(255)
+                  constraints:
+                    primaryKey: true
+                    nullable: false
+              - column:
+                  # Canonical lower/upper of the UserPair.
+                  name: lower_user_id
+                  type: VARCHAR(255)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: upper_user_id
+                  type: VARCHAR(255)
+                  constraints:
+                    nullable: false
+              - column:
+                  # Who initiated the request (preserves the asymmetry even though the pair is canonical).
+                  name: requested_by
+                  type: VARCHAR(255)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: status
+                  type: VARCHAR(20)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: created_at
+                  type: TIMESTAMP
+                  constraints:
+                    nullable: false
+              - column:
+                  # Null while the request is still PENDING.
+                  name: responded_at
+                  type: TIMESTAMP
+        - addUniqueConstraint:
+            tableName: user_friendship
+            columnNames: lower_user_id, upper_user_id
+            constraintName: uq_user_friendship_pair
