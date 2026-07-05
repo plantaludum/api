@@ -1,0 +1,129 @@
+@startuml
+
+start
+
+partition "Conception" {
+    - Trouver le domaine métier
+    note right
+        Exemples : user, quiz, taxon, etc.
+        Un domaine = un Bounded Context
+        = un module Maven isolé
+    end note
+
+    - Schéma du domaine
+    note left
+        <i>Diagramme de classes</i>
+        - Entités
+        - Enums
+        - Relations
+    end note
+
+    - Schéma des ports d'entrée
+    note right
+        <i>Diagramme de classes</i>
+        - API
+        - Query
+        - Command
+        - Events
+        - Errors
+    end note
+
+    - Schéma des ports de sortie
+    note left
+        <i>Diagramme de classes</i>
+        - Persistence
+        - Événements
+        - Autres modules (Bounded Contexts)
+        - Services externes
+    end note
+
+    - Schéma des workflows
+    note right
+        <i>Diagramme d'activité</i>
+        <i>ou de séquence</i>
+    end note
+}
+
+partition "Développement" {
+    - Ecriture du domaine
+    note left
+        - Ids
+        - Value object
+        - Algebraic Data Types
+        - Validation
+    end note
+
+    - Ecriture des ports d'entrée
+    note right
+        - API
+        - Query
+        - Command
+        - Events
+        - Errors
+        - DTOs
+    end note
+
+    - Ecriture des ports de sortie
+
+    - Ecriture des adapteurs de ports de sortie
+    note right
+        - Persistence: repositories, entities
+        - Adapteurs inter-modules (ModuleApiRegistry)
+        - Services externes
+    end note
+
+    - Ecriture des services applicatifs
+    note left
+        - Logique métier réutilisable
+        - Ex: disponibilité, état
+    end note
+
+    - Ecriture des mappers
+    note right
+        - Domaine <-> DTOs
+        - Domaine <-> entities
+    end note
+
+    - Ecriture des workflows
+    note left
+        Orchestration des ports
+        d'entrée et de sortie
+        (Use Cases)
+    end note
+
+    - Ecriture des configurations
+    note right
+        - Registration des ports d'entrée
+        - Config du module (Spring context)
+        - Registration inter-modules
+    end note
+
+    - Ecriture des adapteurs de ports d'entrée
+    note left
+        - Controllers
+    end note
+
+}
+
+partition "Tests" {
+    - Tests d'architecture (ArchUnit)
+    note right
+        - Isolation des Bounded Contexts
+        - Règles de dépendances des packages
+    end note
+
+    - Tests d'intégration des adapteurs de ports de sortie
+    note left
+        - Persistence
+        - Contrats (Either/erreurs)
+        - Services externes
+    end note
+
+    - Tests des workflows
+
+    - Tests d'intégration de l'API web
+}
+
+stop
+
+@enduml

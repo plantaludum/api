@@ -1,0 +1,95 @@
+@startuml
+title Bounded Context "Quiz"
+
+skinparam classAttributeIconSize 0
+hide empty members
+
+class Quiz <<AR>> <<Entity>> {
+    +id : QuizId
+    +name : String
+    +visibility: QuizVisibility
+    +author: UserId
+    +origin: QuizOrigin
+    +assignedTo: UserId
+    +taxons: List<QuizSpecies>
+    +createdAt: LocalDateTime
+    +updatedAt: LocalDateTime
+}
+note right of Quiz
+    Si origin = SYSTEM_GENERATED, assignedTo doit etre renseigne
+    et visibility doit valoir PRIVATE (quiz personnel genere,
+    a la "Discover Weekly" -- jamais visible globalement ou des amis).
+end note
+
+enum QuizVisibility {
+    GLOBAL
+    UNLISTED
+    FRIEND
+    PRIVATE
+}
+note right of QuizVisibility
+    UNLISTED : accessible uniquement par lien direct,
+    non liste dans les recherches / decouvertes publiques.
+end note
+
+enum QuizOrigin {
+    USER_CREATED
+    SYSTEM_GENERATED
+}
+
+class QuizId <<VO>> {
+    +value: String
+}
+note right of QuizId {
+    UUID or text identifier
+}
+
+class QuizSpecies <<Entity>> {
+    +id: QuizSpeciesId
+    +quizId : QuizId
+    +taxonId : TaxonId
+    +observations : List<QuizSpeciesObservation>
+}
+
+class QuizSpeciesId <<VO>> {
+    +value: Long
+}
+
+class QuizSpeciesObservation <<Entity>> {
+    +id: QuizSpeciesObservationId
+    +quizSpecies : QuizSpeciesId
+    +observationId : ObservationId
+}
+note right of QuizSpeciesObservation
+    Optionnel : l'auteur epingle des observations precises
+    a cette espece. Si la liste est vide, l'application
+    pioche aleatoirement un media du taxon a la partie.
+end note
+
+class QuizSpeciesObservationId <<VO>> {
+    +value: Long
+}
+
+Quiz *-- "1" QuizId
+Quiz *-- "1" UserId
+QuizSpecies *-- "1" QuizId
+QuizSpecies *-- "1" TaxonId
+QuizSpecies o-- "0..*" QuizSpeciesObservation
+Quiz *-- "4..*" QuizSpecies
+QuizSpecies *-- "1" QuizSpeciesId
+QuizSpeciesObservation *-- "1" QuizSpeciesObservationId
+QuizSpeciesObservation *-- "1" ObservationId
+
+class TaxonId <<VO>> #lightgray {
+    +value: Long
+}
+
+class UserId <<VO>> #lightgray {
+    +value: String
+}
+
+class ObservationId <<VO>> #lightgray {
+    +value: Long
+}
+
+@enduml

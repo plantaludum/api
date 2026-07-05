@@ -1,0 +1,161 @@
+@startuml
+
+title Bounded Context "User"
+
+skinparam classAttributeIconSize 0
+hide empty members
+
+note as N1
+    Ce contexte reference Quiz et Taxon uniquement par identifiant,
+    jamais par objet.
+end note
+
+class UserId <<VO>> {
+    +value: String
+}
+note right of UserId {
+    Keycloak subject id
+}
+
+' Friends
+class UserPair <<VO>> {
+    +lower : UserId
+    +upper : UserId
+}
+note right of UserPair
+    Identite canonique (lower/upper tries) pour eviter
+    les doublons (A,B) vs (B,A). lower != upper.
+end note
+
+class Friendship <<AR>> <<Entity>> {
+    +id : FriendshipId
+    +pair : UserPair
+    +requestedBy : UserId
+    +status : FriendshipStatus
+    +createdAt : Instant
+    +respondedAt : Instant?
+}
+note right of Friendship
+    requestedBy conserve l'asymetrie de la demande
+    meme si pair est canonique. Sert de base a
+    QuizVisibility.FRIEND_VISIBILITY (status = ACCEPTED).
+end note
+
+enum FriendshipStatus {
+    PENDING
+    ACCEPTED
+    DECLINED
+}
+
+class FriendshipId <<VO>> {
+    +value
+}
+
+' Blocage, independant de Friendship
+class Block <<AR>> <<Entity>> {
+    +id : BlockId
+    +blocker : UserId
+    +blocked : UserId
+    +createdAt : LocalDateTime
+}
+note right of Block
+    Directionnel et independant de Friendship :
+    bloquer quelqu'un n'exige ni ne rompt une amitie existante.
+end note
+
+class BlockId <<VO>> {
+    +value
+}
+
+' Favorite taxon
+class UserFavoriteSpecies <<Entity>> {
+    +id
+    +userId : UserId
+    +taxonId : TaxonId
+    +createdAt : LocalDateTime
+}
+
+class UserQuizLike <<Entity>> {
+    +id
+    +userId : UserId
+    +quizId : QuizId
+    +likedAt : LocalDateTime
+}
+
+' Historique des parties d'un utilisateur
+class UserQuizGame <<Entity>> {
+    +id
+    +userId : UserId
+    +quizId : QuizId
+    +status : GameStatus
+    +score : Long
+    +durationSeconds : Long
+    +startedAt : LocalDateTime
+    +finishedAt : LocalDateTime
+}
+note right of UserQuizGame
+    Session de jeu terminee
+end note
+
+enum GameStatus {
+    IN_PROGRESS
+    COMPLETED
+    ABANDONED
+}
+
+class UserQuizGameError <<Entity>> {
+    +id
+    +gameId : UserQuizGameId
+    +quizSpeciesId : QuizSpeciesId
+    +answeredTaxonId : TaxonId
+}
+note right of UserQuizGameError
+    Mauvaise reponse donnée pendant une partie ;
+    sert a la revision des espèces ratées.
+end note
+
+class UserQuizProgression <<Entity>> {
+    +id
+    +userId : UserId
+    +quizId : QuizId
+    +bestScore : Long
+    +timesPlayed : Long
+    +lastPlayedAt : LocalDateTime
+}
+note right of UserQuizProgression
+    Agregat de stats par couple (userId, quizId).
+end note
+
+UserPair *-- "2" UserId
+Friendship *-- "1" UserPair
+Friendship *-- "1" FriendshipId
+Friendship ..> UserId : requestedBy
+Block *-- "1" BlockId
+Block ..> UserId : blocker
+Block ..> UserId : blocked
+UserFavoriteSpecies *-- "1" UserId
+UserQuizLike *-- "1" UserId
+UserQuizGame *-- "1" UserId
+UserQuizProgression *-- "1" UserId
+
+UserFavoriteSpecies ..> TaxonId : taxonId
+UserQuizGameError ..> TaxonId : answeredTaxonId
+UserQuizGameError ..> QuizSpeciesId : quizSpeciesId
+UserQuizLike ..> QuizId : quizId
+UserQuizGame ..> QuizId : quizId
+UserQuizProgression ..> QuizId : quizId
+UserQuizGameError ..> UserQuizGame : gameId
+
+class TaxonId <<VO>> #lightgray {
+    +value: Long
+}
+
+class QuizId <<VO>> #lightgray {
+    +value: String
+}
+
+class QuizSpeciesId <<VO>> #lightgray {
+    +value: Long
+}
+
+@enduml
