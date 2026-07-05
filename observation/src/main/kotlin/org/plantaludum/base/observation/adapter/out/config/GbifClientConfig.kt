@@ -1,4 +1,4 @@
-package org.plantaludum.base.observation.config
+package org.plantaludum.base.observation.adapter.out.config
 
 import io.ktor.client.plugins.HttpTimeout
 import org.plantaludum.base.observation.adapter.out.gbif.GbifOccurrenceClientAdapter

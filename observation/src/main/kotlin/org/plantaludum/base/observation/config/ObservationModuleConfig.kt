@@ -17,9 +17,6 @@ import org.springframework.context.annotation.Import
 @Import(
   CommonConfig::class,
   ObservationApiConfig::class,
-  ObservationPersistenceConfig::class,
-  ObservationModuleAdapterConfig::class,
-  GbifClientConfig::class
 )
 class ObservationModuleConfig {
   val logger by LoggerDelegate()
