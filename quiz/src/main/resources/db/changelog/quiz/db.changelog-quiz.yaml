@@ -1,4 +1,10 @@
 databaseChangeLog:
+  - include:
+      file: db/changelog/quiz/db.changelog-quiz-like.yaml
+  - include:
+      file: db/changelog/quiz/db.changelog-quiz-game.yaml
+  - include:
+      file: db/changelog/quiz/db.changelog-quiz-progression.yaml
   - changeSet:
       id: quiz-1
       author: celestin.besson

@@ -1,0 +1,44 @@
+databaseChangeLog:
+  - changeSet:
+      id: quiz-progression-1
+      author: celestin.besson
+      changes:
+        - createTable:
+            tableName: quiz_progression
+            columns:
+              - column:
+                  # Assigned UUID id, never auto-generated.
+                  name: id
+                  type: VARCHAR(255)
+                  constraints:
+                    primaryKey: true
+                    nullable: false
+              - column:
+                  name: user_id
+                  type: VARCHAR(255)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: quiz_id
+                  type: VARCHAR(255)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: best_score
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+              - column:
+                  name: times_played
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+              - column:
+                  name: last_played_at
+                  type: TIMESTAMP
+                  constraints:
+                    nullable: false
+        - addUniqueConstraint:
+            tableName: quiz_progression
+            columnNames: user_id, quiz_id
+            constraintName: uq_quiz_progression_user_quiz

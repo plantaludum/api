@@ -1,12 +1,33 @@
 package org.plantaludum.base.quiz.config
 
 import org.plantaludum.base.quiz.application.port.`in`.CreateQuizCommand
+import org.plantaludum.base.quiz.application.port.`in`.GetLikedQuizzesQuery
+import org.plantaludum.base.quiz.application.port.`in`.GetUserQuizGameHistoryQuery
+import org.plantaludum.base.quiz.application.port.`in`.GetUserQuizProgressionQuery
 import org.plantaludum.base.quiz.application.port.`in`.GetQuizWithIdQuery
+import org.plantaludum.base.quiz.application.port.`in`.LikeQuizCommand
 import org.plantaludum.base.quiz.application.port.`in`.QuizApi
+import org.plantaludum.base.quiz.application.port.`in`.UserQuizGameApi
+import org.plantaludum.base.quiz.application.port.`in`.UserQuizLikeApi
+import org.plantaludum.base.quiz.application.port.`in`.UserQuizProgressionApi
+import org.plantaludum.base.quiz.application.port.`in`.RecordUserQuizGameCommand
+import org.plantaludum.base.quiz.application.port.`in`.UnlikeQuizCommand
+import org.plantaludum.base.quiz.application.port.out.game.FindUserQuizGamePort
+import org.plantaludum.base.quiz.application.port.out.like.FindUserQuizLikePort
 import org.plantaludum.base.quiz.application.port.out.FindQuizPort
+import org.plantaludum.base.quiz.application.port.out.progression.FindUserQuizProgressionPort
 import org.plantaludum.base.quiz.application.port.out.QuizEventPort
+import org.plantaludum.base.quiz.application.port.out.game.UserQuizGameEventPort
+import org.plantaludum.base.quiz.application.port.out.like.UserQuizLikeEventPort
+import org.plantaludum.base.quiz.application.port.out.progression.UserQuizProgressionEventPort
 import org.plantaludum.base.quiz.application.workflows.CreateQuizUseCase
+import org.plantaludum.base.quiz.application.workflows.like.GetLikedQuizzesUseCase
+import org.plantaludum.base.quiz.application.workflows.game.GetUserQuizGameHistoryUseCase
+import org.plantaludum.base.quiz.application.workflows.progression.GetUserQuizProgressionUseCase
 import org.plantaludum.base.quiz.application.workflows.GetQuizUseCase
+import org.plantaludum.base.quiz.application.workflows.like.LikeQuizUseCase
+import org.plantaludum.base.quiz.application.workflows.game.RecordUserQuizGameUseCase
+import org.plantaludum.base.quiz.application.workflows.like.UnlikeQuizUseCase
 import org.plantaludum.common.context.ModuleApiRegistration
 import org.plantaludum.common.context.ModuleApiRegistry
 import org.springframework.context.annotation.Bean
@@ -29,6 +50,52 @@ class QuizApiConfig {
 
       override suspend fun createQuiz(command: CreateQuizCommand) =
         createQuizUseCase.execute(command)
+    })
+  }
+
+  @Bean
+  internal fun quizLikeApiRegistration(
+    findQuizPort: FindQuizPort,
+    findUserQuizLikePort: FindUserQuizLikePort,
+    quizLikeEventPort: UserQuizLikeEventPort,
+  ): ModuleApiRegistration<UserQuizLikeApi> {
+    val likeQuizUseCase = LikeQuizUseCase(findQuizPort, findUserQuizLikePort, quizLikeEventPort)
+    val unlikeQuizUseCase = UnlikeQuizUseCase(findUserQuizLikePort, quizLikeEventPort)
+    val getLikedQuizzesUseCase = GetLikedQuizzesUseCase(findUserQuizLikePort)
+
+    return ModuleApiRegistry.register(UserQuizLikeApi::class, object : UserQuizLikeApi {
+      override suspend fun likeQuiz(command: LikeQuizCommand) = likeQuizUseCase.execute(command)
+      override suspend fun unlikeQuiz(command: UnlikeQuizCommand) = unlikeQuizUseCase.execute(command)
+      override suspend fun getLikedQuizzes(query: GetLikedQuizzesQuery) = getLikedQuizzesUseCase.execute(query)
+    })
+  }
+
+  @Bean
+  internal fun quizGameApiRegistration(
+    findQuizPort: FindQuizPort,
+    quizGameEventPort: UserQuizGameEventPort,
+    findUserQuizGamePort: FindUserQuizGamePort,
+    findUserQuizProgressionPort: FindUserQuizProgressionPort,
+    quizProgressionEventPort: UserQuizProgressionEventPort,
+  ): ModuleApiRegistration<UserQuizGameApi> {
+    val recordUserQuizGameUseCase =
+      RecordUserQuizGameUseCase(findQuizPort, quizGameEventPort, findUserQuizProgressionPort, quizProgressionEventPort)
+    val getUserQuizGameHistoryUseCase = GetUserQuizGameHistoryUseCase(findUserQuizGamePort)
+
+    return ModuleApiRegistry.register(UserQuizGameApi::class, object : UserQuizGameApi {
+      override suspend fun recordUserQuizGame(command: RecordUserQuizGameCommand) = recordUserQuizGameUseCase.execute(command)
+      override suspend fun getUserQuizGameHistory(query: GetUserQuizGameHistoryQuery) = getUserQuizGameHistoryUseCase.execute(query)
+    })
+  }
+
+  @Bean
+  internal fun quizProgressionApiRegistration(
+    findUserQuizProgressionPort: FindUserQuizProgressionPort,
+  ): ModuleApiRegistration<UserQuizProgressionApi> {
+    val getUserQuizProgressionUseCase = GetUserQuizProgressionUseCase(findUserQuizProgressionPort)
+
+    return ModuleApiRegistry.register(UserQuizProgressionApi::class, object : UserQuizProgressionApi {
+      override suspend fun getUserQuizProgression(query: GetUserQuizProgressionQuery) = getUserQuizProgressionUseCase.execute(query)
     })
   }
 }

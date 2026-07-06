@@ -6,4 +6,13 @@ internal object V1QuizPaths {
 
   const val CREATE_QUIZ = "$V1/quizzes"
   const val GET_QUIZ = "$V1/quizzes/{id}"
+
+  const val LIKE_QUIZ = "${V1}/quiz-likes"
+  const val UNLIKE_QUIZ = "${V1}/quiz-likes/{quizId}"
+  const val GET_LIKES = "${V1}/quiz-likes"
+
+  const val RECORD_GAME = "${V1}/quiz-games"
+  const val GET_GAMES = "${V1}/quiz-games"
+
+  const val GET_PROGRESSION = "${V1}/quiz-progression"
 }
