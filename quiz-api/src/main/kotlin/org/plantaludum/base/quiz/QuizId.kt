@@ -1,31 +1,22 @@
 package org.plantaludum.base.quiz
 
 import arrow.core.raise.Raise
-import arrow.core.raise.context.bind
-import org.plantaludum.common.persistence.UuidGenerator
-import org.plantaludum.common.types.SimpleType
+import org.plantaludum.common.types.UuidId
 import org.plantaludum.common.types.ValidationErrors
-import org.plantaludum.common.types.ensure
-import org.valiktor.functions.isValid
-import org.valiktor.validate
-import java.util.UUID
+import org.plantaludum.common.types.newUuid
+import org.plantaludum.common.types.uuidId
 
 /**
- * A quiz identifier. Quizzes are minted by Plantaludum (unlike taxon/observation ids, which
- * come from GBIF), so the value is a random UUID produced by [generate]. Being the only
- * UUID-typed id so far, [QuizId] doubles as the project's "uuid id" type; extract a shared
- * common type only once a second UUID id (e.g. FriendshipId) needs the same shape.
+ * A quiz identifier. Quizzes are minted by Plantaludum (unlike taxon/observation ids, which come
+ * from GBIF), so [generate] produces a random UUID. Shares its UUID validation and generation with
+ * every other UUID id through [UuidId].
  */
-class QuizId private constructor(override val value: String) : SimpleType<String>() {
+class QuizId private constructor(override val value: String) : UuidId() {
 
     companion object {
         context(_: Raise<ValidationErrors>)
-        fun of(value: String): QuizId = ensure {
-            validate(QuizId(value)) {
-                validate(QuizId::value).isValid { runCatching { UUID.fromString(it) }.isSuccess }
-            }
-        }.bind()
+        fun of(value: String): QuizId = uuidId(value, ::QuizId)
 
-        fun generate(): QuizId = QuizId(UuidGenerator.nextId())
+        fun generate(): QuizId = QuizId(newUuid())
     }
 }
