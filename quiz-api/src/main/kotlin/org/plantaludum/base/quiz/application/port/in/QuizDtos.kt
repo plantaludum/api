@@ -30,7 +30,8 @@ data class QuizDtoOut(
     val name: String,
     val type: QuizType,
     val visibility: String,
-    val author: String,
+    // Set only when type == USER_REGISTERED: a system-generated quiz has no human author.
+    val author: String?,
     // Set only when type == SYSTEM_GENERATED: the user the quiz was generated for.
     val assignedTo: String?,
     val species: List<QuizSpeciesDtoOut>,

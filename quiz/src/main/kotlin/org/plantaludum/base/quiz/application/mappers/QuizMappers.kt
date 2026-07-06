@@ -19,7 +19,10 @@ internal fun Quiz.toDtoOut(): QuizDtoOut = QuizDtoOut(
     is SystemGeneratedQuiz -> QuizType.SYSTEM_GENERATED
   },
   visibility = visibility.name,
-  author = author.value,
+  author = when (this) {
+    is UserRegisteredQuiz -> author.value
+    is SystemGeneratedQuiz -> null
+  },
   assignedTo = when (this) {
     is SystemGeneratedQuiz -> assignedTo.value
     is UserRegisteredQuiz -> null

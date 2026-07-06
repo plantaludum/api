@@ -36,10 +36,9 @@ databaseChangeLog:
                   constraints:
                     nullable: false
               - column:
+                  # Set only for USER_REGISTERED quizzes; a SYSTEM_GENERATED quiz has no author.
                   name: author
                   type: VARCHAR(255)
-                  constraints:
-                    nullable: false
               - column:
                   # Only set for SYSTEM_GENERATED quizzes (the user the quiz was generated for).
                   name: assigned_to

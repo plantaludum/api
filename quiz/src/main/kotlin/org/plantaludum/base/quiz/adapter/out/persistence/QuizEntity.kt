@@ -8,8 +8,8 @@ import java.time.LocalDateTime
 /**
  * [id] is the assigned quiz id (UUID string), never DB-generated — so the persistence adapter
  * uses an explicit `insert()` rather than `save()`, whose insert-vs-update guess is ambiguous
- * once the id is set up front. [type] discriminates the sealed domain Quiz variant; [assignedTo]
- * is only set for SYSTEM_GENERATED quizzes.
+ * once the id is set up front. [type] discriminates the sealed domain Quiz variant; [author] is
+ * set only for USER_REGISTERED quizzes and [assignedTo] only for SYSTEM_GENERATED ones.
  */
 @Table("quiz")
 internal data class QuizEntity(
@@ -17,7 +17,7 @@ internal data class QuizEntity(
     val name: String,
     val type: String,
     val visibility: String,
-    val author: String,
+    val author: String?,
     val assignedTo: String?,
     val createdAt: LocalDateTime,
     val updatedAt: LocalDateTime,

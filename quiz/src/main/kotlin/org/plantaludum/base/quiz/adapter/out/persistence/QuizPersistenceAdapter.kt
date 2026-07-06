@@ -55,7 +55,6 @@ internal class QuizPersistenceAdapter(
         either<ValidationErrors, Quiz> {
             val quizId = QuizId.of(id)
             val quizName = name.toNonEmptyString()
-            val quizAuthor = UserId.of(author)
             val quizSpecies = species.map { record ->
                 QuizSpecies.of(record.taxonId, record.observations.map { it.observationId })
             }
@@ -64,7 +63,7 @@ internal class QuizPersistenceAdapter(
                     id = quizId,
                     name = quizName,
                     visibility = QuizVisibility.valueOf(visibility),
-                    author = quizAuthor,
+                    author = UserId.of(requireNotNull(author) { "USER_REGISTERED quiz $id has no author" }),
                     species = quizSpecies,
                     createdAt = createdAt,
                     updatedAt = updatedAt,
@@ -72,7 +71,6 @@ internal class QuizPersistenceAdapter(
                 QuizType.SYSTEM_GENERATED -> SystemGeneratedQuiz.of(
                     id = quizId,
                     name = quizName,
-                    author = quizAuthor,
                     assignedTo = UserId.of(requireNotNull(assignedTo) { "SYSTEM_GENERATED quiz $id has no assignedTo" }),
                     species = quizSpecies,
                     createdAt = createdAt,
