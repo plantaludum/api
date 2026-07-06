@@ -70,6 +70,89 @@ class QuizSpeciesObservationId <<VO>> {
     +value: Long
 }
 
+' ============================================================
+'  Play records : likes, historique de parties, progression.
+'  Rattaches a Quiz car leurs invariants dependent des especes
+'  du quiz ; referencent l'utilisateur par UserId uniquement.
+' ============================================================
+class UserQuizLike <<AR>> <<Entity>> {
+    +id : UserQuizLikeId
+    +userId : UserId
+    +quizId : QuizId
+    +likedAt : LocalDateTime
+}
+
+class UserQuizLikeId <<VO>> {
+    +value: String
+}
+
+class UserQuizGame <<AR>> <<Entity>> {
+    +id : UserQuizGameId
+    +userId : UserId
+    +quizId : QuizId
+    +status : GameStatus
+    +score : Long
+    +durationSeconds : Long
+    +startedAt : LocalDateTime
+    +finishedAt : LocalDateTime
+    +errors : List<UserQuizGameError>
+}
+note right of UserQuizGame
+    Partie terminee enregistree telle quelle (immuable) : le serveur
+    ne suit pas les parties en cours, d'ou l'absence d'IN_PROGRESS.
+end note
+
+class UserQuizGameId <<VO>> {
+    +value: String
+}
+
+class UserQuizGameError <<Entity>> {
+    +id
+    +correctTaxonId : TaxonId
+    +answeredTaxonId : TaxonId
+}
+note right of UserQuizGameError
+    Mauvaise reponse pendant une partie ; l'espece attendue et
+    le taxon repondu sont identifies par TaxonId (le quiz identifie
+    ses especes par taxonId, il ne genere pas de QuizSpeciesId stable).
+end note
+
+enum GameStatus {
+    COMPLETED
+    ABANDONED
+}
+
+class UserQuizProgression <<AR>> <<Entity>> {
+    +id : UserQuizProgressionId
+    +userId : UserId
+    +quizId : QuizId
+    +bestScore : Long
+    +timesPlayed : Long
+    +lastPlayedAt : LocalDateTime
+}
+note right of UserQuizProgression
+    Agregat de stats par couple (userId, quizId), alimente
+    uniquement par les parties COMPLETED.
+end note
+
+class UserQuizProgressionId <<VO>> {
+    +value: String
+}
+
+UserQuizLike *-- "1" UserQuizLikeId
+UserQuizLike ..> UserId : userId
+UserQuizLike ..> QuizId : quizId
+UserQuizGame *-- "1" UserQuizGameId
+UserQuizGame *-- "1" GameStatus
+UserQuizGame o-- "0..*" UserQuizGameError
+UserQuizGame ..> UserId : userId
+UserQuizGame ..> QuizId : quizId
+UserQuizGameError ..> TaxonId : correctTaxonId
+UserQuizGameError ..> TaxonId : answeredTaxonId
+UserQuizProgression *-- "1" UserQuizProgressionId
+UserQuizProgression ..> UserId : userId
+UserQuizProgression ..> QuizId : quizId
+
 Quiz *-- "1" QuizId
 Quiz *-- "1" UserId
 QuizSpecies *-- "1" QuizId

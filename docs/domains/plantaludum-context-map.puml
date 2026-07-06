@@ -30,7 +30,7 @@ package "Plantaludum" {
 
   rectangle "**Quiz / Learning**\n<<Bounded Context>>\ncoeur metier : tirage des questions,\nprogression, score" as QUIZ #dae8fc
 
-  rectangle "**User**\n<<Bounded Context>>\nprofil, amis, favoris,\nhistorique et progression de jeu" as USER #dae8fc
+  rectangle "**User**\n<<Bounded Context>>\nprofil, amis, favoris" as USER #dae8fc
 
   rectangle "**core:domain**\n<<Shared Kernel>>\nidentifiants partages\n(TaxonId, ObservationId, MediaId,\nUserId, QuizId)" as SK #f5f5f5
 }
@@ -47,8 +47,7 @@ TAXON --> QUIZ : "[U] -> [D]\nC/S"
 OBS --> QUIZ : "[U] -> [D]\nC/S optionnel\n(QuizSpecies.observationId,\nsinon media aleatoire du taxon)"
 
 TAXON --> USER : "[U] -> [D]\nC/S (reference par TaxonId,\nUserFavoriteSpecies)"
-USER --> QUIZ : "[U] -> [D]\nC/S (Quiz.author / assignedTo)"
-QUIZ --> USER : "[U] -> [D]\nC/S (favoris, parties,\nprogression par QuizId)"
+USER --> QUIZ : "[U] -> [D]\nC/S (Quiz.author / assignedTo,\nlikes / parties / progression par UserId)"
 
 ' ============================================================
 '  Shared Kernel

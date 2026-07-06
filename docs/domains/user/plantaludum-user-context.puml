@@ -75,55 +75,10 @@ class UserFavoriteSpecies <<Entity>> {
     +createdAt : LocalDateTime
 }
 
-class UserQuizLike <<Entity>> {
-    +id
-    +userId : UserId
-    +quizId : QuizId
-    +likedAt : LocalDateTime
-}
-
-' Historique des parties d'un utilisateur
-class UserQuizGame <<Entity>> {
-    +id
-    +userId : UserId
-    +quizId : QuizId
-    +status : GameStatus
-    +score : Long
-    +durationSeconds : Long
-    +startedAt : LocalDateTime
-    +finishedAt : LocalDateTime
-}
-note right of UserQuizGame
-    Session de jeu terminee
-end note
-
-enum GameStatus {
-    IN_PROGRESS
-    COMPLETED
-    ABANDONED
-}
-
-class UserQuizGameError <<Entity>> {
-    +id
-    +gameId : UserQuizGameId
-    +quizSpeciesId : QuizSpeciesId
-    +answeredTaxonId : TaxonId
-}
-note right of UserQuizGameError
-    Mauvaise reponse donnée pendant une partie ;
-    sert a la revision des espèces ratées.
-end note
-
-class UserQuizProgression <<Entity>> {
-    +id
-    +userId : UserId
-    +quizId : QuizId
-    +bestScore : Long
-    +timesPlayed : Long
-    +lastPlayedAt : LocalDateTime
-}
-note right of UserQuizProgression
-    Agregat de stats par couple (userId, quizId).
+note bottom of UserFavoriteSpecies
+    Les likes de quiz, l'historique des parties et la progression
+    ont ete deplaces dans le contexte Quiz / Learning (leurs invariants
+    dependent des especes du quiz). Voir plantaludum-quiz-context-1.
 end note
 
 UserPair *-- "2" UserId
@@ -134,27 +89,10 @@ Block *-- "1" BlockId
 Block ..> UserId : blocker
 Block ..> UserId : blocked
 UserFavoriteSpecies *-- "1" UserId
-UserQuizLike *-- "1" UserId
-UserQuizGame *-- "1" UserId
-UserQuizProgression *-- "1" UserId
 
 UserFavoriteSpecies ..> TaxonId : taxonId
-UserQuizGameError ..> TaxonId : answeredTaxonId
-UserQuizGameError ..> QuizSpeciesId : quizSpeciesId
-UserQuizLike ..> QuizId : quizId
-UserQuizGame ..> QuizId : quizId
-UserQuizProgression ..> QuizId : quizId
-UserQuizGameError ..> UserQuizGame : gameId
 
 class TaxonId <<VO>> #lightgray {
-    +value: Long
-}
-
-class QuizId <<VO>> #lightgray {
-    +value: String
-}
-
-class QuizSpeciesId <<VO>> #lightgray {
     +value: Long
 }
 
