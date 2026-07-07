@@ -23,7 +23,9 @@
 
 package org.plantaludum.api.sdk.api
 
-import org.plantaludum.api.sdk.model.PostCarotteDto
+import org.plantaludum.api.sdk.model.ApplicationError
+import org.plantaludum.api.sdk.model.LikeQuizDtoIn
+import org.plantaludum.api.sdk.model.UserQuizLikeDtoOut
 
 import org.plantaludum.api.sdk.infrastructure.*
 import io.ktor.client.HttpClient
@@ -40,7 +42,7 @@ import kotlinx.serialization.*
 import kotlinx.serialization.descriptors.*
 import kotlinx.serialization.encoding.*
 
-open class TestControllerApi : ApiClient {
+open class QuizLikesApi : ApiClient {
 
     constructor(
         baseUrl: String = ApiClient.BASE_URL,
@@ -55,26 +57,65 @@ open class TestControllerApi : ApiClient {
     ): super(baseUrl = baseUrl, httpClient = httpClient)
 
     /**
-     * Post carotte
-     * Post carotte with name and length
-     * @param name Carotte name
-     * @param postCarotteDto 
-     * @return kotlin.String
+     * List liked quizzes
+     * Returns the likes the authenticated user has placed on quizzes.
+     * @return kotlin.collections.List<UserQuizLikeDtoOut>
      */
     @Suppress("UNCHECKED_CAST")
-    open suspend fun carotte(name: kotlin.String, postCarotteDto: PostCarotteDto): HttpResponse<kotlin.String> {
+    open suspend fun getLikedQuizzes(): HttpResponse<kotlin.collections.List<UserQuizLikeDtoOut>> {
 
         val localVariableAuthNames = listOf<String>()
 
-        val localVariableBody = postCarotteDto
+        val localVariableBody = 
+            io.ktor.client.utils.EmptyContent
 
         val localVariableQuery = mutableMapOf<String, List<String>>()
-        name.apply { localVariableQuery["name"] = listOf("$name") }
+        val localVariableHeaders = mutableMapOf<String, String>()
+
+        val localVariableConfig = RequestConfig<kotlin.Any?>(
+            RequestMethod.GET,
+            "/api/v1/quiz-likes",
+            query = localVariableQuery,
+            headers = localVariableHeaders,
+            requiresAuthentication = false,
+        )
+
+        return request(
+            localVariableConfig,
+            localVariableBody,
+            localVariableAuthNames
+        ).wrap<GetLikedQuizzesResponse>().map { value }
+    }
+
+    @Serializable(GetLikedQuizzesResponse.Companion::class)
+    private class GetLikedQuizzesResponse(val value: List<UserQuizLikeDtoOut>) {
+        companion object : KSerializer<GetLikedQuizzesResponse> {
+            private val serializer: KSerializer<List<UserQuizLikeDtoOut>> = serializer<List<UserQuizLikeDtoOut>>()
+            override val descriptor = serializer.descriptor
+            override fun serialize(encoder: Encoder, value: GetLikedQuizzesResponse) = serializer.serialize(encoder, value.value)
+            override fun deserialize(decoder: Decoder) = GetLikedQuizzesResponse(serializer.deserialize(decoder))
+        }
+    }
+
+    /**
+     * Like a quiz
+     * Records a like from the authenticated user on a quiz.
+     * @param likeQuizDtoIn 
+     * @return UserQuizLikeDtoOut
+     */
+    @Suppress("UNCHECKED_CAST")
+    open suspend fun likeQuiz(likeQuizDtoIn: LikeQuizDtoIn): HttpResponse<UserQuizLikeDtoOut> {
+
+        val localVariableAuthNames = listOf<String>()
+
+        val localVariableBody = likeQuizDtoIn
+
+        val localVariableQuery = mutableMapOf<String, List<String>>()
         val localVariableHeaders = mutableMapOf<String, String>()
 
         val localVariableConfig = RequestConfig<kotlin.Any?>(
             RequestMethod.POST,
-            "/api/test/carotte",
+            "/api/v1/quiz-likes",
             query = localVariableQuery,
             headers = localVariableHeaders,
             requiresAuthentication = false,
@@ -90,36 +131,35 @@ open class TestControllerApi : ApiClient {
 
 
     /**
-     * 
-     * 
-     * @param postCarotteDto 
-     * @return kotlin.String
+     * Unlike a quiz
+     * Removes the authenticated user&#39;s like from a quiz.
+     * @param quizId Id of the quiz to unlike.
+     * @return void
      */
-    @Suppress("UNCHECKED_CAST")
-    open suspend fun carotte2(postCarotteDto: PostCarotteDto): HttpResponse<kotlin.String> {
+    open suspend fun unlikeQuiz(quizId: kotlin.String): HttpResponse<Unit> {
 
         val localVariableAuthNames = listOf<String>()
 
-        val localVariableBody = postCarotteDto
+        val localVariableBody = 
+            io.ktor.client.utils.EmptyContent
 
         val localVariableQuery = mutableMapOf<String, List<String>>()
         val localVariableHeaders = mutableMapOf<String, String>()
 
         val localVariableConfig = RequestConfig<kotlin.Any?>(
-            RequestMethod.POST,
-            "/api/test/carotte2",
+            RequestMethod.DELETE,
+            "/api/v1/quiz-likes/{quizId}".replace("{" + "quizId" + "}", "$quizId"),
             query = localVariableQuery,
             headers = localVariableHeaders,
             requiresAuthentication = false,
         )
 
-        return jsonRequest(
+        return request(
             localVariableConfig,
             localVariableBody,
             localVariableAuthNames
         ).wrap()
     }
-
 
 
 }

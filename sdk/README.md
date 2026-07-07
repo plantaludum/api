@@ -216,7 +216,7 @@ val api = PlantaludumClient(
 )
 
 // Authenticated user info
-val me = api.user.getUserInfo().body()
+val me = api.users.getUserInfo().body()
 println("${me.username} — roles: ${me.roles}")
 
 api.close() // release the HttpClient (or keep one instance for the app's lifetime)

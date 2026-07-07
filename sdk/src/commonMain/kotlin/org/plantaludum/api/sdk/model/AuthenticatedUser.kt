@@ -29,38 +29,45 @@ import kotlinx.serialization.descriptors.*
 import kotlinx.serialization.encoding.*
 
 /**
- * 
+ * The profile and roles of the user bound to the bearer token.
  *
- * @param id 
- * @param email 
- * @param emailVerified 
- * @param username 
- * @param givenName 
- * @param familyName 
- * @param roles 
+ * @param id Stable user id (Keycloak subject).
+ * @param email Primary email address.
+ * @param emailVerified Whether the email has been verified.
+ * @param username Display username.
+ * @param givenName Given (first) name.
+ * @param familyName Family (last) name.
+ * @param roles Roles granted to the user.
  */
 @Serializable
 
 data class AuthenticatedUser (
 
+    /* Stable user id (Keycloak subject). */
     @SerialName(value = "id") @Required val id: kotlin.String,
 
+    /* Primary email address. */
     @SerialName(value = "email") @Required val email: kotlin.String,
 
+    /* Whether the email has been verified. */
     @SerialName(value = "emailVerified") @Required val emailVerified: kotlin.Boolean,
 
+    /* Display username. */
     @SerialName(value = "username") @Required val username: kotlin.String,
 
+    /* Given (first) name. */
     @SerialName(value = "givenName") @Required val givenName: kotlin.String,
 
+    /* Family (last) name. */
     @SerialName(value = "familyName") @Required val familyName: kotlin.String,
 
+    /* Roles granted to the user. */
     @SerialName(value = "roles") @Required val roles: kotlin.collections.Set<AuthenticatedUser.Roles>
 
 ) {
 
     /**
-     * 
+     * Roles granted to the user.
      *
      * Values: USER,ADMIN,MODERATOR
      */

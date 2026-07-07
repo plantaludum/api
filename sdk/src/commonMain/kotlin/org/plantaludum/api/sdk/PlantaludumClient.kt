@@ -10,8 +10,15 @@ import io.ktor.client.plugins.auth.providers.bearer
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.serialization.kotlinx.json.json
 import kotlinx.serialization.json.Json
-import org.plantaludum.api.sdk.api.TestControllerApi
-import org.plantaludum.api.sdk.api.UserControllerApi
+import org.plantaludum.api.sdk.api.BlocksApi
+import org.plantaludum.api.sdk.api.FriendshipsApi
+import org.plantaludum.api.sdk.api.ObservationsApi
+import org.plantaludum.api.sdk.api.QuizGamesApi
+import org.plantaludum.api.sdk.api.QuizLikesApi
+import org.plantaludum.api.sdk.api.QuizProgressionApi
+import org.plantaludum.api.sdk.api.QuizzesApi
+import org.plantaludum.api.sdk.api.TaxaApi
+import org.plantaludum.api.sdk.api.UsersApi
 
 /**
  * Convenience entry point to the Plantaludum API, for Kotlin Multiplatform.
@@ -25,7 +32,7 @@ import org.plantaludum.api.sdk.api.UserControllerApi
  *     baseUrl = "https://api.plantaludum.org",
  *     tokenProvider = { tokenStore.accessToken() },
  * )
- * val me = api.user.getUserInfo().body()
+ * val me = api.users.getUserInfo().body()
  * api.close()
  * ```
  *
@@ -85,11 +92,32 @@ open class PlantaludumClient(
         if (engine != null) HttpClient(engine, block) else HttpClient(block)
     }
 
-    /** Authenticated user information (`/api/user/...`). */
-    val user: UserControllerApi by lazy { UserControllerApi(root, httpClient) }
+    /** The authenticated user's own account (`/api/user/...`). */
+    val users: UsersApi by lazy { UsersApi(root, httpClient) }
 
-    /** Test/sandbox endpoints (`/api/test/...`). */
-    val test: TestControllerApi by lazy { TestControllerApi(root, httpClient) }
+    /** Friend requests and friends (`/api/v1/friend-requests`, `/api/v1/friends`). */
+    val friendships: FriendshipsApi by lazy { FriendshipsApi(root, httpClient) }
+
+    /** Blocked users (`/api/v1/blocks`). */
+    val blocks: BlocksApi by lazy { BlocksApi(root, httpClient) }
+
+    /** Quizzes (`/api/v1/quizzes`). */
+    val quizzes: QuizzesApi by lazy { QuizzesApi(root, httpClient) }
+
+    /** Recorded quiz games (`/api/v1/quiz-games`). */
+    val quizGames: QuizGamesApi by lazy { QuizGamesApi(root, httpClient) }
+
+    /** Per-quiz progression (`/api/v1/quiz-progression`). */
+    val quizProgression: QuizProgressionApi by lazy { QuizProgressionApi(root, httpClient) }
+
+    /** Liked quizzes (`/api/v1/quiz-likes`). */
+    val quizLikes: QuizLikesApi by lazy { QuizLikesApi(root, httpClient) }
+
+    /** Taxon media (`/api/v1/observations/...`). */
+    val observations: ObservationsApi by lazy { ObservationsApi(root, httpClient) }
+
+    /** Taxa (`/api/v1/taxons`). */
+    val taxa: TaxaApi by lazy { TaxaApi(root, httpClient) }
 
     /** Releases the underlying [HttpClient] and its resources. */
     fun close() {

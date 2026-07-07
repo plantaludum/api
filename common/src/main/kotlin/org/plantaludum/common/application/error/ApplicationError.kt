@@ -1,5 +1,7 @@
 package org.plantaludum.common.application.error
 
+import io.swagger.v3.oas.annotations.media.Schema
+
 /**
  * Shared application-contract error model for use-case and module API boundaries.
  *
@@ -7,20 +9,24 @@ package org.plantaludum.common.application.error
  * `common.workflow.WorkflowError` hierarchy and from OSS workflow-engine errors.
  * It is intended to become the stable error language for `*-api` contracts.
  */
+@Schema(description = "Error body returned by the API whenever a request fails.")
 interface ApplicationError {
   /**
    * Stable machine-readable identifier for the error category or domain condition.
    */
+  @get:Schema(description = "Stable, machine-readable error code.", example = "TAXON_NOT_FOUND")
   val code: String
 
   /**
    * Human-readable summary suitable for logs, diagnostics, and error responses.
    */
+  @get:Schema(description = "Human-readable error summary.", example = "Taxon 42 was not found.")
   val message: String
 
   /**
    * Optional structured details that callers may use for diagnostics or transport mapping.
    */
+  @get:Schema(description = "Optional structured details keyed by name.")
   val metadata: Map<String, String>
 
   /**

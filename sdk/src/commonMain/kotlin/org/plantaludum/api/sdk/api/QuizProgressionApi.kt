@@ -23,7 +23,7 @@
 
 package org.plantaludum.api.sdk.api
 
-import org.plantaludum.api.sdk.model.AuthenticatedUser
+import org.plantaludum.api.sdk.model.UserQuizProgressionDtoOut
 
 import org.plantaludum.api.sdk.infrastructure.*
 import io.ktor.client.HttpClient
@@ -40,7 +40,7 @@ import kotlinx.serialization.*
 import kotlinx.serialization.descriptors.*
 import kotlinx.serialization.encoding.*
 
-open class UserControllerApi : ApiClient {
+open class QuizProgressionApi : ApiClient {
 
     constructor(
         baseUrl: String = ApiClient.BASE_URL,
@@ -55,12 +55,13 @@ open class UserControllerApi : ApiClient {
     ): super(baseUrl = baseUrl, httpClient = httpClient)
 
     /**
-     * Get information about authenticated user
-     * 
-     * @return AuthenticatedUser
+     * List quiz progression
+     * Returns the authenticated user&#39;s progression, optionally filtered to one quiz.
+     * @param quizId When set, restrict progression to this quiz. (optional)
+     * @return kotlin.collections.List<UserQuizProgressionDtoOut>
      */
     @Suppress("UNCHECKED_CAST")
-    open suspend fun getUserInfo(): HttpResponse<AuthenticatedUser> {
+    open suspend fun getQuizProgression(quizId: kotlin.String? = null): HttpResponse<kotlin.collections.List<UserQuizProgressionDtoOut>> {
 
         val localVariableAuthNames = listOf<String>()
 
@@ -68,11 +69,12 @@ open class UserControllerApi : ApiClient {
             io.ktor.client.utils.EmptyContent
 
         val localVariableQuery = mutableMapOf<String, List<String>>()
+        quizId.apply { localVariableQuery["quizId"] = listOf("$quizId") }
         val localVariableHeaders = mutableMapOf<String, String>()
 
         val localVariableConfig = RequestConfig<kotlin.Any?>(
             RequestMethod.GET,
-            "/api/user/info",
+            "/api/v1/quiz-progression",
             query = localVariableQuery,
             headers = localVariableHeaders,
             requiresAuthentication = false,
@@ -82,8 +84,17 @@ open class UserControllerApi : ApiClient {
             localVariableConfig,
             localVariableBody,
             localVariableAuthNames
-        ).wrap()
+        ).wrap<GetQuizProgressionResponse>().map { value }
     }
 
+    @Serializable(GetQuizProgressionResponse.Companion::class)
+    private class GetQuizProgressionResponse(val value: List<UserQuizProgressionDtoOut>) {
+        companion object : KSerializer<GetQuizProgressionResponse> {
+            private val serializer: KSerializer<List<UserQuizProgressionDtoOut>> = serializer<List<UserQuizProgressionDtoOut>>()
+            override val descriptor = serializer.descriptor
+            override fun serialize(encoder: Encoder, value: GetQuizProgressionResponse) = serializer.serialize(encoder, value.value)
+            override fun deserialize(decoder: Decoder) = GetQuizProgressionResponse(serializer.deserialize(decoder))
+        }
+    }
 
 }

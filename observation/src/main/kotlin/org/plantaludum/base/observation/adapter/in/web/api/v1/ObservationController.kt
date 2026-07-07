@@ -1,8 +1,17 @@
 package org.plantaludum.base.observation.adapter.`in`.web.api.v1
 
+import io.swagger.v3.oas.annotations.Operation
+import io.swagger.v3.oas.annotations.Parameter
+import io.swagger.v3.oas.annotations.media.ArraySchema
+import io.swagger.v3.oas.annotations.media.Content
+import io.swagger.v3.oas.annotations.media.Schema
+import io.swagger.v3.oas.annotations.responses.ApiResponse
+import io.swagger.v3.oas.annotations.tags.Tag
 import org.plantaludum.base.observation.adapter.`in`.web.V1ObservationPaths
 import org.plantaludum.base.observation.application.port.`in`.GetImagesForTaxonQuery
+import org.plantaludum.base.observation.application.port.`in`.IngestObservationsDtoOut
 import org.plantaludum.base.observation.application.port.`in`.IngestObservationsForTaxonCommand
+import org.plantaludum.base.observation.application.port.`in`.MediaDtoOut
 import org.plantaludum.base.observation.application.port.`in`.ObservationApi
 import org.plantaludum.base.user.application.port.`in`.HasRole
 import org.plantaludum.common.application.error.ApplicationError
@@ -19,6 +28,7 @@ import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.bind.annotation.RequestParam
 import org.springframework.web.bind.annotation.RestController
 
+@Tag(name = "observations", description = "Taxon media (images) served from a GBIF-backed cache.")
 @RestController
 class ObservationController(
   private val observationApi: ObservationApi,
@@ -31,23 +41,54 @@ class ObservationController(
    * way to tell "not a real taxon" apart from "no images yet", and both
    * cases have the same reasonable response.
    */
+  @Operation(
+    operationId = "getTaxonImages",
+    summary = "List images for a taxon",
+    description = "Returns cached images for a taxon, topping up from GBIF when the cache is thin. " +
+      "An unknown taxon yields an empty list rather than a 404.",
+  )
+  @ApiResponse(
+    responseCode = "200",
+    description = "Images for the taxon (possibly empty).",
+    content = [Content(array = ArraySchema(schema = Schema(implementation = MediaDtoOut::class)))],
+  )
   @GetMapping(V1ObservationPaths.GET_IMAGES)
   suspend fun getImages(
-    @PathVariable taxonId: Long,
+    @Parameter(description = "Taxon id (GBIF usage key).", example = "5386231") @PathVariable taxonId: Long,
+    @Parameter(description = "Maximum number of images to return.", example = "12")
     @RequestParam(defaultValue = "12") limit: Int,
   ): ResponseEntity<*> =
     observationApi.getImagesForTaxon(GetImagesForTaxonQuery(taxonId = taxonId, limit = limit))
       .fold({ it.toErrorResponse() }, { ResponseEntity.ok(it.images) })
 
   /** Manual/forced refresh -- operational control, not something a regular user should trigger at will. */
+  @Operation(
+    operationId = "ingestTaxonObservations",
+    summary = "Ingest observations for a taxon",
+    description = "Forces a best-effort pre-warm of a taxon's media cache from GBIF. Admin only.",
+  )
+  @ApiResponse(
+    responseCode = "200",
+    description = "How many observations were ingested.",
+    content = [Content(schema = Schema(implementation = IngestObservationsDtoOut::class))],
+  )
+  @ApiResponse(
+    responseCode = "500",
+    description = "GBIF is unavailable (GBIF_UNAVAILABLE).",
+    content = [Content(schema = Schema(implementation = ApplicationError::class))],
+  )
   @PostMapping(V1ObservationPaths.INGEST_OBSERVATIONS)
   @PreAuthorize(HasRole.ADMIN)
   suspend fun ingest(
-    @PathVariable taxonId: Long,
+    @Parameter(description = "Taxon id (GBIF usage key).", example = "5386231") @PathVariable taxonId: Long,
+    @Parameter(description = "Maximum number of observations to ingest.", example = "10")
     @RequestParam(defaultValue = "10") limit: Int,
   ): ResponseEntity<*> =
     observationApi.ingestObservationsForTaxon(IngestObservationsForTaxonCommand(taxonId = taxonId, limit = limit))
-      .fold({ it.toErrorResponse() }, { ResponseEntity.ok(it) })
+      .fold(
+        { it.toErrorResponse() },
+        { ResponseEntity.ok(IngestObservationsDtoOut(taxonId = it.taxonId, ingestedCount = it.ingestedCount)) },
+      )
 }
 
 private fun ApplicationError.toErrorResponse(): ResponseEntity<ApplicationError> =
