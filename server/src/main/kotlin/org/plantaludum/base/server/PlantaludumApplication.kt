@@ -1,11 +1,16 @@
 package org.plantaludum.base.server
 
 import org.plantaludum.base.server.config.ServerConfig
+import org.plantaludum.base.server.seeder.SeedCommand
+import org.plantaludum.base.server.seeder.SeedShell
+import org.springframework.boot.Banner
 import org.springframework.boot.WebApplicationType
 import org.springframework.boot.actuate.autoconfigure.endpoint.jmx.JmxEndpointAutoConfiguration
 import org.springframework.boot.autoconfigure.SpringBootApplication
 import org.springframework.boot.autoconfigure.jmx.JmxAutoConfiguration
 import org.springframework.boot.builder.SpringApplicationBuilder
+import picocli.CommandLine
+import kotlin.system.exitProcess
 
 @SpringBootApplication(
   scanBasePackages = ["org.plantaludum.base.server"],
@@ -14,6 +19,10 @@ import org.springframework.boot.builder.SpringApplicationBuilder
 class PlantaludumApplication
 
 fun main(args: Array<String>) {
+  if (args.firstOrNull() == "seed") {
+    exitProcess(runSeedCli(args.copyOfRange(1, args.size)))
+  }
+
   val parent = SpringApplicationBuilder()
     .parent(PlantaludumApplication::class.java, ServerConfig::class.java)
     .web(WebApplicationType.SERVLET)
@@ -21,3 +30,30 @@ fun main(args: Array<String>) {
   parent.run(*args)
 }
 
+/**
+ * Boots the module graph without a web server and runs the Picocli `seed` command tree.
+ *
+ * By default the Spring Boot banner and startup logs are suppressed (via the `cli-quiet` profile
+ * + banner off) so the CLI prints only seeder output; pass `-v`/`--verbose` to see the full boot
+ * logs. The flag is consumed here rather than as a Picocli option because the context — and thus
+ * its logging — starts before Picocli parses anything.
+ */
+private fun runSeedCli(seedArgs: Array<String>): Int {
+  val verbose = seedArgs.any { it == "-v" || it == "--verbose" }
+  val cliArgs = seedArgs.filterNot { it == "-v" || it == "--verbose" }.toTypedArray()
+  val profiles = if (verbose) arrayOf("cli") else arrayOf("cli", "cli-quiet")
+
+  val builder = SpringApplicationBuilder(PlantaludumApplication::class.java, ServerConfig::class.java)
+    .web(WebApplicationType.NONE)
+    .profiles(*profiles)
+  if (!verbose) builder.bannerMode(Banner.Mode.OFF)
+
+  builder.run().use { context ->
+    val factory = context.getBean(CommandLine.IFactory::class.java)
+    if (cliArgs.firstOrNull() == "shell") {
+      return context.getBean(SeedShell::class.java).run()
+    }
+    val command = context.getBean(SeedCommand::class.java)
+    return CommandLine(command, factory).execute(*cliArgs)
+  }
+}

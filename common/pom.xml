@@ -56,6 +56,11 @@
             <artifactId>jjwt-jackson</artifactId>
             <scope>runtime</scope>
         </dependency>
+        <dependency>
+            <groupId>io.github.serpro69</groupId>
+            <artifactId>kotlin-faker</artifactId>
+            <version>${kotlin-faker.version}</version>
+        </dependency>
     </dependencies>
 
     <build>

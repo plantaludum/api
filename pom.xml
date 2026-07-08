@@ -32,6 +32,8 @@
         <coroutines.version>1.10.2</coroutines.version>
         <testcontainers.version>2.0.3</testcontainers.version>
         <springdoc.version>3.0.2</springdoc.version>
+        <picocli.version>4.7.6</picocli.version>
+        <kotlin-faker.version>1.16.0</kotlin-faker.version>
 
         <gatling.version>3.14.9</gatling.version>
         <gatling-maven-plugin.version>4.8.2</gatling-maven-plugin.version>

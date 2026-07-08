@@ -7,3 +7,5 @@ databaseChangeLog:
       file: db/changelog/quiz/db.changelog-quiz.yaml
   - include:
       file: db/changelog/user/db.changelog-user.yaml
+  - include:
+      file: db/changelog/seeder/db.changelog-seeder.yaml

@@ -1,0 +1,25 @@
+databaseChangeLog:
+  - changeSet:
+      id: seeder-history-1
+      author: celestin.besson
+      changes:
+        - createTable:
+            tableName: seeder_history
+            columns:
+              - column:
+                  # Seeder identity, e.g. "quiz:demo-quizzes".
+                  name: id
+                  type: VARCHAR(255)
+                  constraints:
+                    primaryKey: true
+                    nullable: false
+              - column:
+                  name: type
+                  type: VARCHAR(20)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: applied_at
+                  type: TIMESTAMP
+                  constraints:
+                    nullable: false

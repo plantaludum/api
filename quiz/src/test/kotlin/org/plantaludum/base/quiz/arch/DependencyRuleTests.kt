@@ -1,9 +1,12 @@
 package org.plantaludum.base.quiz.arch
 
+import com.tngtech.archunit.core.domain.JavaClass
 import com.tngtech.archunit.core.importer.ClassFileImporter
+import com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes
 import com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses
 import org.plantaludum.arch.HexagonalArchitecture
 import org.plantaludum.common.context.ModuleApiRegistry
+import org.plantaludum.common.seeder.Seeder
 import org.junit.jupiter.api.Test
 
 class DependencyRuleTests {
@@ -89,6 +92,22 @@ class DependencyRuleTests {
       .should()
       .dependOnClassesThat()
       .haveFullyQualifiedName(ModuleApiRegistry::class.java.name)
+      .check(
+        ClassFileImporter()
+          .importPackages("org.plantaludum.base.$module..")
+      )
+  }
+
+  @Test
+  fun seederClassesFollowConvention() {
+    classes()
+      .that()
+      .resideInAPackage("org.plantaludum.base.$module..seeders..")
+      .and(JavaClass.Predicates.TOP_LEVEL_CLASSES)
+      .should()
+      .implement(Seeder::class.java)
+      .andShould()
+      .haveSimpleNameEndingWith("Seeder")
       .check(
         ClassFileImporter()
           .importPackages("org.plantaludum.base.$module..")

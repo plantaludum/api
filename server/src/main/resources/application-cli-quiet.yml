@@ -1,0 +1,9 @@
+# Activated by the seeder CLI (`./seed`) unless -v/--verbose is passed. Silences Spring Boot's
+# startup logs so the CLI prints only seeder output; genuine warnings/errors still surface (WARN).
+logging:
+  level:
+    root: WARN
+    org.springframework: WARN
+    org.plantaludum: WARN
+    liquibase: WARN
+    com.zaxxer.hikari: WARN
