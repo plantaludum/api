@@ -11,6 +11,7 @@ import org.plantaludum.base.quiz.application.port.`in`.UserQuizGameApi
 import org.plantaludum.base.quiz.application.port.`in`.UserQuizLikeApi
 import org.plantaludum.base.quiz.application.port.`in`.UserQuizProgressionApi
 import org.plantaludum.base.quiz.application.port.`in`.RecordUserQuizGameCommand
+import org.plantaludum.base.quiz.application.port.`in`.SearchQuizzesQuery
 import org.plantaludum.base.quiz.application.port.`in`.UnlikeQuizCommand
 import org.plantaludum.base.quiz.application.port.out.game.FindUserQuizGamePort
 import org.plantaludum.base.quiz.application.port.out.like.FindUserQuizLikePort
@@ -27,7 +28,9 @@ import org.plantaludum.base.quiz.application.workflows.progression.GetUserQuizPr
 import org.plantaludum.base.quiz.application.workflows.GetQuizUseCase
 import org.plantaludum.base.quiz.application.workflows.like.LikeQuizUseCase
 import org.plantaludum.base.quiz.application.workflows.game.RecordUserQuizGameUseCase
+import org.plantaludum.base.quiz.application.workflows.SearchQuizzesUseCase
 import org.plantaludum.base.quiz.application.workflows.like.UnlikeQuizUseCase
+import org.plantaludum.base.user.application.port.`in`.FriendshipApi
 import org.plantaludum.common.context.ModuleApiRegistration
 import org.plantaludum.common.context.ModuleApiRegistry
 import org.springframework.context.annotation.Bean
@@ -40,9 +43,11 @@ class QuizApiConfig {
   internal fun quizApiRegistration(
     findQuizPort: FindQuizPort,
     quizEventPort: QuizEventPort,
+    friendshipApi: FriendshipApi,
   ): ModuleApiRegistration<QuizApi> {
     val getQuizUseCase = GetQuizUseCase(findQuizPort)
     val createQuizUseCase = CreateQuizUseCase(quizEventPort)
+    val searchQuizzesUseCase = SearchQuizzesUseCase(findQuizPort, friendshipApi)
 
     return ModuleApiRegistry.register(QuizApi::class, object : QuizApi {
       override suspend fun getQuizWithId(query: GetQuizWithIdQuery) =
@@ -50,6 +55,9 @@ class QuizApiConfig {
 
       override suspend fun createQuiz(command: CreateQuizCommand) =
         createQuizUseCase.execute(command)
+
+      override suspend fun searchQuizzes(query: SearchQuizzesQuery) =
+        searchQuizzesUseCase.execute(query)
     })
   }
 

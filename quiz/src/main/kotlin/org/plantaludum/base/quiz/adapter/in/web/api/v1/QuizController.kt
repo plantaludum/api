@@ -12,9 +12,14 @@ import org.plantaludum.base.quiz.application.port.`in`.CreateQuizDtoIn
 import org.plantaludum.base.quiz.application.port.`in`.GetQuizWithIdQuery
 import org.plantaludum.base.quiz.application.port.`in`.QuizApi
 import org.plantaludum.base.quiz.application.port.`in`.QuizDtoOut
+import org.plantaludum.base.quiz.application.port.`in`.QuizSortField
+import org.plantaludum.base.quiz.application.port.`in`.QuizType
+import org.plantaludum.base.quiz.application.port.`in`.SearchQuizzesQuery
 import org.plantaludum.base.user.application.port.`in`.AuthenticatedUser
 import org.plantaludum.base.user.application.port.`in`.HasRole
 import org.plantaludum.common.application.error.ApplicationError
+import org.plantaludum.common.application.pagination.PageQuery
+import org.plantaludum.common.application.pagination.SortDirection
 import org.plantaludum.common.security.auth.CurrentUser
 import org.springframework.http.HttpStatus
 import org.springframework.http.ResponseEntity
@@ -23,7 +28,9 @@ import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.PathVariable
 import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.bind.annotation.RequestBody
+import org.springframework.web.bind.annotation.RequestParam
 import org.springframework.web.bind.annotation.RestController
+import java.time.LocalDateTime
 
 @Tag(name = "quizzes", description = "Create and read quizzes.")
 @RestController
@@ -73,4 +80,51 @@ class QuizController(
   ): ResponseEntity<*> =
     quizApi.getQuizWithId(GetQuizWithIdQuery(id))
       .fold({ it.toErrorResponse() }, { ResponseEntity.ok(it.quizDto) })
+
+  @Operation(
+    operationId = "searchQuizzes",
+    summary = "Search quizzes",
+    description = "Filters quizzes by name, visibility, type, author, species and creation date, " +
+      "with whitelisted sorting and offset pagination. Results are bounded by visibility: GLOBAL " +
+      "to anyone, plus the caller's own quizzes and FRIEND-visible quizzes of the caller's friends.",
+  )
+  @ApiResponse(
+    responseCode = "200",
+    description = "A page of matching quizzes.",
+    content = [Content(schema = Schema(implementation = QuizDtoOut::class))],
+  )
+  @GetMapping(V1QuizPaths.SEARCH_QUIZZES)
+  suspend fun search(
+    @CurrentUser user: AuthenticatedUser?,
+    @Parameter(description = "Case-insensitive substring match on the quiz name.")
+    @RequestParam(required = false) name: String?,
+    @Parameter(description = "Exact visibility filter (GLOBAL/UNLISTED/FRIEND/PRIVATE); still authz-bounded.")
+    @RequestParam(required = false) visibility: String?,
+    @Parameter(description = "Quiz type filter (USER_REGISTERED/SYSTEM_GENERATED).")
+    @RequestParam(required = false) type: QuizType?,
+    @Parameter(description = "Filter by author user id.")
+    @RequestParam(required = false) author: String?,
+    @Parameter(description = "Only quizzes containing this taxon id.")
+    @RequestParam(required = false) taxonId: Long?,
+    @Parameter(description = "Only quizzes created at or after this timestamp.")
+    @RequestParam(required = false) createdAfter: LocalDateTime?,
+    @Parameter(description = "Only quizzes created at or before this timestamp.")
+    @RequestParam(required = false) createdBefore: LocalDateTime?,
+    @Parameter(description = "Sort field.")
+    @RequestParam(required = false, defaultValue = "CREATED_AT") sort: QuizSortField,
+    @Parameter(description = "Sort direction.")
+    @RequestParam(required = false, defaultValue = "DESC") direction: SortDirection,
+    @Parameter(description = "Zero-based page index.")
+    @RequestParam(required = false, defaultValue = "0") page: Int,
+    @Parameter(description = "Page size (clamped to 100).")
+    @RequestParam(required = false, defaultValue = "20") size: Int,
+  ): ResponseEntity<*> =
+    quizApi.searchQuizzes(
+      SearchQuizzesQuery(
+        callerId = user?.id, name = name, visibility = visibility, type = type,
+        authorId = author, taxonId = taxonId, createdAfter = createdAfter,
+        createdBefore = createdBefore, sort = sort, direction = direction,
+        page = PageQuery(page = page, size = size),
+      ),
+    ).fold({ it.toErrorResponse() }, { ResponseEntity.ok(it.result) })
 }

@@ -104,3 +104,31 @@ databaseChangeLog:
             referencedTableName: quiz_species
             referencedColumnNames: id
             onDelete: CASCADE
+  - changeSet:
+      id: quiz-2-search-indexes
+      author: celestin.besson
+      changes:
+        - createIndex:
+            tableName: quiz
+            indexName: idx_quiz_created_at
+            columns:
+              - column:
+                  name: created_at
+        - createIndex:
+            tableName: quiz
+            indexName: idx_quiz_visibility
+            columns:
+              - column:
+                  name: visibility
+        - createIndex:
+            tableName: quiz
+            indexName: idx_quiz_author
+            columns:
+              - column:
+                  name: author
+        - createIndex:
+            tableName: quiz_species
+            indexName: idx_quiz_species_taxon_id
+            columns:
+              - column:
+                  name: taxon_id

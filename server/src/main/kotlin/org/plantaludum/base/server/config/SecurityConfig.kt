@@ -5,6 +5,7 @@ import org.plantaludum.common.logging.LoggerDelegate
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
 import org.springframework.context.annotation.Profile
+import org.springframework.http.HttpMethod
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity
 import org.springframework.security.config.annotation.web.builders.HttpSecurity
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity
@@ -35,6 +36,10 @@ class SecurityConfig(
       .cors {}
       .authorizeHttpRequests { it
         .requestMatchers("/api/test/**").permitAll()
+        // Public quiz discovery: search is visibility-scoped in the query itself (anonymous -> GLOBAL
+        // only), so it's safe unauthenticated. Must precede the /api/** rule (matched top-down).
+        // NB: GET /api/v1/quizzes/{id} is deliberately NOT opened — it has no visibility scoping.
+        .requestMatchers(HttpMethod.GET, "/api/v1/quizzes/search").permitAll()
         .requestMatchers("/api/**").authenticated()
         .requestMatchers("/error").permitAll() // required for proper error reporting back to client
         .requestMatchers("/actuator/**").permitAll()

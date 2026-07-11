@@ -12,13 +12,18 @@ import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
 import org.springframework.data.jdbc.core.JdbcAggregateOperations
 import org.springframework.data.jdbc.repository.config.EnableJdbcRepositories
+import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate
 
 @Configuration
 @EnableJdbcRepositories(basePackages = ["org.plantaludum.base.quiz.adapter.out.persistence"])
 internal class QuizPersistenceConfig {
   @Bean
-  fun quizPersistenceAdapter(quizRepository: QuizRepository, jdbcAggregateOperations: JdbcAggregateOperations): QuizPersistenceAdapter =
-      QuizPersistenceAdapter(quizRepository, jdbcAggregateOperations)
+  fun quizPersistenceAdapter(
+      quizRepository: QuizRepository,
+      jdbcAggregateOperations: JdbcAggregateOperations,
+      namedParameterJdbcTemplate: NamedParameterJdbcTemplate,
+  ): QuizPersistenceAdapter =
+      QuizPersistenceAdapter(quizRepository, jdbcAggregateOperations, namedParameterJdbcTemplate)
 
   @Bean
   fun quizLikePersistenceAdapter(quizLikeRepository: UserQuizLikeRepository, jdbcAggregateOperations: JdbcAggregateOperations): UserQuizLikePersistenceAdapter =

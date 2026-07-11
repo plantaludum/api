@@ -18,12 +18,14 @@ import org.plantaludum.base.quiz.application.port.`in`.QuizSpeciesDtoIn
 import org.plantaludum.base.quiz.application.port.`in`.QuizType
 import org.plantaludum.base.quiz.application.port.out.FindQuizPort
 import org.plantaludum.base.quiz.application.port.out.QuizEventPort
+import org.plantaludum.base.quiz.application.port.out.QuizSearchCriteria
 import org.plantaludum.base.quiz.domain.Quiz
 import org.plantaludum.base.quiz.domain.QuizSpecies
 import org.plantaludum.base.quiz.domain.QuizVisibility
 import org.plantaludum.base.quiz.domain.UserRegisteredQuiz
 import org.plantaludum.base.user.UserId
 import org.plantaludum.common.application.error.ApplicationError
+import org.plantaludum.common.application.pagination.PagedResult
 import org.plantaludum.common.types.ValidationErrors
 import org.plantaludum.common.types.toNonEmptyString
 import org.plantaludum.common.workflow.WorkflowError
@@ -40,6 +42,8 @@ private class FakeQuizEventPort : QuizEventPort {
 
 private class FakeFindQuizPort(private val quiz: Quiz?) : FindQuizPort {
   override suspend fun findById(id: String): Either<WorkflowError, Quiz?> = Either.Right(quiz)
+  override suspend fun search(criteria: QuizSearchCriteria): Either<WorkflowError, PagedResult<Quiz>> =
+    Either.Right(PagedResult(emptyList(), criteria.page.safePage, criteria.page.safeSize, 0L))
 }
 
 class CreateQuizUseCaseTest {

@@ -7,6 +7,9 @@ internal object V1QuizPaths {
   const val CREATE_QUIZ = "$V1/quizzes"
   const val GET_QUIZ = "$V1/quizzes/{id}"
 
+  // Declared as a literal segment; Spring matches it ahead of the GET_QUIZ "{id}" template.
+  const val SEARCH_QUIZZES = "$V1/quizzes/search"
+
   const val LIKE_QUIZ = "${V1}/quiz-likes"
   const val UNLIKE_QUIZ = "${V1}/quiz-likes/{quizId}"
   const val GET_LIKES = "${V1}/quiz-likes"

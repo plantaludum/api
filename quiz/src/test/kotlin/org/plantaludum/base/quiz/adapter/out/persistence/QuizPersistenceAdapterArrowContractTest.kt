@@ -2,6 +2,9 @@ package org.plantaludum.base.quiz.adapter.out.persistence
 
 import arrow.core.Either
 import assertk.assertThat
+import assertk.assertions.containsExactly
+import assertk.assertions.hasSize
+import assertk.assertions.isEmpty
 import assertk.assertions.isEqualTo
 import assertk.assertions.isNotNull
 import assertk.assertions.isTrue
@@ -12,11 +15,16 @@ import liquibase.database.DatabaseFactory
 import liquibase.database.jvm.JdbcConnection
 import liquibase.resource.ClassLoaderResourceAccessor
 import org.junit.jupiter.api.BeforeAll
+import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.plantaludum.base.quiz.application.port.`in`.QuizCreatedEvent
 import org.plantaludum.base.quiz.application.port.`in`.QuizDtoOut
+import org.plantaludum.base.quiz.application.port.`in`.QuizSortField
 import org.plantaludum.base.quiz.application.port.`in`.QuizSpeciesDtoOut
 import org.plantaludum.base.quiz.application.port.`in`.QuizType
+import org.plantaludum.base.quiz.application.port.out.QuizSearchCriteria
+import org.plantaludum.common.application.pagination.PageQuery
+import org.plantaludum.common.application.pagination.SortDirection
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.autoconfigure.EnableAutoConfiguration
 import org.springframework.boot.test.context.SpringBootTest
@@ -24,6 +32,7 @@ import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
 import org.springframework.data.jdbc.core.JdbcAggregateOperations
 import org.springframework.data.jdbc.repository.config.EnableJdbcRepositories
+import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate
 import org.springframework.test.context.DynamicPropertyRegistry
 import org.springframework.test.context.DynamicPropertySource
 import org.testcontainers.containers.PostgreSQLContainer
@@ -40,8 +49,12 @@ import java.util.UUID
 @EnableJdbcRepositories(basePackages = ["org.plantaludum.base.quiz.adapter.out.persistence"])
 internal class TestPersistenceConfig {
   @Bean
-  fun quizPersistenceAdapter(quizRepository: QuizRepository, jdbcAggregateOperations: JdbcAggregateOperations): QuizPersistenceAdapter =
-    QuizPersistenceAdapter(quizRepository, jdbcAggregateOperations)
+  fun quizPersistenceAdapter(
+    quizRepository: QuizRepository,
+    jdbcAggregateOperations: JdbcAggregateOperations,
+    namedParameterJdbcTemplate: NamedParameterJdbcTemplate,
+  ): QuizPersistenceAdapter =
+    QuizPersistenceAdapter(quizRepository, jdbcAggregateOperations, namedParameterJdbcTemplate)
 }
 
 @Testcontainers
@@ -76,6 +89,16 @@ class QuizPersistenceAdapterArrowContractTest {
 
   @Autowired
   private lateinit var quizPersistenceAdapter: QuizPersistenceAdapter
+
+  @Autowired
+  private lateinit var namedParameterJdbcTemplate: NamedParameterJdbcTemplate
+
+  // The search tests assert on exact counts/lists, so each test needs a clean table — this suite
+  // shares one Testcontainers Postgres instance across all test methods, with no isolation.
+  @BeforeEach
+  fun cleanQuizTable() {
+    namedParameterJdbcTemplate.jdbcTemplate.execute("DELETE FROM quiz")
+  }
 
   private fun quizDtoOutFixture(id: String) = QuizDtoOut(
     id = id,
@@ -119,6 +142,124 @@ class QuizPersistenceAdapterArrowContractTest {
       val result = quizPersistenceAdapter.findById(UUID.randomUUID().toString())
       assertThat(result.isRight()).isTrue()
       assertThat((result as Either.Right).value).isEqualTo(null)
+    }
+  }
+
+  private fun persist(
+    name: String,
+    visibility: String,
+    author: String?,
+    // A quiz must cover at least MIN_SPECIES (4) species (see Quiz.kt); default covers that floor.
+    taxonIds: List<Long> = listOf(1L, 2L, 3L, 4L),
+    id: String = UUID.randomUUID().toString(),
+  ): String {
+    runBlocking {
+      quizPersistenceAdapter.handle(
+        QuizCreatedEvent(
+          QuizDtoOut(
+            id = id, name = name, type = QuizType.USER_REGISTERED,
+            visibility = visibility, author = author, assignedTo = null,
+            species = taxonIds.map { QuizSpeciesDtoOut(taxonId = it, observationIds = emptyList()) },
+            createdAt = LocalDateTime.now(), updatedAt = LocalDateTime.now(),
+          ),
+        ),
+      )
+    }
+    return id
+  }
+
+  private fun criteria(
+    callerId: String? = null,
+    friendIds: Set<String> = emptySet(),
+    name: String? = null,
+    visibility: String? = null,
+    type: QuizType? = null,
+    authorId: String? = null,
+    taxonId: Long? = null,
+    page: PageQuery = PageQuery(page = 0, size = 20),
+    sort: QuizSortField = QuizSortField.CREATED_AT,
+    direction: SortDirection = SortDirection.DESC,
+  ) = QuizSearchCriteria(
+    callerId, friendIds, name, visibility, type, authorId, taxonId,
+    createdAfter = null, createdBefore = null, sort = sort, direction = direction, page = page,
+  )
+
+  @Test
+  fun `search returns only GLOBAL quizzes for an anonymous caller`() {
+    runBlocking {
+      persist(name = "Public one", visibility = "GLOBAL", author = "author-1")
+      persist(name = "Private one", visibility = "PRIVATE", author = "author-1")
+      persist(name = "Friend one", visibility = "FRIEND", author = "author-1")
+
+      val result = (quizPersistenceAdapter.search(criteria(callerId = null)) as Either.Right).value
+      assertThat(result.items.map { it.name.value }).containsExactly("Public one")
+      assertThat(result.totalElements).isEqualTo(1L)
+    }
+  }
+
+  @Test
+  fun `search includes the caller's own non-global quizzes and friends' FRIEND quizzes`() {
+    runBlocking {
+      val caller = "caller-1"
+      val friend = "friend-1"
+      persist(name = "Own private", visibility = "PRIVATE", author = caller)
+      persist(name = "Friend visible", visibility = "FRIEND", author = friend)
+      persist(name = "Stranger private", visibility = "PRIVATE", author = "stranger")
+      persist(name = "Stranger friend", visibility = "FRIEND", author = "stranger")
+
+      val result = (quizPersistenceAdapter.search(
+        criteria(callerId = caller, friendIds = setOf(friend)),
+      ) as Either.Right).value
+
+      assertThat(result.items.map { it.name.value }.toSet())
+        .isEqualTo(setOf("Own private", "Friend visible"))
+    }
+  }
+
+  @Test
+  fun `search filters by name case-insensitively within the authorized set`() {
+    runBlocking {
+      persist(name = "Flore des Alpes", visibility = "GLOBAL", author = "author-a")
+      persist(name = "Oiseaux", visibility = "GLOBAL", author = "author-a")
+
+      val result = (quizPersistenceAdapter.search(criteria(name = "flore")) as Either.Right).value
+      assertThat(result.items.map { it.name.value }).containsExactly("Flore des Alpes")
+    }
+  }
+
+  @Test
+  fun `search filters by taxonId via the species pre-query and short-circuits on no match`() {
+    runBlocking {
+      persist(name = "Has rose", visibility = "GLOBAL", author = "author-a", taxonIds = listOf(42L, 7L, 100L, 101L))
+      persist(name = "No rose", visibility = "GLOBAL", author = "author-a", taxonIds = listOf(7L, 102L, 103L, 104L))
+
+      val hit = (quizPersistenceAdapter.search(criteria(taxonId = 42L)) as Either.Right).value
+      assertThat(hit.items.map { it.name.value }).containsExactly("Has rose")
+
+      val miss = (quizPersistenceAdapter.search(criteria(taxonId = 9999L)) as Either.Right).value
+      assertThat(miss.items).isEmpty()
+      assertThat(miss.totalElements).isEqualTo(0L)
+    }
+  }
+
+  @Test
+  fun `search paginates and reports totals and sorts by name ascending`() {
+    runBlocking {
+      persist(name = "B quiz", visibility = "GLOBAL", author = "author-a")
+      persist(name = "A quiz", visibility = "GLOBAL", author = "author-a")
+      persist(name = "C quiz", visibility = "GLOBAL", author = "author-a")
+
+      val page0 = (quizPersistenceAdapter.search(
+        criteria(page = PageQuery(page = 0, size = 2), sort = QuizSortField.NAME, direction = SortDirection.ASC),
+      ) as Either.Right).value
+      assertThat(page0.items.map { it.name.value }).containsExactly("A quiz", "B quiz")
+      assertThat(page0.totalElements).isEqualTo(3L)
+      assertThat(page0.totalPages).isEqualTo(2)
+
+      val page1 = (quizPersistenceAdapter.search(
+        criteria(page = PageQuery(page = 1, size = 2), sort = QuizSortField.NAME, direction = SortDirection.ASC),
+      ) as Either.Right).value
+      assertThat(page1.items.map { it.name.value }).containsExactly("C quiz")
     }
   }
 }

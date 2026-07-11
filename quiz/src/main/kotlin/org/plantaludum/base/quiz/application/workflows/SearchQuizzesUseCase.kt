@@ -1,0 +1,90 @@
+package org.plantaludum.base.quiz.application.workflows
+
+import arrow.core.Either
+import org.plantaludum.base.quiz.application.mappers.toDtoOut
+import org.plantaludum.base.quiz.application.port.`in`.QuizzesSearchedEvent
+import org.plantaludum.base.quiz.application.port.`in`.SearchQuizzesQuery
+import org.plantaludum.base.quiz.application.port.out.FindQuizPort
+import org.plantaludum.base.quiz.application.port.out.QuizSearchCriteria
+import org.plantaludum.base.quiz.domain.Quiz
+import org.plantaludum.base.user.application.port.`in`.FriendshipApi
+import org.plantaludum.base.user.application.port.`in`.FriendshipStatusDto
+import org.plantaludum.base.user.application.port.`in`.GetFriendsQuery
+import org.plantaludum.common.application.error.ApplicationError
+import org.plantaludum.common.application.error.toApplicationUseCaseEither
+import org.plantaludum.common.application.pagination.PagedResult
+import org.plantaludum.common.usecase.Command as UseCaseCommand
+import org.plantaludum.common.usecase.Workflow as UseCaseWorkflow
+import org.plantaludum.common.usecase.WorkflowContext
+import org.plantaludum.common.usecase.WorkflowResult
+import org.plantaludum.common.usecase.WorkflowState
+import org.plantaludum.common.usecase.toUseCaseEither
+import org.plantaludum.common.usecase.useCase
+import io.liquidsoftware.workflow.WorkflowError as UseCaseError
+
+internal class SearchQuizzesUseCase(
+  private val findQuizPort: FindQuizPort,
+  private val friendshipApi: FriendshipApi,
+) {
+
+  private val useCase = useCase<SearchQuizzesRequest> {
+    startWith { request -> Either.Right(SearchQuizzesState(request.criteria)) }
+    then(SearchStep("search", findQuizPort))
+  }
+
+  suspend fun execute(query: SearchQuizzesQuery): Either<ApplicationError, QuizzesSearchedEvent> {
+    val friendIds = resolveFriendIds(query.callerId).fold({ return Either.Left(it) }, { it })
+    val criteria = query.toCriteria(friendIds)
+    return useCase.executeProjected(
+      SearchQuizzesRequest(criteria),
+      projector = { result ->
+        result.requireState<SearchResultState>("search").fold(
+          { Either.Left(it) },
+          { state -> Either.Right(QuizzesSearchedEvent(state.page.map { quiz -> quiz.toDtoOut() })) },
+        )
+      },
+    ).toApplicationUseCaseEither(::mapQuizDomainError)
+  }
+
+  private suspend fun resolveFriendIds(callerId: String?): Either<ApplicationError, Set<String>> {
+    if (callerId == null) return Either.Right(emptySet())
+    return friendshipApi.getFriends(GetFriendsQuery(callerId)).map { event ->
+      event.friends
+        .filter { it.status == FriendshipStatusDto.ACCEPTED }
+        .map { if (it.userA == callerId) it.userB else it.userA }
+        .toSet()
+    }
+  }
+
+  private fun SearchQuizzesQuery.toCriteria(friendIds: Set<String>) = QuizSearchCriteria(
+    callerId = callerId, friendIds = friendIds, name = name, visibility = visibility,
+    type = type, authorId = authorId, taxonId = taxonId, createdAfter = createdAfter,
+    createdBefore = createdBefore, sort = sort, direction = direction, page = page,
+  )
+
+  private class SearchStep(
+    override val id: String,
+    private val findQuizPort: FindQuizPort,
+  ) : UseCaseWorkflow<SearchQuizzesState, SearchResultState>() {
+
+    override suspend fun executeWorkflow(
+      input: SearchQuizzesState,
+      context: WorkflowContext,
+    ): Either<UseCaseError, WorkflowResult<SearchResultState>> =
+      findQuizPort.search(input.criteria)
+        .toUseCaseEither()
+        .map { page -> WorkflowResult(state = SearchResultState(page), context = context) }
+  }
+}
+
+private data class SearchQuizzesRequest(
+  val criteria: QuizSearchCriteria,
+) : UseCaseCommand
+
+private data class SearchQuizzesState(
+  val criteria: QuizSearchCriteria,
+) : WorkflowState
+
+private data class SearchResultState(
+  val page: PagedResult<Quiz>,
+) : WorkflowState

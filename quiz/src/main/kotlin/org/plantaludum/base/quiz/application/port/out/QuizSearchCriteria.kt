@@ -1,0 +1,27 @@
+package org.plantaludum.base.quiz.application.port.out
+
+import org.plantaludum.base.quiz.application.port.`in`.QuizSortField
+import org.plantaludum.base.quiz.application.port.`in`.QuizType
+import org.plantaludum.common.application.pagination.PageQuery
+import org.plantaludum.common.application.pagination.SortDirection
+import java.time.LocalDateTime
+
+/**
+ * Fully-resolved search inputs handed to the persistence adapter. [friendIds] is resolved by the
+ * use case (empty for anonymous callers or callers with no friends). The adapter ANDs the filter
+ * fields with a mandatory authorization group built from [callerId] + [friendIds].
+ */
+internal data class QuizSearchCriteria(
+    val callerId: String?,
+    val friendIds: Set<String>,
+    val name: String?,
+    val visibility: String?,
+    val type: QuizType?,
+    val authorId: String?,
+    val taxonId: Long?,
+    val createdAfter: LocalDateTime?,
+    val createdBefore: LocalDateTime?,
+    val sort: QuizSortField,
+    val direction: SortDirection,
+    val page: PageQuery,
+)

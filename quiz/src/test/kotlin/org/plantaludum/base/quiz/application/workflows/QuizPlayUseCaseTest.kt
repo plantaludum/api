@@ -40,6 +40,7 @@ import org.plantaludum.base.quiz.application.port.`in`.UnlikeQuizCommand
 import org.plantaludum.base.quiz.application.port.out.game.FindUserQuizGamePort
 import org.plantaludum.base.quiz.application.port.out.like.FindUserQuizLikePort
 import org.plantaludum.base.quiz.application.port.out.FindQuizPort
+import org.plantaludum.base.quiz.application.port.out.QuizSearchCriteria
 import org.plantaludum.base.quiz.application.port.out.progression.FindUserQuizProgressionPort
 import org.plantaludum.base.quiz.application.port.out.game.UserQuizGameEventPort
 import org.plantaludum.base.quiz.application.port.out.like.UserQuizLikeEventPort
@@ -52,6 +53,7 @@ import org.plantaludum.base.quiz.domain.progression.UserQuizProgression
 import org.plantaludum.base.quiz.domain.QuizSpecies
 import org.plantaludum.base.quiz.domain.UserRegisteredQuiz
 import org.plantaludum.base.user.UserId
+import org.plantaludum.common.application.pagination.PagedResult
 import org.plantaludum.common.types.ValidationErrors
 import org.plantaludum.common.types.toNonEmptyString
 import org.plantaludum.common.workflow.WorkflowError
@@ -75,6 +77,8 @@ private fun sampleQuiz(taxa: List<Long> = listOf(1L, 2L, 3L, 4L)): Quiz =
 
 private class PlayFakeFindQuizPort(private val quiz: Quiz?) : FindQuizPort {
     override suspend fun findById(id: String): Either<WorkflowError, Quiz?> = Either.Right(quiz)
+    override suspend fun search(criteria: QuizSearchCriteria): Either<WorkflowError, PagedResult<Quiz>> =
+        Either.Right(PagedResult(emptyList(), criteria.page.safePage, criteria.page.safeSize, 0L))
 }
 
 private class FakeFindUserQuizLikePort(
