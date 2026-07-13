@@ -108,6 +108,9 @@ def strip_unnecessary_safe_calls(text: str) -> str:
             if not decl:
                 continue
             name, ptype = decl.group(1), decl.group(2).strip().rstrip(",")
+            # Drop any default value (`= …`) so nullability is read off the type alone;
+            # otherwise `kotlin.String? = null` looks non-null (ends with "null").
+            ptype = ptype.split("=", 1)[0].strip()
             if not ptype.endswith("?"):  # non-null receiver -> the `?.` is redundant
                 body = re.sub(rf"\b{re.escape(name)}\?\.", f"{name}.", body)
         pieces.append(body)

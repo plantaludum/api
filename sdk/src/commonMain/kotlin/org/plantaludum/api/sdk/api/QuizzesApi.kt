@@ -122,4 +122,105 @@ open class QuizzesApi : ApiClient {
     }
 
 
+
+    /**
+     * enum for parameter type
+     */
+    @Serializable
+    enum class TypeSearchQuizzes(val value: kotlin.String) {
+        
+        @SerialName(value = "USER_REGISTERED")
+        USER_REGISTERED("USER_REGISTERED"),
+        
+        @SerialName(value = "SYSTEM_GENERATED")
+        SYSTEM_GENERATED("SYSTEM_GENERATED")
+        
+    }
+
+
+    /**
+     * enum for parameter sort
+     */
+    @Serializable
+    enum class SortSearchQuizzes(val value: kotlin.String) {
+        
+        @SerialName(value = "NAME")
+        NAME("NAME"),
+        
+        @SerialName(value = "CREATED_AT")
+        CREATED_AT("CREATED_AT")
+        
+    }
+
+
+    /**
+     * enum for parameter direction
+     */
+    @Serializable
+    enum class DirectionSearchQuizzes(val value: kotlin.String) {
+        
+        @SerialName(value = "ASC")
+        ASC("ASC"),
+        
+        @SerialName(value = "DESC")
+        DESC("DESC")
+        
+    }
+
+    /**
+     * Search quizzes
+     * Filters quizzes by name, visibility, type, author, species and creation date, with whitelisted sorting and offset pagination. Results are bounded by visibility: GLOBAL to anyone, plus the caller&#39;s own quizzes and FRIEND-visible quizzes of the caller&#39;s friends.
+     * @param name Case-insensitive substring match on the quiz name. (optional)
+     * @param visibility Exact visibility filter (GLOBAL/UNLISTED/FRIEND/PRIVATE); still authz-bounded. (optional)
+     * @param type Quiz type filter (USER_REGISTERED/SYSTEM_GENERATED). (optional)
+     * @param author Filter by author user id. (optional)
+     * @param taxonId Only quizzes containing this taxon id. (optional)
+     * @param createdAfter Only quizzes created at or after this timestamp. (optional)
+     * @param createdBefore Only quizzes created at or before this timestamp. (optional)
+     * @param sort Sort field. (optional, default to Sort.CREATED_AT)
+     * @param direction Sort direction. (optional, default to Direction.DESC)
+     * @param page Zero-based page index. (optional, default to 0)
+     * @param size Page size (clamped to 100). (optional, default to 20)
+     * @param includeTaxonPreview Attach one cached preview image per taxon (cache-only, best-effort, no GBIF fetch). (optional, default to false)
+     * @return QuizDtoOut
+     */
+    @Suppress("UNCHECKED_CAST")
+    open suspend fun searchQuizzes(name: kotlin.String? = null, visibility: kotlin.String? = null, type: TypeSearchQuizzes? = null, author: kotlin.String? = null, taxonId: kotlin.Long? = null, createdAfter: kotlin.String? = null, createdBefore: kotlin.String? = null, sort: SortSearchQuizzes? = SortSearchQuizzes.CREATED_AT, direction: DirectionSearchQuizzes? = DirectionSearchQuizzes.DESC, page: kotlin.Int? = 0, size: kotlin.Int? = 20, includeTaxonPreview: kotlin.Boolean? = false): HttpResponse<QuizDtoOut> {
+
+        val localVariableAuthNames = listOf<String>()
+
+        val localVariableBody = 
+            io.ktor.client.utils.EmptyContent
+
+        val localVariableQuery = mutableMapOf<String, List<String>>()
+        name?.apply { localVariableQuery["name"] = listOf("$name") }
+        visibility?.apply { localVariableQuery["visibility"] = listOf("$visibility") }
+        type?.apply { localVariableQuery["type"] = listOf("${ type.value }") }
+        author?.apply { localVariableQuery["author"] = listOf("$author") }
+        taxonId?.apply { localVariableQuery["taxonId"] = listOf("$taxonId") }
+        createdAfter?.apply { localVariableQuery["createdAfter"] = listOf("$createdAfter") }
+        createdBefore?.apply { localVariableQuery["createdBefore"] = listOf("$createdBefore") }
+        sort?.apply { localVariableQuery["sort"] = listOf("${ sort.value }") }
+        direction?.apply { localVariableQuery["direction"] = listOf("${ direction.value }") }
+        page?.apply { localVariableQuery["page"] = listOf("$page") }
+        size?.apply { localVariableQuery["size"] = listOf("$size") }
+        includeTaxonPreview?.apply { localVariableQuery["includeTaxonPreview"] = listOf("$includeTaxonPreview") }
+        val localVariableHeaders = mutableMapOf<String, String>()
+
+        val localVariableConfig = RequestConfig<kotlin.Any?>(
+            RequestMethod.GET,
+            "/api/v1/quizzes/search",
+            query = localVariableQuery,
+            headers = localVariableHeaders,
+            requiresAuthentication = false,
+        )
+
+        return request(
+            localVariableConfig,
+            localVariableBody,
+            localVariableAuthNames
+        ).wrap()
+    }
+
+
 }

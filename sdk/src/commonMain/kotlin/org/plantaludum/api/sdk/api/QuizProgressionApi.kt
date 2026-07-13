@@ -69,7 +69,7 @@ open class QuizProgressionApi : ApiClient {
             io.ktor.client.utils.EmptyContent
 
         val localVariableQuery = mutableMapOf<String, List<String>>()
-        quizId.apply { localVariableQuery["quizId"] = listOf("$quizId") }
+        quizId?.apply { localVariableQuery["quizId"] = listOf("$quizId") }
         val localVariableHeaders = mutableMapOf<String, String>()
 
         val localVariableConfig = RequestConfig<kotlin.Any?>(

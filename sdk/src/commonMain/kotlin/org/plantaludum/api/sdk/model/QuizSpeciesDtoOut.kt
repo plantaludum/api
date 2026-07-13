@@ -23,6 +23,7 @@
 
 package org.plantaludum.api.sdk.model
 
+import org.plantaludum.api.sdk.model.MediaDtoOut
 
 import kotlinx.serialization.*
 import kotlinx.serialization.descriptors.*
@@ -33,6 +34,7 @@ import kotlinx.serialization.encoding.*
  *
  * @param taxonId Taxon id of the species.
  * @param observationIds Observations pinned to this species; empty means media is drawn at play time.
+ * @param preview One cached preview image for this taxon. Only populated on search when `includeTaxonPreview=true`, and null when the taxon has no cached reusable media.
  */
 @Serializable
 
@@ -42,7 +44,10 @@ data class QuizSpeciesDtoOut (
     @SerialName(value = "taxonId") @Required val taxonId: kotlin.Long,
 
     /* Observations pinned to this species; empty means media is drawn at play time. */
-    @SerialName(value = "observationIds") @Required val observationIds: kotlin.collections.List<kotlin.Long>
+    @SerialName(value = "observationIds") @Required val observationIds: kotlin.collections.List<kotlin.Long>,
+
+    /* One cached preview image for this taxon. Only populated on search when `includeTaxonPreview=true`, and null when the taxon has no cached reusable media. */
+    @SerialName(value = "preview") val preview: MediaDtoOut? = null
 
 ) {
 
