@@ -118,13 +118,15 @@ class QuizController(
     @RequestParam(required = false, defaultValue = "0") page: Int,
     @Parameter(description = "Page size (clamped to 100).")
     @RequestParam(required = false, defaultValue = "20") size: Int,
+    @Parameter(description = "Attach one cached preview image per taxon (cache-only, best-effort, no GBIF fetch).")
+    @RequestParam(required = false, defaultValue = "false") includeTaxonPreview: Boolean,
   ): ResponseEntity<*> =
     quizApi.searchQuizzes(
       SearchQuizzesQuery(
         callerId = user?.id, name = name, visibility = visibility, type = type,
         authorId = author, taxonId = taxonId, createdAfter = createdAfter,
         createdBefore = createdBefore, sort = sort, direction = direction,
-        page = PageQuery(page = page, size = size),
+        page = PageQuery(page = page, size = size), includeTaxonPreview = includeTaxonPreview,
       ),
     ).fold({ it.toErrorResponse() }, { ResponseEntity.ok(it.result) })
 }

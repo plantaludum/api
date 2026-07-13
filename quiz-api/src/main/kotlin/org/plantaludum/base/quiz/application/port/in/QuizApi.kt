@@ -40,6 +40,8 @@ data class SearchQuizzesQuery(
     val sort: QuizSortField = QuizSortField.CREATED_AT,
     val direction: SortDirection = SortDirection.DESC,
     val page: PageQuery = PageQuery(),
+    /** When true, decorate each species with one cache-only preview image (best-effort, no GBIF). */
+    val includeTaxonPreview: Boolean = false,
 ) : Query
 
 // Events

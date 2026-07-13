@@ -1,6 +1,7 @@
 package org.plantaludum.base.quiz.application.port.`in`
 
 import io.swagger.v3.oas.annotations.media.Schema
+import org.plantaludum.base.observation.application.port.`in`.MediaDtoOut
 import java.time.LocalDateTime
 
 /** Which flavor of quiz a [QuizDtoOut] represents (mirrors the domain's sealed Quiz types). */
@@ -77,4 +78,10 @@ data class QuizSpeciesDtoOut(
     val taxonId: Long,
     @get:Schema(description = "Observations pinned to this species; empty means media is drawn at play time.")
     val observationIds: List<Long>,
+    @get:Schema(
+        description = "One cached preview image for this taxon. Only populated on search when " +
+            "`includeTaxonPreview=true`, and null when the taxon has no cached reusable media.",
+        nullable = true,
+    )
+    val preview: MediaDtoOut? = null,
 )

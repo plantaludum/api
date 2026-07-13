@@ -1,13 +1,28 @@
 package org.plantaludum.base.quiz.application.workflows
 
 import arrow.core.Either
+import arrow.core.raise.either
 import arrow.core.right
 import assertk.assertThat
 import assertk.assertions.containsExactlyInAnyOrder
 import assertk.assertions.isEqualTo
+import assertk.assertions.isNull
 import assertk.assertions.isTrue
 import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.Test
+import org.plantaludum.base.quiz.QuizId
+import org.plantaludum.base.quiz.domain.QuizSpecies
+import org.plantaludum.base.quiz.domain.QuizVisibility
+import org.plantaludum.base.quiz.domain.UserRegisteredQuiz
+import org.plantaludum.base.user.UserId
+import org.plantaludum.common.types.ValidationErrors
+import org.plantaludum.common.types.toNonEmptyString
+import org.plantaludum.base.observation.application.port.`in`.GetImagesForTaxonQuery
+import org.plantaludum.base.observation.application.port.`in`.GetPreviewImagesForTaxaQuery
+import org.plantaludum.base.observation.application.port.`in`.IngestObservationsForTaxonCommand
+import org.plantaludum.base.observation.application.port.`in`.MediaDtoOut
+import org.plantaludum.base.observation.application.port.`in`.ObservationApi
+import org.plantaludum.base.observation.application.port.`in`.PreviewImagesRetrievedEvent
 import org.plantaludum.base.quiz.application.port.`in`.SearchQuizzesQuery
 import org.plantaludum.base.quiz.application.port.out.FindQuizPort
 import org.plantaludum.base.quiz.application.port.out.QuizSearchCriteria
@@ -50,6 +65,20 @@ private class FakeFriendshipApi(private val friends: List<FriendshipDtoOut>) : F
     override suspend fun areFriends(query: AreFriendsQuery) = TODO()
 }
 
+// Fake ObservationApi: only getPreviewImagesForTaxa is exercised by search.
+private class FakeObservationApi(private val previews: Map<Long, MediaDtoOut>) : ObservationApi {
+    var lastPreviewTaxonIds: List<Long>? = null
+    override suspend fun getPreviewImagesForTaxa(query: GetPreviewImagesForTaxaQuery) =
+        PreviewImagesRetrievedEvent(previews.filterKeys { it in query.taxonIds }).right()
+            .also { lastPreviewTaxonIds = query.taxonIds }
+    override suspend fun getImagesForTaxon(query: GetImagesForTaxonQuery) = TODO()
+    override suspend fun ingestObservationsForTaxon(command: IngestObservationsForTaxonCommand) = TODO()
+}
+
+private fun media(url: String) = MediaDtoOut(
+    url = url, type = "StillImage", title = null, attributionText = "© x", licenseType = "CC_BY_4_0", allowsReuse = true,
+)
+
 private fun friendship(userA: String, userB: String, status: FriendshipStatusDto) = FriendshipDtoOut(
     id = "f", userA = userA, userB = userB, requestedBy = userA, status = status,
     createdAt = LocalDateTime.now(), respondedAt = null,
@@ -59,12 +88,59 @@ class SearchQuizzesUseCaseTest {
 
     private val emptyPage = PagedResult<Quiz>(emptyList(), page = 0, size = 20, totalElements = 0L)
 
+    private fun quizWithTaxa(vararg taxonIds: Long): Quiz = either<ValidationErrors, UserRegisteredQuiz> {
+        val now = LocalDateTime.now()
+        UserRegisteredQuiz.of(
+            id = QuizId.generate(),
+            name = "Flore des prés".toNonEmptyString(),
+            visibility = QuizVisibility.GLOBAL,
+            author = UserId.of("author-1"),
+            species = taxonIds.map { QuizSpecies.of(it, emptyList()) },
+            createdAt = now,
+            updatedAt = now,
+        )
+    }.getOrNull()!!
+
+    @Test
+    fun `includeTaxonPreview attaches one cache-only preview per taxon, deduping across quizzes`() {
+        runBlocking {
+            val page = PagedResult(listOf(quizWithTaxa(1, 2, 3, 4), quizWithTaxa(2, 5, 6, 7)), 0, 20, 2)
+            val port = RecordingFindQuizPort(page)
+            val observationApi = FakeObservationApi(mapOf(1L to media("u1"), 2L to media("u2")))
+            val useCase = SearchQuizzesUseCase(port, FakeFriendshipApi(emptyList()), observationApi)
+
+            val result = useCase.execute(SearchQuizzesQuery(callerId = null, includeTaxonPreview = true))
+
+            val quizzes = result.getOrNull()!!.result.items
+            // Distinct taxon ids requested exactly once each.
+            assertThat(observationApi.lastPreviewTaxonIds!!).containsExactlyInAnyOrder(1L, 2L, 3L, 4L, 5L, 6L, 7L)
+            // Taxa with a cached preview get one; taxa without stay null.
+            assertThat(quizzes[0].species.first { it.taxonId == 1L }.preview?.url).isEqualTo("u1")
+            assertThat(quizzes[0].species.first { it.taxonId == 3L }.preview).isNull()
+            assertThat(quizzes[1].species.first { it.taxonId == 2L }.preview?.url).isEqualTo("u2")
+        }
+    }
+
+    @Test
+    fun `preview lookup is skipped when includeTaxonPreview is false`() {
+        runBlocking {
+            val port = RecordingFindQuizPort(PagedResult(listOf(quizWithTaxa(1, 2, 3, 4)), 0, 20, 1))
+            val observationApi = FakeObservationApi(mapOf(1L to media("u1")))
+            val useCase = SearchQuizzesUseCase(port, FakeFriendshipApi(emptyList()), observationApi)
+
+            val result = useCase.execute(SearchQuizzesQuery(callerId = null))
+
+            assertThat(observationApi.lastPreviewTaxonIds).isNull()
+            assertThat(result.getOrNull()!!.result.items[0].species.first().preview).isNull()
+        }
+    }
+
     @Test
     fun `anonymous caller does not resolve friends and passes empty friend set`() {
         runBlocking {
             val port = RecordingFindQuizPort(emptyPage)
             val friendshipApi = FakeFriendshipApi(emptyList())
-            val useCase = SearchQuizzesUseCase(port, friendshipApi)
+            val useCase = SearchQuizzesUseCase(port, friendshipApi, FakeObservationApi(emptyMap()))
 
             val result = useCase.execute(SearchQuizzesQuery(callerId = null, name = "flore"))
 
@@ -87,7 +163,7 @@ class SearchQuizzesUseCaseTest {
                     friendship(userA = caller, userB = "pending-c", status = FriendshipStatusDto.PENDING),
                 ),
             )
-            val useCase = SearchQuizzesUseCase(port, friendshipApi)
+            val useCase = SearchQuizzesUseCase(port, friendshipApi, FakeObservationApi(emptyMap()))
 
             useCase.execute(SearchQuizzesQuery(callerId = caller))
 

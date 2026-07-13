@@ -1,6 +1,9 @@
 package org.plantaludum.base.quiz.application.workflows
 
 import arrow.core.Either
+import org.plantaludum.base.observation.application.port.`in`.GetPreviewImagesForTaxaQuery
+import org.plantaludum.base.observation.application.port.`in`.MediaDtoOut
+import org.plantaludum.base.observation.application.port.`in`.ObservationApi
 import org.plantaludum.base.quiz.application.mappers.toDtoOut
 import org.plantaludum.base.quiz.application.port.`in`.QuizzesSearchedEvent
 import org.plantaludum.base.quiz.application.port.`in`.SearchQuizzesQuery
@@ -25,6 +28,7 @@ import io.liquidsoftware.workflow.WorkflowError as UseCaseError
 internal class SearchQuizzesUseCase(
   private val findQuizPort: FindQuizPort,
   private val friendshipApi: FriendshipApi,
+  private val observationApi: ObservationApi,
 ) {
 
   private val useCase = useCase<SearchQuizzesRequest> {
@@ -35,15 +39,22 @@ internal class SearchQuizzesUseCase(
   suspend fun execute(query: SearchQuizzesQuery): Either<ApplicationError, QuizzesSearchedEvent> {
     val friendIds = resolveFriendIds(query.callerId).fold({ return Either.Left(it) }, { it })
     val criteria = query.toCriteria(friendIds)
-    return useCase.executeProjected(
+    val page = useCase.executeProjected(
       SearchQuizzesRequest(criteria),
-      projector = { result ->
-        result.requireState<SearchResultState>("search").fold(
-          { Either.Left(it) },
-          { state -> Either.Right(QuizzesSearchedEvent(state.page.map { quiz -> quiz.toDtoOut() })) },
-        )
-      },
-    ).toApplicationUseCaseEither(::mapQuizDomainError)
+      projector = { result -> result.requireState<SearchResultState>("search").map { it.page } },
+    ).toApplicationUseCaseEither(::mapQuizDomainError).fold({ return Either.Left(it) }, { it })
+
+    val previews = if (query.includeTaxonPreview) fetchTaxonPreviews(page) else emptyMap()
+    return Either.Right(QuizzesSearchedEvent(page.map { it.toDtoOut(previews) }))
+  }
+
+  // Best-effort: previews are cache-only and never block a search — a failed lookup just yields
+  // no previews rather than failing the whole query.
+  private suspend fun fetchTaxonPreviews(page: PagedResult<Quiz>): Map<Long, MediaDtoOut> {
+    val taxonIds = page.items.flatMap { it.species }.map { it.taxonId.value }.distinct()
+    if (taxonIds.isEmpty()) return emptyMap()
+    return observationApi.getPreviewImagesForTaxa(GetPreviewImagesForTaxaQuery(taxonIds))
+      .fold({ emptyMap() }, { it.previews })
   }
 
   private suspend fun resolveFriendIds(callerId: String?): Either<ApplicationError, Set<String>> {
