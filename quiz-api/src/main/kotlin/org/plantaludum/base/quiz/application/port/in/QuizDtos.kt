@@ -2,6 +2,7 @@ package org.plantaludum.base.quiz.application.port.`in`
 
 import io.swagger.v3.oas.annotations.media.Schema
 import org.plantaludum.base.observation.application.port.`in`.MediaDtoOut
+import org.plantaludum.base.taxon.application.port.`in`.ClassificationDtoOut
 import java.time.LocalDateTime
 
 /** Which flavor of quiz a [QuizDtoOut] represents (mirrors the domain's sealed Quiz types). */
@@ -84,4 +85,19 @@ data class QuizSpeciesDtoOut(
         nullable = true,
     )
     val preview: MediaDtoOut? = null,
+    @get:Schema(
+        description = "Taxon details for this species. Only populated on search when " +
+            "`includeTaxon=true`, and null when the taxon is not registered.",
+        nullable = true,
+    )
+    val taxon: QuizTaxonDtoOut? = null,
+)
+
+@Schema(description = "Lightweight taxon details attached to a quiz species.")
+data class QuizTaxonDtoOut(
+    @get:Schema(description = "Taxon id (equal to its GBIF usage key).", example = "5386231")
+    val id: Long,
+    @get:Schema(description = "Canonical scientific name.", example = "Bellis perennis")
+    val scientificName: String,
+    val classification: ClassificationDtoOut,
 )

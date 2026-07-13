@@ -5,6 +5,10 @@ import org.plantaludum.base.observation.application.port.`in`.GetPreviewImagesFo
 import org.plantaludum.base.observation.application.port.`in`.MediaDtoOut
 import org.plantaludum.base.observation.application.port.`in`.ObservationApi
 import org.plantaludum.base.quiz.application.mappers.toDtoOut
+import org.plantaludum.base.quiz.application.mappers.toQuizTaxonDtoOut
+import org.plantaludum.base.quiz.application.port.`in`.QuizTaxonDtoOut
+import org.plantaludum.base.taxon.application.port.`in`.GetTaxaWithIdsQuery
+import org.plantaludum.base.taxon.application.port.`in`.TaxonApi
 import org.plantaludum.base.quiz.application.port.`in`.QuizzesSearchedEvent
 import org.plantaludum.base.quiz.application.port.`in`.SearchQuizzesQuery
 import org.plantaludum.base.quiz.application.port.out.FindQuizPort
@@ -29,6 +33,7 @@ internal class SearchQuizzesUseCase(
   private val findQuizPort: FindQuizPort,
   private val friendshipApi: FriendshipApi,
   private val observationApi: ObservationApi,
+  private val taxonApi: TaxonApi,
 ) {
 
   private val useCase = useCase<SearchQuizzesRequest> {
@@ -45,7 +50,17 @@ internal class SearchQuizzesUseCase(
     ).toApplicationUseCaseEither(::mapQuizDomainError).fold({ return Either.Left(it) }, { it })
 
     val previews = if (query.includeTaxonPreview) fetchTaxonPreviews(page) else emptyMap()
-    return Either.Right(QuizzesSearchedEvent(page.map { it.toDtoOut(previews) }))
+    val taxa = if (query.includeTaxon) fetchTaxa(page) else emptyMap()
+    return Either.Right(QuizzesSearchedEvent(page.map { it.toDtoOut(previews, taxa) }))
+  }
+
+  // Best-effort like previews: a failed lookup yields no taxa rather than failing the search, and
+  // unregistered taxa are simply absent from the batch result.
+  private suspend fun fetchTaxa(page: PagedResult<Quiz>): Map<Long, QuizTaxonDtoOut> {
+    val taxonIds = page.items.flatMap { it.species }.map { it.taxonId.value }.distinct()
+    if (taxonIds.isEmpty()) return emptyMap()
+    return taxonApi.getTaxaWithIds(GetTaxaWithIdsQuery(taxonIds))
+      .fold({ emptyMap() }, { event -> event.taxa.mapValues { it.value.toQuizTaxonDtoOut() } })
   }
 
   // Best-effort: previews are cache-only and never block a search — a failed lookup just yields

@@ -2,10 +2,12 @@ package org.plantaludum.base.taxon.application.workflows
 
 import arrow.core.raise.either
 import assertk.assertThat
+import assertk.assertions.containsExactlyInAnyOrder
 import assertk.assertions.isEqualTo
 import assertk.assertions.isInstanceOf
 import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.Test
+import org.plantaludum.base.taxon.application.port.`in`.GetTaxaWithIdsQuery
 import org.plantaludum.base.taxon.application.port.`in`.GetTaxonWithIdQuery
 import org.plantaludum.base.taxon.application.port.`in`.TaxonNotFoundError
 import org.plantaludum.base.taxon.domain.GbifReference
@@ -36,6 +38,24 @@ class GetTaxonUseCaseTest {
       result.fold(
         { throw AssertionError("expected a taxon, got error $it") },
         { assertThat(it.taxonDto.id).isEqualTo(1L) },
+      )
+    }
+  }
+
+  @Test
+  fun `executeBatch returns found taxa keyed by id and omits unknown ids`() {
+    runBlocking {
+      val findTaxonPort = FakeFindTaxonPort()
+      findTaxonPort.seed(aTaxon(id = 1L, usageKey = 3170048L))
+      findTaxonPort.seed(aTaxon(id = 2L, usageKey = 3170049L))
+      val useCase = GetTaxonUseCase(findTaxonPort)
+
+      // id 99 is unknown -> absent from the result; duplicate ids collapse to one lookup.
+      val result = useCase.executeBatch(GetTaxaWithIdsQuery(taxonIds = listOf(1L, 2L, 99L, 1L)))
+
+      result.fold(
+        { throw AssertionError("expected taxa, got error $it") },
+        { assertThat(it.taxa.keys.toList()).containsExactlyInAnyOrder(1L, 2L) },
       )
     }
   }

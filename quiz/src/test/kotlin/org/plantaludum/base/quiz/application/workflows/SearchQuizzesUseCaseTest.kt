@@ -24,6 +24,14 @@ import org.plantaludum.base.observation.application.port.`in`.MediaDtoOut
 import org.plantaludum.base.observation.application.port.`in`.ObservationApi
 import org.plantaludum.base.observation.application.port.`in`.PreviewImagesRetrievedEvent
 import org.plantaludum.base.quiz.application.port.`in`.SearchQuizzesQuery
+import org.plantaludum.base.taxon.application.port.`in`.ClassificationDtoOut
+import org.plantaludum.base.taxon.application.port.`in`.GbifReferenceDtoOut
+import org.plantaludum.base.taxon.application.port.`in`.GetTaxaWithIdsQuery
+import org.plantaludum.base.taxon.application.port.`in`.GetTaxonWithIdQuery
+import org.plantaludum.base.taxon.application.port.`in`.RegisterTaxonCommand
+import org.plantaludum.base.taxon.application.port.`in`.TaxaRetrievedEvent
+import org.plantaludum.base.taxon.application.port.`in`.TaxonApi
+import org.plantaludum.base.taxon.application.port.`in`.TaxonDtoOut
 import org.plantaludum.base.quiz.application.port.out.FindQuizPort
 import org.plantaludum.base.quiz.application.port.out.QuizSearchCriteria
 import org.plantaludum.base.quiz.domain.Quiz
@@ -75,6 +83,25 @@ private class FakeObservationApi(private val previews: Map<Long, MediaDtoOut>) :
     override suspend fun ingestObservationsForTaxon(command: IngestObservationsForTaxonCommand) = TODO()
 }
 
+// Fake TaxonApi: only getTaxaWithIds is exercised by search; unknown ids are absent from the map.
+private class FakeTaxonApi(private val taxa: Map<Long, TaxonDtoOut>) : TaxonApi {
+    val requestedIds = mutableListOf<Long>()
+    override suspend fun getTaxaWithIds(query: GetTaxaWithIdsQuery) =
+        requestedIds.addAll(query.taxonIds).let {
+            Either.Right(TaxaRetrievedEvent(taxa.filterKeys { id -> id in query.taxonIds }))
+        }
+    override suspend fun getTaxonWithId(query: GetTaxonWithIdQuery) = TODO()
+    override suspend fun registerTaxon(command: RegisterTaxonCommand) = TODO()
+}
+
+private fun taxon(id: Long) = TaxonDtoOut(
+    id = id, scientificName = "Taxon $id",
+    classification = ClassificationDtoOut(
+        kingdom = "Plantae", phylum = null, clazz = null, order = null, family = "Asteraceae", genus = "Bellis",
+    ),
+    gbifReference = GbifReferenceDtoOut(usageKey = id, nubKey = null, parentKey = null, acceptedKey = null),
+)
+
 private fun media(url: String) = MediaDtoOut(
     url = url, type = "StillImage", title = null, attributionText = "© x", licenseType = "CC_BY_4_0", allowsReuse = true,
 )
@@ -107,7 +134,7 @@ class SearchQuizzesUseCaseTest {
             val page = PagedResult(listOf(quizWithTaxa(1, 2, 3, 4), quizWithTaxa(2, 5, 6, 7)), 0, 20, 2)
             val port = RecordingFindQuizPort(page)
             val observationApi = FakeObservationApi(mapOf(1L to media("u1"), 2L to media("u2")))
-            val useCase = SearchQuizzesUseCase(port, FakeFriendshipApi(emptyList()), observationApi)
+            val useCase = SearchQuizzesUseCase(port, FakeFriendshipApi(emptyList()), observationApi, FakeTaxonApi(emptyMap()))
 
             val result = useCase.execute(SearchQuizzesQuery(callerId = null, includeTaxonPreview = true))
 
@@ -126,7 +153,7 @@ class SearchQuizzesUseCaseTest {
         runBlocking {
             val port = RecordingFindQuizPort(PagedResult(listOf(quizWithTaxa(1, 2, 3, 4)), 0, 20, 1))
             val observationApi = FakeObservationApi(mapOf(1L to media("u1")))
-            val useCase = SearchQuizzesUseCase(port, FakeFriendshipApi(emptyList()), observationApi)
+            val useCase = SearchQuizzesUseCase(port, FakeFriendshipApi(emptyList()), observationApi, FakeTaxonApi(emptyMap()))
 
             val result = useCase.execute(SearchQuizzesQuery(callerId = null))
 
@@ -136,11 +163,49 @@ class SearchQuizzesUseCaseTest {
     }
 
     @Test
+    fun `includeTaxon attaches taxon details per species, deduping and skipping unregistered taxa`() {
+        runBlocking {
+            val page = PagedResult(listOf(quizWithTaxa(1, 2, 3, 4), quizWithTaxa(2, 4, 5, 6)), 0, 20, 2)
+            val port = RecordingFindQuizPort(page)
+            // taxon 3 is unregistered (absent from the map) -> skipped, stays null.
+            val taxonApi = FakeTaxonApi(mapOf(1L to taxon(1), 2L to taxon(2), 4L to taxon(4), 5L to taxon(5), 6L to taxon(6)))
+            val useCase = SearchQuizzesUseCase(
+                port, FakeFriendshipApi(emptyList()), FakeObservationApi(emptyMap()), taxonApi,
+            )
+
+            val result = useCase.execute(SearchQuizzesQuery(callerId = null, includeTaxon = true))
+
+            val quizzes = result.getOrNull()!!.result.items
+            // Each distinct taxon id resolved exactly once (deduped across quizzes).
+            assertThat(taxonApi.requestedIds).containsExactlyInAnyOrder(1L, 2L, 3L, 4L, 5L, 6L)
+            assertThat(quizzes[0].species.first { it.taxonId == 1L }.taxon?.scientificName).isEqualTo("Taxon 1")
+            assertThat(quizzes[0].species.first { it.taxonId == 3L }.taxon).isNull()
+            assertThat(quizzes[1].species.first { it.taxonId == 2L }.taxon?.classification?.family).isEqualTo("Asteraceae")
+        }
+    }
+
+    @Test
+    fun `taxon lookup is skipped when includeTaxon is false`() {
+        runBlocking {
+            val port = RecordingFindQuizPort(PagedResult(listOf(quizWithTaxa(1, 2, 3, 4)), 0, 20, 1))
+            val taxonApi = FakeTaxonApi(mapOf(1L to taxon(1)))
+            val useCase = SearchQuizzesUseCase(
+                port, FakeFriendshipApi(emptyList()), FakeObservationApi(emptyMap()), taxonApi,
+            )
+
+            val result = useCase.execute(SearchQuizzesQuery(callerId = null))
+
+            assertThat(taxonApi.requestedIds).isEqualTo(emptyList<Long>())
+            assertThat(result.getOrNull()!!.result.items[0].species.first().taxon).isNull()
+        }
+    }
+
+    @Test
     fun `anonymous caller does not resolve friends and passes empty friend set`() {
         runBlocking {
             val port = RecordingFindQuizPort(emptyPage)
             val friendshipApi = FakeFriendshipApi(emptyList())
-            val useCase = SearchQuizzesUseCase(port, friendshipApi, FakeObservationApi(emptyMap()))
+            val useCase = SearchQuizzesUseCase(port, friendshipApi, FakeObservationApi(emptyMap()), FakeTaxonApi(emptyMap()))
 
             val result = useCase.execute(SearchQuizzesQuery(callerId = null, name = "flore"))
 
@@ -163,7 +228,7 @@ class SearchQuizzesUseCaseTest {
                     friendship(userA = caller, userB = "pending-c", status = FriendshipStatusDto.PENDING),
                 ),
             )
-            val useCase = SearchQuizzesUseCase(port, friendshipApi, FakeObservationApi(emptyMap()))
+            val useCase = SearchQuizzesUseCase(port, friendshipApi, FakeObservationApi(emptyMap()), FakeTaxonApi(emptyMap()))
 
             useCase.execute(SearchQuizzesQuery(callerId = caller))
 

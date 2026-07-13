@@ -1,5 +1,6 @@
 package org.plantaludum.base.taxon.config
 
+import org.plantaludum.base.taxon.application.port.`in`.GetTaxaWithIdsQuery
 import org.plantaludum.base.taxon.application.port.`in`.GetTaxonWithIdQuery
 import org.plantaludum.base.taxon.application.port.`in`.RegisterTaxonCommand
 import org.plantaludum.base.taxon.application.port.`in`.TaxonApi
@@ -28,6 +29,9 @@ class TaxonApiConfig {
     return ModuleApiRegistry.register(TaxonApi::class, object : TaxonApi {
       override suspend fun getTaxonWithId(query: GetTaxonWithIdQuery) =
         getTaxonUseCase.execute(query)
+
+      override suspend fun getTaxaWithIds(query: GetTaxaWithIdsQuery) =
+        getTaxonUseCase.executeBatch(query)
 
       override suspend fun registerTaxon(command: RegisterTaxonCommand) =
         registerTaxonUseCase.execute(command)

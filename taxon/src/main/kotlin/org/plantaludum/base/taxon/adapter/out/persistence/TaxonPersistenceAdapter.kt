@@ -2,6 +2,7 @@ package org.plantaludum.base.taxon.adapter.out.persistence
 
 import arrow.core.Either
 import arrow.core.raise.either
+import org.plantaludum.base.taxon.application.port.`in`.TaxaRetrievedEvent
 import org.plantaludum.base.taxon.application.port.`in`.TaxonDtoIn
 import org.plantaludum.base.taxon.application.port.`in`.TaxonEvent
 import org.plantaludum.base.taxon.application.port.`in`.TaxonRegisteredEvent
@@ -35,6 +36,14 @@ internal class TaxonPersistenceAdapter(
         }
     }
 
+    override suspend fun findByIds(ids: List<Long>): Either<WorkflowError, List<Taxon>> = withContextIO {
+        either {
+            if (ids.isEmpty()) return@either emptyList()
+            val entities = workflowBoundary { taxonRepository.findAllById(ids) }
+            entities.map { it.toRegisteredTaxon().bind() }
+        }
+    }
+
     @Suppress("UNCHECKED_CAST")
     override suspend fun <T : TaxonEvent> handle(event: T): Either<WorkflowError, T> = withContextIO {
         either {
@@ -47,6 +56,7 @@ internal class TaxonPersistenceAdapter(
                     TaxonRegisteredEvent(taxonId = saved.id!!, taxonDto = event.taxonDto) as T
                 }
                 is TaxonRetrievedEvent -> raise(ServerError("TaxonRetrievedEvent is not a persistable event"))
+                is TaxaRetrievedEvent -> raise(ServerError("TaxaRetrievedEvent is not a persistable event"))
             }
         }
     }

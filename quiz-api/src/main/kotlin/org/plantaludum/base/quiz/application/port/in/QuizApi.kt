@@ -42,6 +42,8 @@ data class SearchQuizzesQuery(
     val page: PageQuery = PageQuery(),
     /** When true, decorate each species with one cache-only preview image (best-effort, no GBIF). */
     val includeTaxonPreview: Boolean = false,
+    /** When true, decorate each species with its taxon details (best-effort; unregistered taxa are skipped). */
+    val includeTaxon: Boolean = false,
 ) : Query
 
 // Events

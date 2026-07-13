@@ -5,14 +5,19 @@ import arrow.core.raise.Raise
 import org.plantaludum.base.observation.application.port.`in`.MediaDtoOut
 import org.plantaludum.base.quiz.application.port.`in`.QuizDtoOut
 import org.plantaludum.base.quiz.application.port.`in`.QuizSpeciesDtoOut
+import org.plantaludum.base.quiz.application.port.`in`.QuizTaxonDtoOut
 import org.plantaludum.base.quiz.application.port.`in`.QuizType
+import org.plantaludum.base.taxon.application.port.`in`.TaxonDtoOut
 import org.plantaludum.base.quiz.domain.Quiz
 import org.plantaludum.base.quiz.domain.SystemGeneratedQuiz
 import org.plantaludum.base.quiz.domain.UserRegisteredQuiz
 import org.plantaludum.common.types.ValidationError
 import org.plantaludum.common.types.ValidationErrors
 
-internal fun Quiz.toDtoOut(taxonPreviews: Map<Long, MediaDtoOut> = emptyMap()): QuizDtoOut = QuizDtoOut(
+internal fun Quiz.toDtoOut(
+  taxonPreviews: Map<Long, MediaDtoOut> = emptyMap(),
+  taxa: Map<Long, QuizTaxonDtoOut> = emptyMap(),
+): QuizDtoOut = QuizDtoOut(
   id = id.value,
   name = name.value,
   type = when (this) {
@@ -29,11 +34,19 @@ internal fun Quiz.toDtoOut(taxonPreviews: Map<Long, MediaDtoOut> = emptyMap()): 
     is UserRegisteredQuiz -> null
   },
   species = species.map { s ->
-    QuizSpeciesDtoOut(s.taxonId.value, s.observations.map { it.value }, preview = taxonPreviews[s.taxonId.value])
+    QuizSpeciesDtoOut(
+      s.taxonId.value,
+      s.observations.map { it.value },
+      preview = taxonPreviews[s.taxonId.value],
+      taxon = taxa[s.taxonId.value],
+    )
   },
   createdAt = createdAt,
   updatedAt = updatedAt,
 )
+
+internal fun TaxonDtoOut.toQuizTaxonDtoOut(): QuizTaxonDtoOut =
+  QuizTaxonDtoOut(id = id, scientificName = scientificName, classification = classification)
 
 /** Parse a client-supplied enum string, raising a validation error instead of throwing. */
 context(raise: Raise<ValidationErrors>)

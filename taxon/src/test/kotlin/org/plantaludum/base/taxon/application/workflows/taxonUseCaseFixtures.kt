@@ -1,6 +1,7 @@
 package org.plantaludum.base.taxon.application.workflows
 
 import arrow.core.Either
+import org.plantaludum.base.taxon.application.port.`in`.TaxaRetrievedEvent
 import org.plantaludum.base.taxon.application.port.`in`.TaxonEvent
 import org.plantaludum.base.taxon.application.port.`in`.TaxonRegisteredEvent
 import org.plantaludum.base.taxon.application.port.`in`.TaxonRetrievedEvent
@@ -20,6 +21,9 @@ internal class FakeFindTaxonPort(
 
   override suspend fun findById(id: Long): Either<WorkflowError, Taxon?> =
     Either.Right(taxa[id])
+
+  override suspend fun findByIds(ids: List<Long>): Either<WorkflowError, List<Taxon>> =
+    Either.Right(ids.mapNotNull { taxa[it] })
 }
 
 internal class FakeTaxonEventPort : TaxonEventPort {
@@ -28,6 +32,7 @@ internal class FakeTaxonEventPort : TaxonEventPort {
   override suspend fun <T : TaxonEvent> handle(event: T): Either<WorkflowError, T> = when (event) {
     is TaxonRegisteredEvent -> Either.Right(event)
     is TaxonRetrievedEvent -> Either.Left(ServerError("TaxonRetrievedEvent is not a persistable event"))
+    is TaxaRetrievedEvent -> Either.Left(ServerError("TaxaRetrievedEvent is not a persistable event"))
   }
 }
 

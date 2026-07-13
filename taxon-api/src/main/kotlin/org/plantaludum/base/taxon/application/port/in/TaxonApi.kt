@@ -11,6 +11,9 @@ import org.plantaludum.common.usecase.Query
 // Inputs
 data class GetTaxonWithIdQuery(val taxonId: Long): Query
 
+/** Batch counterpart of [GetTaxonWithIdQuery]; unknown ids are simply absent from the result. */
+data class GetTaxaWithIdsQuery(val taxonIds: List<Long>): Query
+
 data class RegisterTaxonCommand(
     val taxonDto: TaxonDtoIn
 ): Command
@@ -20,6 +23,10 @@ sealed interface TaxonEvent
 
 data class TaxonRetrievedEvent(
     val taxonDto: TaxonDtoOut
+): AppEvent(), TaxonEvent
+
+data class TaxaRetrievedEvent(
+    val taxa: Map<Long, TaxonDtoOut>
 ): AppEvent(), TaxonEvent
 
 data class TaxonRegisteredEvent(
@@ -45,5 +52,6 @@ data class TaxonAlreadyExistError(
 
 interface TaxonApi {
     suspend fun getTaxonWithId(query: GetTaxonWithIdQuery): Either<ApplicationError, TaxonRetrievedEvent>
+    suspend fun getTaxaWithIds(query: GetTaxaWithIdsQuery): Either<ApplicationError, TaxaRetrievedEvent>
     suspend fun registerTaxon(command: RegisterTaxonCommand): Either<ApplicationError, TaxonRegisteredEvent>
 }

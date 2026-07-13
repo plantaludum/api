@@ -6,7 +6,7 @@
   },
   "servers": [
     {
-      "url": "http://localhost:8081",
+      "url": "http://localhost:8080",
       "description": "Generated server url"
     }
   ],
@@ -738,6 +738,16 @@
               "type": "boolean",
               "default": false
             }
+          },
+          {
+            "name": "includeTaxon",
+            "in": "query",
+            "description": "Attach taxon details per species (best-effort; unregistered taxa are skipped).",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false
+            }
           }
         ],
         "responses": {
@@ -1323,6 +1333,34 @@
           "taxonId"
         ]
       },
+      "ClassificationDtoOut": {
+        "type": "object",
+        "description": "The Linnaean classification of a taxon; each rank is null when unknown.",
+        "properties": {
+          "kingdom": {
+            "type": "string",
+            "example": "Plantae"
+          },
+          "phylum": {
+            "type": "string"
+          },
+          "clazz": {
+            "type": "string",
+            "description": "The taxonomic class"
+          },
+          "order": {
+            "type": "string"
+          },
+          "family": {
+            "type": "string",
+            "example": "Asteraceae"
+          },
+          "genus": {
+            "type": "string",
+            "example": "Bellis"
+          }
+        }
+      },
       "MediaDtoOut": {
         "type": "object",
         "description": "A single media item (image) observed for a taxon, sourced from GBIF.",
@@ -1454,11 +1492,40 @@
           "preview": {
             "$ref": "#/components/schemas/MediaDtoOut",
             "description": "One cached preview image for this taxon. Only populated on search when `includeTaxonPreview=true`, and null when the taxon has no cached reusable media."
+          },
+          "taxon": {
+            "$ref": "#/components/schemas/QuizTaxonDtoOut",
+            "description": "Taxon details for this species. Only populated on search when `includeTaxon=true`, and null when the taxon is not registered."
           }
         },
         "required": [
           "observationIds",
           "taxonId"
+        ]
+      },
+      "QuizTaxonDtoOut": {
+        "type": "object",
+        "description": "Lightweight taxon details attached to a quiz species.",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Taxon id (equal to its GBIF usage key).",
+            "example": 5386231
+          },
+          "scientificName": {
+            "type": "string",
+            "description": "Canonical scientific name.",
+            "example": "Bellis perennis"
+          },
+          "classification": {
+            "$ref": "#/components/schemas/ClassificationDtoOut"
+          }
+        },
+        "required": [
+          "classification",
+          "id",
+          "scientificName"
         ]
       },
       "LikeQuizDtoIn": {
@@ -1815,34 +1882,6 @@
           "createdAt",
           "id"
         ]
-      },
-      "ClassificationDtoOut": {
-        "type": "object",
-        "description": "The Linnaean classification of a taxon; each rank is null when unknown.",
-        "properties": {
-          "kingdom": {
-            "type": "string",
-            "example": "Plantae"
-          },
-          "phylum": {
-            "type": "string"
-          },
-          "clazz": {
-            "type": "string",
-            "description": "The taxonomic class"
-          },
-          "order": {
-            "type": "string"
-          },
-          "family": {
-            "type": "string",
-            "example": "Asteraceae"
-          },
-          "genus": {
-            "type": "string",
-            "example": "Bellis"
-          }
-        }
       },
       "GbifReferenceDtoOut": {
         "type": "object",
