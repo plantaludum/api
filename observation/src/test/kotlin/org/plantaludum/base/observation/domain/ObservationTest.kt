@@ -10,13 +10,17 @@ import java.time.LocalDate
 
 class ObservationTest {
 
-  private fun aStillImage(taxonId: Long = 1L, allowsReuse: Boolean = true) = either {
+  private fun aStillImage(
+    taxonId: Long = 1L,
+    allowsReuse: Boolean = true,
+    licenseType: LicenseType = if (allowsReuse) LicenseType.CC_BY else LicenseType.ALL_RIGHTS_RESERVED,
+  ) = either {
     MediaItem.of(
       id = 1L,
       taxonId = taxonId,
       type = MediaType.STILL_IMAGE,
       url = "https://example.org/photo.jpg",
-      license = License(type = if (allowsReuse) LicenseType.CC_BY else LicenseType.ALL_RIGHTS_RESERVED),
+      license = License(type = licenseType),
     )
   }.getOrNull()!!
 
@@ -48,6 +52,24 @@ class ObservationTest {
   fun `hasUsableMedia is false when there is no media`() {
     val observation = anObservation(media = emptyList()).getOrNull()!!
     assertThat(observation.hasUsableMedia()).isFalse()
+  }
+
+  @Test
+  fun `hasUsableMedia is false when the only image is not reusable`() {
+    val observation = anObservation(media = listOf(aStillImage(allowsReuse = false))).getOrNull()!!
+    assertThat(observation.hasUsableMedia()).isFalse()
+  }
+
+  @Test
+  fun `hasUsableMedia is true when there is a reusable image`() {
+    val observation = anObservation(media = listOf(aStillImage(allowsReuse = true))).getOrNull()!!
+    assertThat(observation.hasUsableMedia()).isTrue()
+  }
+
+  @Test
+  fun `hasUsableMedia is true when the image licence is unknown`() {
+    val observation = anObservation(media = listOf(aStillImage(licenseType = LicenseType.UNKNOWN))).getOrNull()!!
+    assertThat(observation.hasUsableMedia()).isTrue()
   }
 
   @Test

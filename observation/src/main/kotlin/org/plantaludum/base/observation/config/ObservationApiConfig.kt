@@ -1,6 +1,7 @@
 package org.plantaludum.base.observation.config
 
 import org.plantaludum.base.observation.application.port.`in`.GetImagesForTaxonQuery
+import org.plantaludum.base.observation.application.port.`in`.GetPreviewImagesForTaxaQuery
 import org.plantaludum.base.observation.application.port.`in`.IngestObservationsForTaxonCommand
 import org.plantaludum.base.observation.application.port.`in`.ObservationApi
 import org.plantaludum.base.observation.application.port.out.FindMediaPort
@@ -8,6 +9,7 @@ import org.plantaludum.base.observation.application.port.out.FindObservationPort
 import org.plantaludum.base.observation.application.port.out.GbifOccurrenceClientPort
 import org.plantaludum.base.observation.application.port.out.ObservationEventPort
 import org.plantaludum.base.observation.application.workflows.GetImagesForTaxonUseCase
+import org.plantaludum.base.observation.application.workflows.GetPreviewImagesForTaxaUseCase
 import org.plantaludum.base.observation.application.workflows.IngestObservationsForTaxonUseCase
 import org.plantaludum.common.context.ModuleApiRegistration
 import org.plantaludum.common.context.ModuleApiRegistry
@@ -26,6 +28,7 @@ class ObservationApiConfig {
   ): ModuleApiRegistration<ObservationApi> {
     val ingestObservationsForTaxonUseCase = IngestObservationsForTaxonUseCase(gbifOccurrenceClientPort, findObservationPort, observationEventPort)
     val getImagesForTaxonUseCase = GetImagesForTaxonUseCase(findMediaPort, ingestObservationsForTaxonUseCase)
+    val getPreviewImagesForTaxaUseCase = GetPreviewImagesForTaxaUseCase(findMediaPort)
 
     return ModuleApiRegistry.register(ObservationApi::class, object : ObservationApi {
       override suspend fun ingestObservationsForTaxon(command: IngestObservationsForTaxonCommand) =
@@ -33,6 +36,9 @@ class ObservationApiConfig {
 
       override suspend fun getImagesForTaxon(query: GetImagesForTaxonQuery) =
         getImagesForTaxonUseCase.execute(query)
+
+      override suspend fun getPreviewImagesForTaxa(query: GetPreviewImagesForTaxaQuery) =
+        getPreviewImagesForTaxaUseCase.execute(query)
     })
   }
 }

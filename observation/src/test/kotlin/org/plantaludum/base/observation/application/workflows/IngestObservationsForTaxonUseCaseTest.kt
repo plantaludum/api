@@ -21,7 +21,11 @@ import java.time.LocalDate
 
 class IngestObservationsForTaxonUseCaseTest {
 
-  private fun anObservation(gbifId: Long, taxonId: Long = 1L) = either {
+  private fun anObservation(
+    gbifId: Long,
+    taxonId: Long = 1L,
+    licenseType: LicenseType = LicenseType.CC_BY,
+  ) = either {
     CachedObservation.of(
       id = 0L,
       taxonId = taxonId,
@@ -35,7 +39,7 @@ class IngestObservationsForTaxonUseCaseTest {
           taxonId = taxonId,
           type = MediaType.STILL_IMAGE,
           url = "https://example.org/$gbifId.jpg",
-          license = License(type = LicenseType.CC_BY),
+          license = License(type = licenseType),
         )
       ),
     )
@@ -63,6 +67,29 @@ class IngestObservationsForTaxonUseCaseTest {
       val store = FakeObservationStore()
       store.seed(anObservation(gbifId = 1L))
       val gbif = FakeGbifOccurrenceClientPort(result = Either.Right(listOf(anObservation(gbifId = 1L), anObservation(gbifId = 2L))))
+      val useCase = IngestObservationsForTaxonUseCase(gbif, store, store)
+
+      val result = useCase.execute(IngestObservationsForTaxonCommand(taxonId = 1L, limit = 10))
+
+      result.fold(
+        { throw AssertionError("expected success, got error $it") },
+        { assertThat(it.ingestedCount).isEqualTo(1) },
+      )
+    }
+  }
+
+  @Test
+  fun `does not ingest observations whose media is not reusable`() {
+    runBlocking {
+      val store = FakeObservationStore()
+      val gbif = FakeGbifOccurrenceClientPort(
+        result = Either.Right(
+          listOf(
+            anObservation(gbifId = 1L, licenseType = LicenseType.CC_BY),
+            anObservation(gbifId = 2L, licenseType = LicenseType.ALL_RIGHTS_RESERVED),
+          ),
+        ),
+      )
       val useCase = IngestObservationsForTaxonUseCase(gbif, store, store)
 
       val result = useCase.execute(IngestObservationsForTaxonCommand(taxonId = 1L, limit = 10))

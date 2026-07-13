@@ -19,9 +19,15 @@ internal class IngestObservationsForTaxonUseCase(
       val fetched = gbifOccurrenceClientPort.fetchObservations(command.taxonId, command.limit)
         .mapLeft { it.toApplicationError() }.bind()
 
+      // Rule: the app can only display reuse-permitting images, so an observation carrying none is
+      // useless to cache. Drop those up front — we never persist an observation we can't show.
+      // ponytail: fetch-then-filter, so a batch heavy on non-reusable media yields fewer than
+      // `limit`; acceptable until it measurably starves the cache, then filter GBIF-side / page.
+      val displayable = fetched.filter { it.hasUsableMedia() }
+
       // Dedup against what's already cached: the ACL has no way to filter server-side by
       // "not already known to us", so filter the fetched batch before persisting.
-      val newOnes = fetched.filter { observation ->
+      val newOnes = displayable.filter { observation ->
         findObservationPort.findByGbifId(observation.gbifRef.gbifId).mapLeft { it.toApplicationError() }.bind() == null
       }
 

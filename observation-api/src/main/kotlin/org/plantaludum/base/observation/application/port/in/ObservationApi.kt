@@ -20,6 +20,10 @@ data class GetImagesForTaxonQuery(
     val limit: Int = 10,
 ): Query
 
+data class GetPreviewImagesForTaxaQuery(
+    val taxonIds: List<Long>,
+): Query
+
 // Events
 sealed interface ObservationEvent
 
@@ -31,6 +35,11 @@ data class ObservationsIngestedEvent(
 data class ImagesRetrievedEvent(
     val taxonId: Long,
     val images: List<MediaDtoOut>,
+): AppEvent(), ObservationEvent
+
+/** One reusable preview image per taxon; taxa with no cached reusable media are simply absent. */
+data class PreviewImagesRetrievedEvent(
+    val previews: Map<Long, MediaDtoOut>,
 ): AppEvent(), ObservationEvent
 
 // Errors
@@ -49,4 +58,11 @@ interface ObservationApi {
 
     /** Read-through: serves cached images, topping up from GBIF first if the cache is insufficient. */
     suspend fun getImagesForTaxon(query: GetImagesForTaxonQuery): Either<ApplicationError, ImagesRetrievedEvent>
+
+    /**
+     * Batch, cache-only: at most one reusable preview image per taxon, drawn from what's already
+     * stored. Never tops up from GBIF, so a cold-cache taxon just has no entry — meant for cheaply
+     * decorating listings (e.g. quiz search) without coupling their latency to GBIF.
+     */
+    suspend fun getPreviewImagesForTaxa(query: GetPreviewImagesForTaxaQuery): Either<ApplicationError, PreviewImagesRetrievedEvent>
 }

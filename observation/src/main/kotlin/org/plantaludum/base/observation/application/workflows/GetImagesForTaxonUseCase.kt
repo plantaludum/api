@@ -5,9 +5,8 @@ import arrow.core.raise.either
 import org.plantaludum.base.observation.application.port.`in`.GetImagesForTaxonQuery
 import org.plantaludum.base.observation.application.port.`in`.ImagesRetrievedEvent
 import org.plantaludum.base.observation.application.port.`in`.IngestObservationsForTaxonCommand
-import org.plantaludum.base.observation.application.port.`in`.MediaDtoOut
+import org.plantaludum.base.observation.application.mappers.toDtoOut
 import org.plantaludum.base.observation.application.port.out.FindMediaPort
-import org.plantaludum.base.observation.domain.MediaItem
 import org.plantaludum.base.observation.domain.MediaReusePolicy
 import org.plantaludum.common.application.error.ApplicationError
 import org.plantaludum.common.logging.LoggerDelegate
@@ -49,13 +48,4 @@ internal class GetImagesForTaxonUseCase(
 
       ImagesRetrievedEvent(taxonId = query.taxonId, images = images.map { it.toDtoOut() })
     }
-
-  private fun MediaItem.toDtoOut(): MediaDtoOut = MediaDtoOut(
-    url = url.value,
-    type = type.name,
-    title = title,
-    attributionText = attributionText(),
-    licenseType = license.type.name,
-    allowsReuse = license.allowsReuse(),
-  )
 }

@@ -42,6 +42,9 @@ internal class GbifOccurrenceClientAdapter(
                         // taxonId doubles as the GBIF usage key -- see class KDoc.
                         taxonKey = listOf(taxonId.toInt()),
                         mediaType = listOf("StillImage"),
+                        // Server-side reuse filter: only pull occurrences whose license lets us
+                        // re-display their images, so we never spend a fetch on media we'd drop.
+                        license = REUSABLE_LICENSES,
                         occurrenceStatus = SearchingOccurrencesApi.OccurrenceStatusSearchOccurrence.PRESENT,
                         limit = limit,
                         offset = 0,
@@ -110,13 +113,23 @@ internal class GbifOccurrenceClientAdapter(
             MediaObject.Type.INTERACTIVE_RESOURCE -> MediaType.INTERACTIVE_RESOURCE
         }
 
+        // GBIF exposes the media licence as a verbatim string, almost always a Creative Commons URL
+        // (e.g. http://creativecommons.org/licenses/by-nc/4.0/). It is the real, per-image licence,
+        // so prefer it; fall back to the occurrence-level licence only when the media declares none.
+        val resolvedLicense = licenseTypeFromUrl(license) ?: occurrenceLicense.toLicenseType()
+
         return either<ValidationErrors, MediaItem> {
             MediaItem.of(
                 id = 0L,
                 taxonId = taxonId,
                 type = mediaType,
                 url = mediaUrl,
-                license = occurrenceLicense.toLicense(rightsHolder ?: creator),
+                license = License(
+                    type = resolvedLicense,
+                    rightsHolder = rightsHolder ?: creator,
+                    attributionRequired = true,
+                    sourceUrl = license,
+                ),
                 format = format,
                 title = title,
                 creator = creator,
@@ -126,17 +139,46 @@ internal class GbifOccurrenceClientAdapter(
         }.getOrNull()
     }
 
-    private fun Occurrence.License?.toLicense(rightsHolder: String?): License = License(
-        type = when (this) {
-            Occurrence.License.CC0_1_0 -> LicenseType.CC0
-            Occurrence.License.CC_BY_4_0 -> LicenseType.CC_BY
-            Occurrence.License.CC_BY_NC_4_0 -> LicenseType.CC_BY_NC
-            Occurrence.License.UNSUPPORTED -> LicenseType.ALL_RIGHTS_RESERVED
-            Occurrence.License.UNSPECIFIED, null -> LicenseType.UNKNOWN
-        },
-        rightsHolder = rightsHolder,
-        attributionRequired = true,
-    )
+    /**
+     * Maps a verbatim media licence string to a [LicenseType]. GBIF's Multimedia extension gives the
+     * licence as free text — nearly always a Creative Commons URL — so we match on the licence path
+     * rather than an exact code. Returns null for a blank/unrecognised value so the caller can fall
+     * back to the occurrence-level licence.
+     *
+     * ponytail: -nd (NoDerivatives) variants collapse onto their -by/-nc base — we only ever display
+     * images, never derive from them, so the distinction doesn't matter here; split them out if it
+     * ever does.
+     */
+    private fun licenseTypeFromUrl(raw: String?): LicenseType? {
+        val s = raw?.trim()?.lowercase()?.ifBlank { null } ?: return null
+        return when {
+            "publicdomain/zero" in s || "publicdomain/mark" in s -> LicenseType.CC0
+            "licenses/by-nc-sa" in s -> LicenseType.CC_BY_NC_SA
+            "licenses/by-nc" in s -> LicenseType.CC_BY_NC
+            "licenses/by-sa" in s -> LicenseType.CC_BY_SA
+            "licenses/by" in s -> LicenseType.CC_BY
+            "copyright" in s || "all rights reserved" in s -> LicenseType.ALL_RIGHTS_RESERVED
+            else -> null
+        }
+    }
+
+    private fun Occurrence.License?.toLicenseType(): LicenseType = when (this) {
+        Occurrence.License.CC0_1_0 -> LicenseType.CC0
+        Occurrence.License.CC_BY_4_0 -> LicenseType.CC_BY
+        Occurrence.License.CC_BY_NC_4_0 -> LicenseType.CC_BY_NC
+        Occurrence.License.UNSUPPORTED -> LicenseType.ALL_RIGHTS_RESERVED
+        Occurrence.License.UNSPECIFIED, null -> LicenseType.UNKNOWN
+    }
 
     private fun String.toLocalDateOrNull(): LocalDate? = runCatching { LocalDate.parse(take(10)) }.getOrNull()
+
+    private companion object {
+        // The GBIF licenses that permit reuse — the server-side mirror of the domain's
+        // License.allowsReuse() rule. Keep in sync with [toLicense] / LicenseType.
+        val REUSABLE_LICENSES = listOf(
+            SearchingOccurrencesApi.LicenseSearchOccurrence.CC0_1_0,
+            SearchingOccurrencesApi.LicenseSearchOccurrence.CC_BY_4_0,
+            SearchingOccurrencesApi.LicenseSearchOccurrence.CC_BY_NC_4_0,
+        )
+    }
 }

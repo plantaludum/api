@@ -47,11 +47,33 @@ internal class ObservationPersistenceAdapter(
                     .asSequence()
                     .flatMap { it.media.asSequence() }
                     .map { it.toMediaItem(taxonId).mapLeft { errors -> WorkflowValidationError(errors) }.bind() }
-                    .filter { reuse == MediaReusePolicy.ANY || it.license.allowsReuse() }
+                    .filter { it.matches(reuse) }
                     .take(limit)
                     .toList()
             }
         }
+
+    override suspend fun findFirstImageByTaxonIds(taxonIds: List<Long>, reuse: MediaReusePolicy): Either<WorkflowError, Map<Long, MediaItem>> =
+        withContextIO {
+            either {
+                if (taxonIds.isEmpty()) return@either emptyMap()
+                val entities = workflowBoundary { observationRepository.findByTaxonIdIn(taxonIds) }
+                buildMap {
+                    entities.forEach { entity ->
+                        if (containsKey(entity.taxonId)) return@forEach
+                        entity.media.asSequence()
+                            .map { it.toMediaItem(entity.taxonId).mapLeft { errors -> WorkflowValidationError(errors) }.bind() }
+                            .firstOrNull { it.matches(reuse) }
+                            ?.let { put(entity.taxonId, it) }
+                    }
+                }
+            }
+        }
+
+    // Both image queries return images only; REUSABLE_ONLY additionally restricts to reuse-permitting
+    // licenses (what the app is allowed to display), ANY keeps every image regardless of license.
+    private fun MediaItem.matches(reuse: MediaReusePolicy): Boolean =
+        if (reuse == MediaReusePolicy.REUSABLE_ONLY) isReusableImage() else isImage()
 
     override suspend fun saveAll(observations: List<Observation>): Either<WorkflowError, List<Observation>> = withContextIO {
         either {

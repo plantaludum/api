@@ -77,6 +77,68 @@ class GbifOccurrenceClientAdapterTest {
   }
 
   @Test
+  fun `derives each media licence from its own verbatim url, not the occurrence licence`() {
+    // Real GBIF returns licences as CC URLs; the occurrence-level licence here is UNSPECIFIED, so a
+    // correct result must come from each media item's own `license` string.
+    val body = """
+      {
+        "count": 1,
+        "endOfRecords": true,
+        "results": [
+          {
+            "key": 1,
+            "eventDate": "2024-05-01",
+            "occurrenceStatus": "PRESENT",
+            "license": "UNSPECIFIED",
+            "media": [
+              { "type": "StillImage", "identifier": "https://example.org/a.jpg", "license": "http://creativecommons.org/licenses/by-nc/4.0/" },
+              { "type": "StillImage", "identifier": "https://example.org/b.jpg", "license": "http://creativecommons.org/publicdomain/zero/1.0/" },
+              { "type": "StillImage", "identifier": "https://example.org/c.jpg", "license": "Copyright" }
+            ]
+          }
+        ]
+      }
+    """.trimIndent()
+
+    runBlocking {
+      val result = adapterWithResponse(body).fetchObservations(taxonId = 42L, limit = 10)
+
+      assertThat(result.isRight()).isTrue()
+      val media = (result as Either.Right).value.first().media
+      assertThat(media.map { it.license.type }).isEqualTo(
+        listOf(LicenseType.CC_BY_NC, LicenseType.CC0, LicenseType.ALL_RIGHTS_RESERVED),
+      )
+      assertThat(media.first().license.sourceUrl).isEqualTo("http://creativecommons.org/licenses/by-nc/4.0/")
+    }
+  }
+
+  @Test
+  fun `falls back to the occurrence licence when a media item declares none`() {
+    val body = """
+      {
+        "count": 1,
+        "endOfRecords": true,
+        "results": [
+          {
+            "key": 1,
+            "eventDate": "2024-05-01",
+            "occurrenceStatus": "PRESENT",
+            "license": "CC_BY_4_0",
+            "media": [ { "type": "StillImage", "identifier": "https://example.org/a.jpg" } ]
+          }
+        ]
+      }
+    """.trimIndent()
+
+    runBlocking {
+      val result = adapterWithResponse(body).fetchObservations(taxonId = 42L, limit = 10)
+
+      val media = (result as Either.Right).value.first().media.first()
+      assertThat(media.license.type).isEqualTo(LicenseType.CC_BY)
+    }
+  }
+
+  @Test
   fun `drops ABSENT occurrences`() {
     val body = """
       {
@@ -119,6 +181,26 @@ class GbifOccurrenceClientAdapterTest {
       assertThat(result.isRight()).isTrue()
       assertThat((result as Either.Right).value).hasSize(0)
     }
+  }
+
+  @Test
+  fun `restricts the GBIF query to reuse-permitting licenses`() {
+    var capturedUrl: io.ktor.http.Url? = null
+    val engine = MockEngine { request ->
+      capturedUrl = request.url
+      respond(
+        content = """{"count":0,"endOfRecords":true,"results":[]}""",
+        status = HttpStatusCode.OK,
+        headers = Headers.build { append(HttpHeaders.ContentType, "application/json") },
+      )
+    }
+
+    runBlocking {
+      GbifOccurrenceClientAdapter(GbifClient(engine = engine)).fetchObservations(taxonId = 42L, limit = 10)
+    }
+
+    assertThat(capturedUrl!!.parameters.getAll("license"))
+      .isEqualTo(listOf("CC0_1_0", "CC_BY_4_0", "CC_BY_NC_4_0"))
   }
 
   @Test

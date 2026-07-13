@@ -6,5 +6,8 @@ internal data class License(
     val attributionRequired: Boolean = true,
     val sourceUrl: String? = null,
 ) {
-    fun allowsReuse(): Boolean = type != LicenseType.ALL_RIGHTS_RESERVED && type != LicenseType.UNKNOWN
+    // Optimistic: only an explicit all-rights-reserved licence blocks reuse. UNKNOWN (an unrecognised
+    // or absent licence on media from an already reuse-filtered occurrence) is treated as reusable so
+    // we don't discard otherwise-showable images just because we couldn't classify their licence.
+    fun allowsReuse(): Boolean = type != LicenseType.ALL_RIGHTS_RESERVED
 }

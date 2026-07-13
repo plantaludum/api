@@ -32,9 +32,19 @@ internal data class ObservationData(
 
 internal sealed class Observation : ObservationFields {
     fun images(): List<MediaItem> = media.filter { it.isImage() }
+
+    /** Images the app is allowed to re-display (see [MediaItem.isReusableImage]). */
+    fun reusableImages(): List<MediaItem> = media.filter { it.isReusableImage() }
+
     fun primaryImage(): MediaItem? = images().firstOrNull()
     fun isVerified(): Boolean = identification.verificationStatus == VerificationStatus.VERIFIED
-    fun hasUsableMedia(): Boolean = media.isNotEmpty()
+
+    /**
+     * Whether this observation is worth caching and serving. The app only ever displays
+     * reuse-permitting images, so "usable" means it carries at least one such image — an observation
+     * with only non-image or non-reusable media is useless to us and must not be cached.
+     */
+    fun hasUsableMedia(): Boolean = reusableImages().isNotEmpty()
 
     companion object {
         context(_: Raise<ValidationErrors>)

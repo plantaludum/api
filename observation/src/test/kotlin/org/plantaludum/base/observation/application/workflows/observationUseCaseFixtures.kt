@@ -47,8 +47,18 @@ internal class FakeObservationStore(
       observations
         .filter { it.taxonId.value == taxonId }
         .flatMap { it.media }
-        .filter { reuse == MediaReusePolicy.ANY || it.license.allowsReuse() }
+        .filter { if (reuse == MediaReusePolicy.REUSABLE_ONLY) it.isReusableImage() else it.isImage() }
         .take(limit)
+    )
+
+  override suspend fun findFirstImageByTaxonIds(taxonIds: List<Long>, reuse: MediaReusePolicy): Either<WorkflowError, Map<Long, MediaItem>> =
+    Either.Right(
+      taxonIds.associateWith { taxonId ->
+        observations
+          .filter { it.taxonId.value == taxonId }
+          .flatMap { it.media }
+          .firstOrNull { if (reuse == MediaReusePolicy.REUSABLE_ONLY) it.isReusableImage() else it.isImage() }
+      }.filterValues { it != null }.mapValues { (_, v) -> v!! }
     )
 
   override suspend fun saveAll(observations: List<Observation>): Either<WorkflowError, List<Observation>> {

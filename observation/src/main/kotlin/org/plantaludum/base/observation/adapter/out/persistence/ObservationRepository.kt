@@ -7,4 +7,5 @@ import org.springframework.stereotype.Repository
 internal interface ObservationRepository : CrudRepository<ObservationEntity, Long> {
     fun findByGbifId(gbifId: Long): ObservationEntity?
     fun findByTaxonId(taxonId: Long): List<ObservationEntity>
+    fun findByTaxonIdIn(taxonIds: Collection<Long>): List<ObservationEntity>
 }
