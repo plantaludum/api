@@ -1,0 +1,172 @@
+# User Feed — Design
+
+**Date:** 2026-07-14
+**Status:** Approved (design), pending implementation plan
+
+## Goal
+
+Introduce a per-user **feed**: a paginated stream a user (or anonymous visitor)
+opens to discover content. In v1 it returns the **latest quizzes**. Later it will
+return a mixed stream of **quizzes and species**, ranked per user by a
+**recommendation algorithm** fusing quiz activity, observations, taxonomy,
+the social graph, and the user's **location**.
+
+## Placement decision
+
+The feature lives in a **new bounded context**: the `feed` + `feed-api` Maven
+module pair. Rationale:
+
+- The recommendation algorithm consumes signals from *every* existing context
+  (quiz, observation, taxon, user) plus geolocation — it is cross-cutting by
+  definition, not a concern of any single context.
+- `user` is the foundation every context depends on (`user-api`); putting the
+  feed there would invert the layering (user → quiz-api/taxon-api). Rejected.
+- `quiz` already depends on taxon/observation/user-api and *could* host v1, but
+  the moment the feed returns species and ranks on cross-context signals, `quiz`
+  becomes a god-module. Rejected.
+- Project rule: *new bounded context ⇒ new module exposing only its contract.*
+  A dedicated `feed` context is the only placement that stays clean as the
+  algorithm grows, and it is *allowed* to depend on all other `-api` contracts.
+
+## v1 scope
+
+A **thin read-through over `quiz-api`**. The feed owns **no table and no domain
+entity** in v1. `QuizApi.searchQuizzes(sort=CREATED_AT, direction=DESC, paged,
+callerId)` already returns "latest quizzes, visibility-bounded"; the feed use
+case calls it and wraps each result as a feed item.
+
+**Access:** public. `callerId` is nullable — anonymous visitors see GLOBAL
+quizzes only (consistent with the already-public quiz search). No `@PreAuthorize`.
+
+### Data flow
+
+```
+FeedController (GET /api/v1/feed, @CurrentUser AuthenticatedUser?)
+   → FeedApi (feed-api, port.in)
+      → GetFeedUseCase (workflow, injects QuizApi)
+           → quizApi.searchQuizzes(SearchQuizzesQuery(
+                 callerId, sort=CREATED_AT, direction=DESC,
+                 page, includeTaxon, includeTaxonPreview))
+           → map each QuizDtoOut → FeedItemDtoOut(type=QUIZ, quiz=...)
+   ← PagedResult<FeedItemDtoOut>
+```
+
+House pattern confirmed: workflows inject other contexts' `-api` ports directly
+(e.g. `SearchQuizzesUseCase` injects `TaxonApi`), so **no `port/out` wrapper is
+needed for v1**. `GetFeedUseCase` injects `QuizApi` directly.
+
+## Contract (feed-api)
+
+Designed so adding species later is **additive, not a breaking change** — the
+item is discriminated from day one:
+
+```kotlin
+enum class FeedItemType { QUIZ, SPECIES }   // SPECIES reserved, unused in v1
+
+data class FeedItemDtoOut(
+    val type: FeedItemType,          // QUIZ in v1
+    val quiz: QuizDtoOut? = null,    // populated when type == QUIZ
+    // val species: FeedSpeciesDtoOut? = null   // added later
+)
+
+data class GetFeedQuery(
+    val callerId: String?,           // null = anonymous → GLOBAL quizzes only
+    val page: PageQuery = PageQuery(),
+    val includeTaxon: Boolean = false,
+    val includeTaxonPreview: Boolean = false,
+) : Query
+
+data class FeedRetrievedEvent(val result: PagedResult<FeedItemDtoOut>) : AppEvent()
+
+sealed interface FeedError : ApplicationError   // reserved; v1 surfaces upstream errors as-is
+
+interface FeedApi {
+    suspend fun getFeed(query: GetFeedQuery): Either<ApplicationError, FeedRetrievedEvent>
+}
+```
+
+- Reuses `common` pagination (`PageQuery`, `PagedResult`) and the existing
+  `QuizDtoOut` + taxon-decoration flags (frontend can show per-quiz species
+  previews immediately).
+- `feed-api` gains a dependency on `quiz-api` (to reference `QuizDtoOut`).
+
+## HTTP endpoint
+
+`GET /api/v1/feed` — query params mirror the relevant subset of quiz search:
+`page` (default 0), `size` (default 20, clamped 100), `includeTaxon`,
+`includeTaxonPreview`. `@CurrentUser AuthenticatedUser?` → `callerId`.
+Response: `PagedResult<FeedItemDtoOut>`. Fold error → `toErrorResponse()`,
+success → `ResponseEntity.ok(event.result)` (mirrors `QuizController.search`).
+
+## Module layout (feed)
+
+Keep:
+- `application/port/in` → lives in `feed-api` (`FeedApi`, `GetFeedQuery`,
+  `FeedItemDtoOut`, `FeedRetrievedEvent`, `FeedError`).
+- `application/workflows/GetFeedUseCase.kt` — injects `QuizApi`, maps to items.
+- `application/workflows/FeedUseCaseErrorMappings.kt` — reuse scaffolded stub.
+- `adapter/in/web/api/v1/FeedController.kt`, `adapter/in/web/V1FeedPaths.kt`,
+  `adapter/in/web/FeedWebConfig.kt`.
+- `adapter/out/module/LocalFeedApi.kt` — implements `FeedApi`, delegates to the
+  use case (house pattern: exposes the context's api to other modules).
+- `config/*` — Spring wiring.
+- `arch/DependencyRuleTests` (feed + feed-api).
+
+## Cleanup of template scaffolding (v1 owns no data)
+
+Delete the persistence stubs generated by the module template:
+- `feed/.../adapter/out/persistence/` and
+  `.../adapter/out/persistence/FeedPersistenceAdapterArrowContractTest.kt`
+- `feed/src/main/resources/db/changelog/feed/db.changelog-feed.yaml`
+  (not yet wired into the server master changelog — clean to remove).
+- `feed-api/.../FeedId.kt` and the empty `feed/.../domain/Feed.kt`.
+- Stray `feed/src/main/kotlin/org/plantaludum/base/.DS_Store`.
+
+## Required wiring
+
+- `feed-api/pom.xml`: add dependency on **`quiz-api`** (for `QuizDtoOut`).
+- `feed/pom.xml`: add **`quiz-api`** (read-through source) and **`user-api`**
+  (controller resolves the caller via `@CurrentUser AuthenticatedUser`).
+- `server/pom.xml`: add dependency on the **`feed`** module (server currently
+  depends on user/taxon/observation/quiz but not feed — the controller/config
+  won't load without it).
+- `server` `ServerConfig`: add `FeedModuleConfig::class` to the `@Import` list so
+  the module's beans are registered.
+- `server` `SecurityConfig`: add `GET /api/v1/feed` to the `permitAll` matchers
+  (before the `/api/**` `authenticated()` rule) — the app denies by default, and
+  the feed is public (visibility-scoped like quiz search).
+- `feed` + `feed-api` test resources: `archunit.properties` with
+  `resolveMissingDependenciesFromClassPath=false`. The feed's transitive contract
+  graph is deep enough that ArchUnit's classpath resolver overflows the stack on
+  newer JDKs (ASM can't parse the class-file version); the name-based rules don't
+  need resolved classes.
+
+## Future extension (reserved, not built in v1)
+
+The module boundary reserves the seat for the recommendation algorithm:
+- `application/port/out` signal ports (`UserSignalPort`, `LocationPort`, …)
+  implemented by `adapter/out/module` adapters wrapping `observation-api`,
+  `user-api`, etc.
+- A pure `domain` `FeedRankingPolicy` that scores/interleaves items (testable in
+  isolation).
+- A species source via `taxon-api`, surfaced through the reserved `SPECIES`
+  item type.
+- Persistence reintroduced only if pre-computed scores are needed.
+
+## Testing
+
+- **Unit** (`feed` module): `GetFeedUseCase` with a fake `QuizApi` — asserts it
+  requests CREATED_AT/DESC with the caller + page, and maps each `QuizDtoOut` to
+  a `FeedItemDtoOut(QUIZ, quiz)`; anonymous caller (`callerId=null`) path.
+- **ArchUnit**: existing `DependencyRuleTests` (feed + feed-api) must pass; they
+  enforce the hexagonal boundaries. Update if new packages are added.
+- **Integration** (`server`, Testcontainers): `GET /api/v1/feed` returns latest
+  quizzes newest-first, respects paging, and is reachable anonymously (GLOBAL
+  only) and authenticated (adds caller-visible quizzes).
+
+## Non-goals (v1)
+
+- No recommendation/ranking logic (chronological only).
+- No species items.
+- No feed persistence, no own table.
+- No location handling.

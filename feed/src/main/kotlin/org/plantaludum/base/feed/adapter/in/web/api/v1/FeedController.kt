@@ -1,0 +1,59 @@
+package org.plantaludum.base.feed.adapter.`in`.web.api.v1
+
+import io.swagger.v3.oas.annotations.Operation
+import io.swagger.v3.oas.annotations.Parameter
+import io.swagger.v3.oas.annotations.media.Content
+import io.swagger.v3.oas.annotations.media.Schema
+import io.swagger.v3.oas.annotations.responses.ApiResponse
+import io.swagger.v3.oas.annotations.tags.Tag
+import org.plantaludum.base.feed.adapter.`in`.web.V1FeedPaths
+import org.plantaludum.base.feed.application.port.`in`.FeedApi
+import org.plantaludum.base.feed.application.port.`in`.FeedItemDtoOut
+import org.plantaludum.base.feed.application.port.`in`.GetFeedQuery
+import org.plantaludum.base.user.application.port.`in`.AuthenticatedUser
+import org.plantaludum.common.application.pagination.PageQuery
+import org.plantaludum.common.security.auth.CurrentUser
+import org.springframework.http.ResponseEntity
+import org.springframework.web.bind.annotation.GetMapping
+import org.springframework.web.bind.annotation.RequestParam
+import org.springframework.web.bind.annotation.RestController
+
+@Tag(name = "feed", description = "The user's content discovery feed.")
+@RestController
+class FeedController(
+  private val feedApi: FeedApi,
+) {
+
+  @Operation(
+    operationId = "getFeed",
+    summary = "Get the user's feed",
+    description = "Returns a page of feed items. v1 returns the latest quizzes, newest first, " +
+      "bounded by visibility: GLOBAL to anyone, plus the caller's own and friend-visible quizzes. " +
+      "Reachable anonymously (GLOBAL only).",
+  )
+  @ApiResponse(
+    responseCode = "200",
+    description = "A page of feed items.",
+    content = [Content(schema = Schema(implementation = FeedItemDtoOut::class))],
+  )
+  @GetMapping(V1FeedPaths.GET_FEED)
+  suspend fun getFeed(
+    @CurrentUser user: AuthenticatedUser?,
+    @Parameter(description = "Zero-based page index.")
+    @RequestParam(required = false, defaultValue = "0") page: Int,
+    @Parameter(description = "Page size (clamped to 100).")
+    @RequestParam(required = false, defaultValue = "20") size: Int,
+    @Parameter(description = "Attach taxon details per quiz species (best-effort; unregistered taxa are skipped).")
+    @RequestParam(required = false, defaultValue = "false") includeTaxon: Boolean,
+    @Parameter(description = "Attach one cached preview image per quiz species (cache-only, best-effort, no GBIF fetch).")
+    @RequestParam(required = false, defaultValue = "false") includeTaxonPreview: Boolean,
+  ): ResponseEntity<*> =
+    feedApi.getFeed(
+      GetFeedQuery(
+        callerId = user?.id,
+        page = PageQuery(page = page, size = size),
+        includeTaxon = includeTaxon,
+        includeTaxonPreview = includeTaxonPreview,
+      ),
+    ).fold({ it.toErrorResponse() }, { ResponseEntity.ok(it.result) })
+}

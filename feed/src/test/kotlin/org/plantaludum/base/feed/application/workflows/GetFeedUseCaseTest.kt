@@ -1,0 +1,86 @@
+package org.plantaludum.base.feed.application.workflows
+
+import arrow.core.Either
+import arrow.core.right
+import assertk.assertThat
+import assertk.assertions.containsExactly
+import assertk.assertions.isEqualTo
+import assertk.assertions.isNull
+import kotlinx.coroutines.runBlocking
+import org.junit.jupiter.api.Test
+import org.plantaludum.base.feed.application.port.`in`.FeedItemType
+import org.plantaludum.base.feed.application.port.`in`.GetFeedQuery
+import org.plantaludum.base.quiz.application.port.`in`.CreateQuizCommand
+import org.plantaludum.base.quiz.application.port.`in`.GetQuizWithIdQuery
+import org.plantaludum.base.quiz.application.port.`in`.QuizApi
+import org.plantaludum.base.quiz.application.port.`in`.QuizDtoOut
+import org.plantaludum.base.quiz.application.port.`in`.QuizSortField
+import org.plantaludum.base.quiz.application.port.`in`.QuizType
+import org.plantaludum.base.quiz.application.port.`in`.QuizzesSearchedEvent
+import org.plantaludum.base.quiz.application.port.`in`.SearchQuizzesQuery
+import org.plantaludum.common.application.error.ApplicationError
+import org.plantaludum.common.application.pagination.PageQuery
+import org.plantaludum.common.application.pagination.PagedResult
+import org.plantaludum.common.application.pagination.SortDirection
+import java.time.LocalDateTime
+
+private class RecordingQuizApi(private val result: PagedResult<QuizDtoOut>) : QuizApi {
+  var lastQuery: SearchQuizzesQuery? = null
+  override suspend fun getQuizWithId(query: GetQuizWithIdQuery) = TODO()
+  override suspend fun createQuiz(command: CreateQuizCommand) = TODO()
+  override suspend fun searchQuizzes(query: SearchQuizzesQuery): Either<ApplicationError, QuizzesSearchedEvent> {
+    lastQuery = query
+    return QuizzesSearchedEvent(result).right()
+  }
+}
+
+private fun quizDto(id: String) = QuizDtoOut(
+  id = id, name = "quiz-$id", type = QuizType.USER_REGISTERED, visibility = "GLOBAL",
+  author = "author", assignedTo = null, species = emptyList(),
+  createdAt = LocalDateTime.now(), updatedAt = LocalDateTime.now(),
+)
+
+class GetFeedUseCaseTest {
+
+  @Test
+  fun `wraps latest quizzes as feed items preserving order and paging`() = runBlocking {
+    val quizzes = PagedResult(listOf(quizDto("a"), quizDto("b")), page = 0, size = 20, totalElements = 2)
+    val quizApi = RecordingQuizApi(quizzes)
+
+    val event = GetFeedUseCase(quizApi).execute(
+      GetFeedQuery(callerId = "u1", page = PageQuery(page = 0, size = 20)),
+    ).getOrNull()!!
+
+    // items are wrapped as QUIZ feed items, in the same order, carrying the same quizzes
+    assertThat(event.result.items.map { it.type }).containsExactly(FeedItemType.QUIZ, FeedItemType.QUIZ)
+    assertThat(event.result.items.map { it.quiz?.id }).containsExactly("a", "b")
+    assertThat(event.result.totalElements).isEqualTo(2)
+
+    // v1 always asks quiz search for newest-first, forwarding the caller and page
+    assertThat(quizApi.lastQuery?.sort).isEqualTo(QuizSortField.CREATED_AT)
+    assertThat(quizApi.lastQuery?.direction).isEqualTo(SortDirection.DESC)
+    assertThat(quizApi.lastQuery?.callerId).isEqualTo("u1")
+    assertThat(quizApi.lastQuery?.page).isEqualTo(PageQuery(page = 0, size = 20))
+  }
+
+  @Test
+  fun `forwards anonymous caller as null`() = runBlocking {
+    val quizApi = RecordingQuizApi(PagedResult(emptyList(), 0, 20, 0))
+
+    GetFeedUseCase(quizApi).execute(GetFeedQuery(callerId = null))
+
+    assertThat(quizApi.lastQuery?.callerId).isNull()
+  }
+
+  @Test
+  fun `propagates the taxon decoration flags`() = runBlocking {
+    val quizApi = RecordingQuizApi(PagedResult(emptyList(), 0, 20, 0))
+
+    GetFeedUseCase(quizApi).execute(
+      GetFeedQuery(callerId = "u1", includeTaxon = true, includeTaxonPreview = true),
+    )
+
+    assertThat(quizApi.lastQuery?.includeTaxon).isEqualTo(true)
+    assertThat(quizApi.lastQuery?.includeTaxonPreview).isEqualTo(true)
+  }
+}

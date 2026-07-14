@@ -50,6 +50,8 @@
         <module>observation-api</module>
         <module>quiz</module>
         <module>quiz-api</module>
+        <module>feed</module>
+        <module>feed-api</module>
 <!--        <module></module>-->
 <!--        <module>-api</module>-->
     </modules>
@@ -262,6 +264,16 @@
             <dependency>
                 <groupId>org.plantaludum</groupId>
                 <artifactId>quiz</artifactId>
+                <version>1.0-SNAPSHOT</version>
+            </dependency>
+            <dependency>
+                <groupId>org.plantaludum</groupId>
+                <artifactId>feed-api</artifactId>
+                <version>1.0-SNAPSHOT</version>
+            </dependency>
+            <dependency>
+                <groupId>org.plantaludum</groupId>
+                <artifactId>feed</artifactId>
                 <version>1.0-SNAPSHOT</version>
             </dependency>
 

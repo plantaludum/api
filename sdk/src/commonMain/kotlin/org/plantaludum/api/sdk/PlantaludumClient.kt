@@ -11,6 +11,7 @@ import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.serialization.kotlinx.json.json
 import kotlinx.serialization.json.Json
 import org.plantaludum.api.sdk.api.BlocksApi
+import org.plantaludum.api.sdk.api.FeedApi
 import org.plantaludum.api.sdk.api.FriendshipsApi
 import org.plantaludum.api.sdk.api.ObservationsApi
 import org.plantaludum.api.sdk.api.QuizGamesApi
@@ -118,6 +119,9 @@ open class PlantaludumClient(
 
     /** Taxa (`/api/v1/taxons`). */
     val taxa: TaxaApi by lazy { TaxaApi(root, httpClient) }
+
+    /** Content discovery feed (`/api/v1/feed`). */
+    val feed: FeedApi by lazy { FeedApi(root, httpClient) }
 
     /** Releases the underlying [HttpClient] and its resources. */
     fun close() {

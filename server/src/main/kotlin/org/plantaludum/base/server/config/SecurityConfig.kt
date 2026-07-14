@@ -40,6 +40,9 @@ class SecurityConfig(
         // only), so it's safe unauthenticated. Must precede the /api/** rule (matched top-down).
         // NB: GET /api/v1/quizzes/{id} is deliberately NOT opened — it has no visibility scoping.
         .requestMatchers(HttpMethod.GET, "/api/v1/quizzes/search").permitAll()
+        // Public feed: like search, the query is visibility-scoped (anonymous -> GLOBAL only), so
+        // it's safe unauthenticated. Must precede the /api/** rule (matched top-down).
+        .requestMatchers(HttpMethod.GET, "/api/v1/feed").permitAll()
         .requestMatchers("/api/**").authenticated()
         .requestMatchers("/error").permitAll() // required for proper error reporting back to client
         .requestMatchers("/actuator/**").permitAll()

@@ -40,6 +40,10 @@
       "description": "Friend requests and the authenticated user's friends."
     },
     {
+      "name": "feed",
+      "description": "The user's content discovery feed."
+    },
+    {
       "name": "quiz-games",
       "description": "Recording and reading the authenticated user's played quiz games."
     },
@@ -926,6 +930,72 @@
                   "items": {
                     "$ref": "#/components/schemas/FriendshipDtoOut"
                   }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/feed": {
+      "get": {
+        "tags": [
+          "feed"
+        ],
+        "summary": "Get the user's feed",
+        "description": "Returns a page of feed items. v1 returns the latest quizzes, newest first, bounded by visibility: GLOBAL to anyone, plus the caller's own and friend-visible quizzes. Reachable anonymously (GLOBAL only).",
+        "operationId": "getFeed",
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "description": "Zero-based page index.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "default": 0
+            }
+          },
+          {
+            "name": "size",
+            "in": "query",
+            "description": "Page size (clamped to 100).",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "default": 20
+            }
+          },
+          {
+            "name": "includeTaxon",
+            "in": "query",
+            "description": "Attach taxon details per quiz species (best-effort; unregistered taxa are skipped).",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false
+            }
+          },
+          {
+            "name": "includeTaxonPreview",
+            "in": "query",
+            "description": "Attach one cached preview image per quiz species (cache-only, best-effort, no GBIF fetch).",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of feed items.",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/FeedItemDtoOut"
                 }
               }
             }
@@ -1995,6 +2065,27 @@
         },
         "required": [
           "areFriends"
+        ]
+      },
+      "FeedItemDtoOut": {
+        "type": "object",
+        "description": "A single entry in a user's feed. The populated payload matches `type`.",
+        "properties": {
+          "type": {
+            "type": "string",
+            "description": "Kind of content carried by a feed item.",
+            "enum": [
+              "QUIZ",
+              "SPECIES"
+            ]
+          },
+          "quiz": {
+            "$ref": "#/components/schemas/QuizDtoOut",
+            "description": "Quiz payload; set when type == QUIZ."
+          }
+        },
+        "required": [
+          "type"
         ]
       },
       "AuthenticatedUser": {
