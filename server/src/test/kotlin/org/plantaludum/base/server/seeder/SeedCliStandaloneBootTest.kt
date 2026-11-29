@@ -2,25 +2,20 @@ package org.plantaludum.base.server.seeder
 
 import assertk.assertThat
 import assertk.assertions.isEqualTo
-import liquibase.Contexts
-import liquibase.Liquibase
-import liquibase.database.DatabaseFactory
-import liquibase.database.jvm.JdbcConnection
-import liquibase.resource.ClassLoaderResourceAccessor
 import org.junit.jupiter.api.BeforeAll
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.TestInstance
 import org.plantaludum.base.server.PlantaludumApplication
+import org.plantaludum.base.test.TestPostgres
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.test.context.ActiveProfiles
 import org.springframework.test.context.DynamicPropertyRegistry
 import org.springframework.test.context.DynamicPropertySource
 import org.testcontainers.containers.PostgreSQLContainer
-import java.sql.DriverManager
 
 /**
- * Boots the real CLI context (no [org.plantaludum.base.test.BaseWebTest.FakeSecurityConfig], no
+ * Boots the real CLI context (no [org.plantaludum.base.test.FakeSecurityConfig], no
  * web server) to prove `./seed` starts without reaching a Keycloak-backed `JwtDecoder`.
  */
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
@@ -30,24 +25,18 @@ class SeedCliStandaloneBootTest {
 
     companion object {
         @JvmStatic
-        val postgres: PostgreSQLContainer<*> = PostgreSQLContainer("postgres:16-alpine").apply { start() }
+        val postgres: PostgreSQLContainer<*> = TestPostgres.start()
 
         @DynamicPropertySource
         @JvmStatic
         fun registerProperties(registry: DynamicPropertyRegistry) {
-            registry.add("spring.datasource.url", postgres::getJdbcUrl)
-            registry.add("spring.datasource.username", postgres::getUsername)
-            registry.add("spring.datasource.password", postgres::getPassword)
+            TestPostgres.registerDatasource(registry, postgres)
         }
 
         @JvmStatic
         @BeforeAll
         fun runMigrations() {
-            DriverManager.getConnection(postgres.jdbcUrl, postgres.username, postgres.password).use { connection ->
-                val database = DatabaseFactory.getInstance().findCorrectDatabaseImplementation(JdbcConnection(connection))
-                Liquibase("db/changelog/db.changelog-master.yaml", ClassLoaderResourceAccessor(), database)
-                    .update(Contexts())
-            }
+            TestPostgres.migrate(postgres)
         }
     }
 

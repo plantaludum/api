@@ -72,6 +72,9 @@ test that needs everything should point at
 Working reference implementations in this repo:
 - `taxon/src/test/kotlin/org/plantaludum/base/taxon/adapter/out/persistence/TaxonPersistenceAdapterArrowContractTest.kt` (module-local changelog)
 - `server/src/test/kotlin/org/plantaludum/base/test/BaseWebTest.kt` (master changelog, shared by all web integration tests)
+- `server/src/test/kotlin/org/plantaludum/base/test/TestPostgres.kt` (container + datasource wiring + master changelog, used by full-context boot tests)
+
+For the Testcontainers side of this setup, see `docs/testcontainers.md`.
 
 ## Testcontainers + `@DynamicPropertySource` timing gotcha
 
