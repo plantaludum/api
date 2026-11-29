@@ -83,7 +83,7 @@ Use `-am` (`--also-make`) when testing `server` in isolation. The `server` modul
 
 ```bash
 mvn -pl server -am -Dsurefire.failIfNoSpecifiedTests=false \
-  -Dtest=org.plantaludum.base.web.integration.booking.AppointmentTest test
+  -Dtest=org.plantaludum.base.web.integration.taxon.TaxonTest test
 ```
 
 This is useful when iterating on a single integration test or reproducing a failure quickly.
@@ -517,14 +517,14 @@ At a high level:
 ### Core ACL example
 
 ```kotlin
-val appointmentAcl = acl("appointment-123") {
+val quizAcl = acl("quiz-123") {
   manager("u_owner")
   reader("u_service-advisor")
   anonymousReader()
 }
 
 val subject = AccessSubject("u_owner", roles = emptySet())
-val allowed = AclChecker().hasPermission(appointmentAcl, subject, Permission.MANAGE)
+val allowed = AclChecker().hasPermission(quizAcl, subject, Permission.MANAGE)
 ```
 
 ### Arrow example
@@ -534,7 +534,7 @@ either<AuthorizationError, Unit> {
   val checker = AclChecker()
   checker.ensureCanWrite(
     subject = AccessSubject("u_owner", emptySet()),
-    acl = appointmentAcl
+    acl = quizAcl
   )
 }
 ```
@@ -542,17 +542,17 @@ either<AuthorizationError, Unit> {
 ### Authorizer example
 
 ```kotlin
-val appointmentAccess = authorizer<AccessSubject, Appointment> {
-  canManage { subject, appointment ->
-    subject.userId == appointment.userId.value || "ROLE_ADMIN" in subject.roles
+val quizAccess = authorizer<AccessSubject, Quiz> {
+  canManage { subject, quiz ->
+    subject.userId == quiz.userId.value || "ROLE_ADMIN" in subject.roles
   }
 
-  canWrite { subject, appointment ->
-    canManage(subject, appointment)
+  canWrite { subject, quiz ->
+    canManage(subject, quiz)
   }
 
-  canRead { subject, appointment ->
-    canWrite(subject, appointment)
+  canRead { subject, quiz ->
+    canWrite(subject, quiz)
   }
 }
 ```
@@ -561,12 +561,12 @@ val appointmentAccess = authorizer<AccessSubject, Appointment> {
 
 ```kotlin
 @Component
-class AppointmentPersistenceAdapter(
+class QuizPersistenceAdapter(
   private val accessSubjects: SpringSecurityAccessSubjectProvider,
 ) {
   context(_: Raise<WorkflowError>)
-  suspend fun checkReadAccess(appointment: Appointment) {
-    accessSubjects.ensureCurrentUserCanRead(appointment)
+  suspend fun checkReadAccess(quiz: Quiz) {
+    accessSubjects.ensureCurrentUserCanRead(quiz)
   }
 }
 ```
