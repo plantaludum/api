@@ -73,7 +73,7 @@ class SomePersistenceAdapterTest {
   companion object {
     @Container
     @JvmStatic
-    val postgres: PostgreSQLContainer<*> = PostgreSQLContainer("postgres:16-alpine")
+    val postgres: PostgreSQLContainer<*> = PostgreSQLContainer("postgres:17-alpine")
   }
 
   @BeforeAll
@@ -160,10 +160,12 @@ parent = builder.run(*TestPostgres.datasourceArguments(postgres))
 - **Testcontainers is not the module under test either.** Module persistence tests apply their own
   changelog; only `server` tests apply `db/changelog/db.changelog-master.yaml`. Pointing a
   module-local test at the master changelog fails with a missing-resource error.
-- **Image tag.** The suite pins `postgres:16-alpine`; the dev compose stack pins `postgres:17`.
-  `TestPostgres.IMAGE` is the single place to change, but change the whole suite at once — mixed
-  versions hide version-specific SQL problems.
-- **First run is slow.** Images (`postgres:16-alpine`, `testcontainers/ryuk`) may need pulling.
+- **Image tag.** The suite pins `postgres:17-alpine`, matching the major version of
+  `dev/docker-compose.yaml` (`postgres:17`, Debian flavour). `TestPostgres.IMAGE` covers the
+  `server` tests, but module persistence tests instantiate `PostgreSQLContainer` directly — when
+  the tag moves, move all of them in the same commit. A mixed-version suite hides version-specific
+  SQL problems.
+- **First run is slow.** Images (`postgres:17-alpine`, `testcontainers/ryuk`) may need pulling.
   Subsequent runs are fast: a container starts in a couple of seconds.
 - **One container per full-context test class.** Cheap, but not free. If you add many
   `@SpringBootTest` classes, consider sharing one container through a single `TestPostgres` holder

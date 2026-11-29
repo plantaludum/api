@@ -51,7 +51,7 @@ class BlockPersistenceAdapterArrowContractTest {
     companion object {
         @Container
         @JvmStatic
-        val postgres: PostgreSQLContainer<*> = PostgreSQLContainer("postgres:16-alpine")
+        val postgres: PostgreSQLContainer<*> = PostgreSQLContainer("postgres:17-alpine")
 
         @DynamicPropertySource
         @JvmStatic

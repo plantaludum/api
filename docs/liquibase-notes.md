@@ -85,7 +85,7 @@ usual pattern works fine:
 @Testcontainers
 class SomeTest {
   companion object {
-    @Container @JvmStatic val postgres = PostgreSQLContainer("postgres:16-alpine")
+    @Container @JvmStatic val postgres = PostgreSQLContainer("postgres:17-alpine")
     @DynamicPropertySource @JvmStatic fun props(registry: DynamicPropertyRegistry) { ... }
   }
 }
@@ -113,7 +113,7 @@ initialization instead:
 ```kotlin
 companion object {
   @JvmStatic
-  val postgres: PostgreSQLContainer<*> = PostgreSQLContainer("postgres:16-alpine").apply { start() }
+  val postgres: PostgreSQLContainer<*> = PostgreSQLContainer("postgres:17-alpine").apply { start() }
   // no @Testcontainers, no @Container — just DynamicPropertySource below
 }
 ```

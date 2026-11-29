@@ -57,7 +57,7 @@ Before running the full suite, make sure:
 * Docker Desktop or another Docker Engine is running
 * The active Docker context is healthy (`docker context show`, `docker info`)
 
-The `server` integration tests start PostgreSQL with Testcontainers (`postgres:16-alpine`). The first run may take longer because Docker images such as `postgres` and `testcontainers/ryuk` may need to be pulled locally. The schema is not created by Spring Boot: the tests run the Liquibase master changelog against the container themselves (see `docs/liquibase-notes.md`). For what Testcontainers is, how a new test wires it, and the usual pitfalls, see `docs/testcontainers.md`.
+The `server` integration tests start PostgreSQL with Testcontainers (`postgres:17-alpine`, same major version as `dev/docker-compose.yaml`). The first run may take longer because Docker images such as `postgres` and `testcontainers/ryuk` may need to be pulled locally. The schema is not created by Spring Boot: the tests run the Liquibase master changelog against the container themselves (see `docs/liquibase-notes.md`). For what Testcontainers is, how a new test wires it, and the usual pitfalls, see `docs/testcontainers.md`.
 
 ### Run the full test suite
 

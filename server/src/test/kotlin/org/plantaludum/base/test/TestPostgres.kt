@@ -27,11 +27,12 @@ import java.sql.DriverManager
 object TestPostgres {
 
   /**
-   * Keep this aligned with the rest of the suite (module persistence tests and
-   * [BaseWebTest]). The docker-compose dev stack pins `postgres:17`; moving the tests to 17 is a
-   * one-line change here, but should be done for the whole suite at once.
+   * Aligned with `dev/docker-compose.yaml` (`postgres:17`) so the suite runs the same engine as
+   * the dev stack. Module persistence tests instantiate their container directly; when the image
+   * tag moves, move all of them in the same commit — a mixed-version suite hides version-specific
+   * SQL problems.
    */
-  const val IMAGE = "postgres:16-alpine"
+  const val IMAGE = "postgres:17-alpine"
 
   /** Starts a fresh PostgreSQL container. The container is reaped by Ryuk when the JVM exits. */
   fun start(): PostgreSQLContainer<*> = PostgreSQLContainer(IMAGE).apply { start() }
