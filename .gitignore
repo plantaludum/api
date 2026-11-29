@@ -142,3 +142,6 @@ liquibase.properties
 mvn-settings.xml
 
 .context
+
+### Local agent / IDE tooling state ###
+.openidea/
