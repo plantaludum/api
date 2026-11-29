@@ -7,8 +7,9 @@ import io.swagger.v3.oas.annotations.media.Schema
 import io.swagger.v3.oas.annotations.responses.ApiResponse
 import io.swagger.v3.oas.annotations.tags.Tag
 import org.plantaludum.base.feed.adapter.`in`.web.V1FeedPaths
+import org.plantaludum.base.feed.application.mappers.toPageDtoOut
 import org.plantaludum.base.feed.application.port.`in`.FeedApi
-import org.plantaludum.base.feed.application.port.`in`.FeedItemDtoOut
+import org.plantaludum.base.feed.application.port.`in`.FeedPageDtoOut
 import org.plantaludum.base.feed.application.port.`in`.GetFeedQuery
 import org.plantaludum.base.user.application.port.`in`.AuthenticatedUser
 import org.plantaludum.common.application.pagination.PageQuery
@@ -34,7 +35,7 @@ class FeedController(
   @ApiResponse(
     responseCode = "200",
     description = "A page of feed items.",
-    content = [Content(schema = Schema(implementation = FeedItemDtoOut::class))],
+    content = [Content(schema = Schema(implementation = FeedPageDtoOut::class))],
   )
   @GetMapping(V1FeedPaths.GET_FEED)
   suspend fun getFeed(
@@ -55,5 +56,5 @@ class FeedController(
         includeTaxon = includeTaxon,
         includeTaxonPreview = includeTaxonPreview,
       ),
-    ).fold({ it.toErrorResponse() }, { ResponseEntity.ok(it.result) })
+    ).fold({ it.toErrorResponse() }, { ResponseEntity.ok(it.result.toPageDtoOut()) })
 }

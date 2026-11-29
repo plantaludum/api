@@ -4,6 +4,7 @@ import assertk.assertThat
 import assertk.assertions.contains
 import assertk.assertions.isEqualTo
 import assertk.assertions.isGreaterThanOrEqualTo
+import assertk.assertions.isLessThanOrEqualTo
 import org.junit.jupiter.api.Test
 import org.plantaludum.base.test.BaseWebTest
 
@@ -37,5 +38,33 @@ class FeedTest : BaseWebTest() {
         val ids = res.jsonPath().getList<String>("items.quiz.id")
         assertThat(ids).contains(older)
         assertThat(ids).contains(newer)
+    }
+
+    @Test
+    fun `feed returns the full page envelope with clamped paging`() {
+        val author = tokenFor("token-author", subject = "feed-author-envelope", roles = listOf("USER"))
+        createGlobalQuiz(author, "Feed envelope quiz")
+
+        val res = get("/api/v1/feed?size=2&page=0").then().statusCode(200).extract()
+
+        val items = res.jsonPath().getList<Map<String, Any>>("items")
+        val page = res.jsonPath().getInt("page")
+        val size = res.jsonPath().getInt("size")
+        val totalElements = res.jsonPath().getLong("totalElements")
+        val totalPages = res.jsonPath().getInt("totalPages")
+
+        assertThat(page).isEqualTo(0)
+        assertThat(size).isEqualTo(2)
+        assertThat(items.size).isLessThanOrEqualTo(2)
+        assertThat(totalElements).isGreaterThanOrEqualTo(1L)
+        assertThat(totalPages).isEqualTo(((totalElements + size - 1) / size).toInt())
+    }
+
+    @Test
+    fun `feed page past the last one returns an empty items list and HTTP 200`() {
+        val res = get("/api/v1/feed?size=20&page=1000").then().statusCode(200).extract()
+
+        assertThat(res.jsonPath().getInt("page")).isEqualTo(1000)
+        assertThat(res.jsonPath().getList<Any>("items")).isEqualTo(emptyList<Any>())
     }
 }

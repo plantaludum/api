@@ -4,6 +4,7 @@ import arrow.core.nonEmptyListOf
 import arrow.core.raise.Raise
 import org.plantaludum.base.observation.application.port.`in`.MediaDtoOut
 import org.plantaludum.base.quiz.application.port.`in`.QuizDtoOut
+import org.plantaludum.base.quiz.application.port.`in`.QuizSearchPageDtoOut
 import org.plantaludum.base.quiz.application.port.`in`.QuizSpeciesDtoOut
 import org.plantaludum.base.quiz.application.port.`in`.QuizTaxonDtoOut
 import org.plantaludum.base.quiz.application.port.`in`.QuizType
@@ -11,6 +12,7 @@ import org.plantaludum.base.taxon.application.port.`in`.TaxonDtoOut
 import org.plantaludum.base.quiz.domain.Quiz
 import org.plantaludum.base.quiz.domain.SystemGeneratedQuiz
 import org.plantaludum.base.quiz.domain.UserRegisteredQuiz
+import org.plantaludum.common.application.pagination.PagedResult
 import org.plantaludum.common.types.ValidationError
 import org.plantaludum.common.types.ValidationErrors
 
@@ -46,7 +48,23 @@ internal fun Quiz.toDtoOut(
 )
 
 internal fun TaxonDtoOut.toQuizTaxonDtoOut(): QuizTaxonDtoOut =
-  QuizTaxonDtoOut(id = id, scientificName = scientificName, classification = classification)
+  QuizTaxonDtoOut(
+    id = id,
+    scientificName = scientificName,
+    classification = classification,
+  )
+
+/**
+ * Strict relay of [PagedResult]'s five fields into the concrete page contract: nothing is
+ * recomputed, so the announced envelope can never drift from what the runtime selected.
+ */
+internal fun PagedResult<QuizDtoOut>.toPageDtoOut(): QuizSearchPageDtoOut = QuizSearchPageDtoOut(
+  items = items,
+  page = page,
+  size = size,
+  totalElements = totalElements,
+  totalPages = totalPages,
+)
 
 /** Parse a client-supplied enum string, raising a validation error instead of throwing. */
 context(raise: Raise<ValidationErrors>)

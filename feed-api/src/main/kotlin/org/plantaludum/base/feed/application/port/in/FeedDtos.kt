@@ -20,6 +20,24 @@ data class FeedItemDtoOut(
     val quiz: QuizDtoOut? = null,
 )
 
+/**
+ * Concrete page envelope returned by `GET /api/v1/feed`. Same five fields as the runtime's
+ * `PagedResult`, so the published contract and the generated SDK describe the page, not the item.
+ */
+@Schema(description = "A page of feed items; `totalPages` derives from `totalElements` and `size`.")
+data class FeedPageDtoOut(
+    @get:Schema(description = "Feed items of this page, newest first.")
+    val items: List<FeedItemDtoOut>,
+    @get:Schema(description = "Zero-based page index actually served (clamped to >= 0).", example = "0")
+    val page: Int,
+    @get:Schema(description = "Page size actually served (clamped to 1..100).", example = "20")
+    val size: Int,
+    @get:Schema(description = "Number of feed items across all pages.", example = "42")
+    val totalElements: Long,
+    @get:Schema(description = "Number of pages for this size; 0 when `size` is 0.", example = "3")
+    val totalPages: Int,
+)
+
 // In
 /**
  * Fetch a page of the caller's feed. v1 returns the latest quizzes, newest first, bounded by the

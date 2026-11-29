@@ -93,6 +93,25 @@ data class QuizSpeciesDtoOut(
     val taxon: QuizTaxonDtoOut? = null,
 )
 
+/**
+ * Concrete page envelope returned by `GET /api/v1/quizzes/search`. It mirrors the runtime's
+ * `PagedResult` field for field so the published OpenAPI (and the generated SDK) describe the page
+ * actually served, instead of announcing the bare element schema.
+ */
+@Schema(description = "A page of quizzes; `totalPages` derives from `totalElements` and `size`.")
+data class QuizSearchPageDtoOut(
+    @get:Schema(description = "Quizzes of this page, in the requested sort order.")
+    val items: List<QuizDtoOut>,
+    @get:Schema(description = "Zero-based page index actually served (clamped to >= 0).", example = "0")
+    val page: Int,
+    @get:Schema(description = "Page size actually served (clamped to 1..100).", example = "20")
+    val size: Int,
+    @get:Schema(description = "Number of quizzes matching the filters, across all pages.", example = "42")
+    val totalElements: Long,
+    @get:Schema(description = "Number of pages for this size; 0 when `size` is 0.", example = "3")
+    val totalPages: Int,
+)
+
 @Schema(description = "Lightweight taxon details attached to a quiz species.")
 data class QuizTaxonDtoOut(
     @get:Schema(description = "Taxon id (equal to its GBIF usage key).", example = "5386231")

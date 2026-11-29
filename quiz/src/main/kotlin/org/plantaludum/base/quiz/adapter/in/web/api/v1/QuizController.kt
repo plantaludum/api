@@ -7,12 +7,14 @@ import io.swagger.v3.oas.annotations.media.Schema
 import io.swagger.v3.oas.annotations.responses.ApiResponse
 import io.swagger.v3.oas.annotations.tags.Tag
 import org.plantaludum.base.quiz.adapter.`in`.web.V1QuizPaths
+import org.plantaludum.base.quiz.application.mappers.toPageDtoOut
 import org.plantaludum.base.quiz.application.port.`in`.CreateQuizCommand
 import org.plantaludum.base.quiz.application.port.`in`.CreateQuizDtoIn
 import org.plantaludum.base.quiz.application.port.`in`.GetQuizWithIdQuery
 import org.plantaludum.base.quiz.application.port.`in`.QuizApi
 import org.plantaludum.base.quiz.application.port.`in`.QuizDtoOut
 import org.plantaludum.base.quiz.application.port.`in`.QuizSortField
+import org.plantaludum.base.quiz.application.port.`in`.QuizSearchPageDtoOut
 import org.plantaludum.base.quiz.application.port.`in`.QuizType
 import org.plantaludum.base.quiz.application.port.`in`.SearchQuizzesQuery
 import org.plantaludum.base.user.application.port.`in`.AuthenticatedUser
@@ -91,7 +93,7 @@ class QuizController(
   @ApiResponse(
     responseCode = "200",
     description = "A page of matching quizzes.",
-    content = [Content(schema = Schema(implementation = QuizDtoOut::class))],
+    content = [Content(schema = Schema(implementation = QuizSearchPageDtoOut::class))],
   )
   @GetMapping(V1QuizPaths.SEARCH_QUIZZES)
   suspend fun search(
@@ -131,5 +133,5 @@ class QuizController(
         page = PageQuery(page = page, size = size), includeTaxonPreview = includeTaxonPreview,
         includeTaxon = includeTaxon,
       ),
-    ).fold({ it.toErrorResponse() }, { ResponseEntity.ok(it.result) })
+    ).fold({ it.toErrorResponse() }, { ResponseEntity.ok(it.result.toPageDtoOut()) })
 }

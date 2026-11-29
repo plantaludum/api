@@ -4,6 +4,7 @@ import arrow.core.Either
 import arrow.core.right
 import assertk.assertThat
 import assertk.assertions.isEqualTo
+import assertk.assertions.isInstanceOf
 import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.Test
 import org.plantaludum.base.quiz.application.port.`in`.CreateQuizCommand
@@ -11,6 +12,7 @@ import org.plantaludum.base.quiz.application.port.`in`.GetQuizWithIdQuery
 import org.plantaludum.base.quiz.application.port.`in`.QuizApi
 import org.plantaludum.base.quiz.application.port.`in`.QuizCreatedEvent
 import org.plantaludum.base.quiz.application.port.`in`.QuizRetrievedEvent
+import org.plantaludum.base.quiz.application.port.`in`.QuizSearchPageDtoOut
 import org.plantaludum.base.quiz.application.port.`in`.QuizSortField
 import org.plantaludum.base.quiz.application.port.`in`.QuizzesSearchedEvent
 import org.plantaludum.base.quiz.application.port.`in`.SearchQuizzesQuery
@@ -31,14 +33,15 @@ class QuizSearchControllerTest {
         runBlocking {
             var captured: SearchQuizzesQuery? = null
             val api = object : StubQuizApi() {
+                // Mirror the real workflow: the page reflects the clamped request.
                 override suspend fun searchQuizzes(query: SearchQuizzesQuery) =
-                    QuizzesSearchedEvent(PagedResult(emptyList(), 0, 20, 0L))
+                    QuizzesSearchedEvent(PagedResult.of(emptyList(), query.page, total = 250L))
                         .right()
                         .also { captured = query }
             }
             val controller = QuizController(api)
 
-            controller.search(
+            val response = controller.search(
                 user = null, name = "flore", visibility = "GLOBAL", type = null, author = null,
                 taxonId = 42L, createdAfter = null, createdBefore = null,
                 sort = QuizSortField.NAME, direction = SortDirection.ASC,
@@ -52,6 +55,39 @@ class QuizSearchControllerTest {
             assertThat(captured!!.includeTaxon).isEqualTo(true)
             assertThat(captured!!.page.safeSize).isEqualTo(100) // clamped
             assertThat(captured!!.page.safePage).isEqualTo(1)
+
+            // The announced contract is the concrete page, and it relays all five fields.
+            val body: Any = requireNotNull(response.body)
+            assertThat(body).isInstanceOf(QuizSearchPageDtoOut::class)
+            val page = body as QuizSearchPageDtoOut
+            assertThat(page.page).isEqualTo(1)
+            assertThat(page.size).isEqualTo(100) // clamped, not the requested 500
+            assertThat(page.totalElements).isEqualTo(250L)
+            assertThat(page.totalPages).isEqualTo(3) // ceil(250 / 100)
+            assertThat(page.items).isEqualTo(emptyList())
+        }
+    }
+
+    @Test
+    fun `search clamps a negative page request to page 0`() {
+        runBlocking {
+            val api = object : StubQuizApi() {
+                override suspend fun searchQuizzes(query: SearchQuizzesQuery) =
+                    QuizzesSearchedEvent(PagedResult.of(emptyList(), query.page, total = 0L)).right()
+            }
+            val controller = QuizController(api)
+
+            val response = controller.search(
+                user = null, name = null, visibility = null, type = null, author = null,
+                taxonId = null, createdAfter = null, createdBefore = null,
+                sort = QuizSortField.CREATED_AT, direction = SortDirection.DESC,
+                page = -3, size = 0, includeTaxonPreview = false, includeTaxon = false,
+            )
+
+            val page = response.body as QuizSearchPageDtoOut
+            assertThat(page.page).isEqualTo(0)
+            assertThat(page.size).isEqualTo(1) // clamped to the 1..100 window
+            assertThat(page.totalPages).isEqualTo(0)
         }
     }
 }
