@@ -41,7 +41,7 @@ class PlantaludumClientTest {
     fun deserializesAuthenticatedUser() = runTest {
         val client = PlantaludumClient(engine = jsonEngine())
 
-        val user: AuthenticatedUser = client.user.getUserInfo().body()
+        val user: AuthenticatedUser = client.users.getUserInfo().body()
 
         assertEquals("u-1", user.id)
         assertEquals("celestin", user.username)
@@ -57,7 +57,7 @@ class PlantaludumClientTest {
             tokenProvider = { "test-token" },
         )
 
-        client.user.getUserInfo().body()
+        client.users.getUserInfo().body()
 
         assertEquals("Bearer test-token", authHeader)
         client.close()
@@ -70,7 +70,7 @@ class PlantaludumClientTest {
             engine = jsonEngine { req -> authHeader = req.headers[HttpHeaders.Authorization] },
         )
 
-        client.user.getUserInfo().body()
+        client.users.getUserInfo().body()
 
         assertNull(authHeader)
         client.close()
