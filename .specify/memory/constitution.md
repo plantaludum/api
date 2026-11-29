@@ -40,7 +40,7 @@ Le MVP validé comprend : un cache local de consultation seul (lecture best-effo
 ### Contrats OpenAPI et SDK
 - Le contrat public est décrit dans la spec et vérifié via l'OpenAPI. `sdk/specs/api-docs.json` et le code généré du SDK (`api/sdk`) sont régénérés ensemble quand le contrat change.
 - Le SDK publié précède la validation mobile : un contrat modifié est publié avant que le mobile ne le consomme en validation finale. Une rupture de contrat exige une décision de versionnement, pas une régénération silencieuse.
-- La pagination, le tri par défaut, les permissions et les erreurs d'un endpoint modifié sont des éléments de contrat à préciser — en particulier pour l'exploration, où l'existant n'a pas d'enveloppe de pagination.
+- La pagination, le tri par défaut, les permissions et les erreurs d'un endpoint modifié sont des éléments de contrat à préciser — en particulier pour l'exploration, où le runtime renvoie déjà une enveloppe `PagedResult` (`items`, `page`, `size`, `totalElements`, `totalPages`) alors que l'OpenAPI n'annonçait que l'élément : l'écart était dans le contrat publié et le SDK, jamais dans le runtime (corrigé par EXP-01).
 
 ### Tests
 - Tests unitaires, d'intégration et ArchUnit obligatoires (Kotest, AssertK, Testcontainers). Vérification ciblée par contexte : `mvn -pl quiz -am test`, `mvn -pl taxon -am test`, `mvn -pl user -am test`, `mvn -pl feed -am test`, `mvn -pl observation -am test`. Avant merge d'une feature transverse : `mvn test` depuis `api/`.
@@ -51,4 +51,6 @@ Le MVP validé comprend : un cache local de consultation seul (lecture best-effo
 - Cette constitution prime sur les autres pratiques du dépôt. Toute modification est documentée (version, date, raison) et ne crée pas de standard fictif absent du dépôt.
 - Les commandes Spec Kit ne remplacent ni les tests ni la revue de diff : elles les complètent.
 
-**Version**: 1.0.0 | **Ratified**: 2026-11-29 | **Last Amended**: 2026-11-29
+**Version**: 1.0.1 | **Ratified**: 2026-11-29 | **Last Amended**: 2026-11-29
+
+**Amendements**: 1.0.1 (2026-11-29) — correction factuelle de la règle de pagination : le runtime renvoie déjà `PagedResult`, l'écart était dans l'OpenAPI et le SDK (flow-back EXP-01, `specs/EXP-01-parcourir-quiz/`).
