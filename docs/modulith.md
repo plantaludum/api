@@ -46,7 +46,7 @@ The test suite currently includes:
 * Architecture tests for bounded-context isolation and package rules via ArchUnit
 * Unit tests for security and workflow support code
 * Full `server` integration tests that start the application and exercise HTTP endpoints
-* MongoDB-backed integration tests in `server` using Testcontainers
+* PostgreSQL-backed integration tests in `server` using Testcontainers, with the Liquibase changelogs applied to the container by the tests
 
 ### Prerequisites
 
@@ -57,7 +57,7 @@ Before running the full suite, make sure:
 * Docker Desktop or another Docker Engine is running
 * The active Docker context is healthy (`docker context show`, `docker info`)
 
-The `server` integration tests start MongoDB with Testcontainers. The first run may take longer because Docker images such as `mongo` and `testcontainers/ryuk` may need to be pulled locally.
+The `server` integration tests start PostgreSQL with Testcontainers (`postgres:16-alpine`). The first run may take longer because Docker images such as `postgres` and `testcontainers/ryuk` may need to be pulled locally. The schema is not created by Spring Boot: the tests run the Liquibase master changelog against the container themselves (see `docs/liquibase-notes.md`).
 
 ### Run the full test suite
 
@@ -620,10 +620,25 @@ The point is simple: the architecture should be difficult to violate accidentall
 
 ## Running locally
 
-1. To run locally, you need to connect to a MongoDB instance. The easiest way to do that is by running the following
-```
-docker run -d -p 27017:27017 --name modulith-mongo mongo:latest
-```
+1. Start the local development stack: PostgreSQL on port `5455` and Keycloak on port `8095`. The compose file reads its settings from `dev/.env`, so create it from the example first:
+   ```
+   cp dev/.env.example dev/.env
+   cd dev && docker compose up -d
+   ```
 
-2. To run in IntelliJ, create a Spring Boot run configuration with the main class: `org.plantaludum.base.server.ModulithApplication`
-3. Note, you'll need to run on Java 21 to take advantage of the virtual threads.
+   If you only need the database, a single container is enough:
+   ```
+   docker run -d -p 5455:5432 --name plantaludum-postgres \
+     -e POSTGRES_DB=plantaludum -e POSTGRES_USER=plantaludum -e POSTGRES_PASSWORD=password \
+     postgres:17
+   ```
+
+2. Apply the schema with Liquibase. The connection settings live in `liquibase.properties` (database `plantaludum`, user `plantaludum`, port `5455`):
+   ```
+   mvn -pl server liquibase:update
+   ```
+
+   Spring Boot does not run Liquibase at startup, so `spring.liquibase.change-log` in `application.yml` is inert; migrations are applied by the Maven plugin or by the tests themselves. See `docs/liquibase-notes.md` for the details.
+
+3. To run in IntelliJ, create a Spring Boot run configuration with the main class: `org.plantaludum.base.server.PlantaludumApplication`
+4. Note, you'll need to run on Java 21 to take advantage of the virtual threads.
