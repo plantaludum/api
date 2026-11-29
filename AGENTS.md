@@ -12,12 +12,17 @@ The primary architectural rule is strict isolation:
 
 ## Current Module Layout
 
-The root build is Maven-based. Current modules include:
+The root build is Maven-based. Current modules, as declared in `pom.xml`, are:
 
 - `common`
 - `server`
+- `user`, `user-api`
+- `taxon`, `taxon-api`
+- `observation`, `observation-api`
+- `quiz`, `quiz-api`
+- `feed`, `feed-api`
 
-In the current structure, the `*-api` modules define contracts that other modules can depend on. The concrete bounded-context modules (`user`, `booking`, `payment`) depend on `common` plus their own API module. The `server` module composes the application.
+In the current structure, the `*-api` modules define contracts that other modules can depend on. The concrete bounded-context modules (`user`, `taxon`, `observation`, `quiz`, `feed`) depend on `common` plus their own API module. The `server` module composes the application.
 
 ## Architecture Rules
 
@@ -112,9 +117,11 @@ These constraints are not aspirational only; the repository already enforces key
 Useful commands:
 
 - `mvn test`
-- `mvn -pl user test`
-- `mvn -pl booking test`
-- `mvn -pl payment test`
+- `mvn -pl user -am test`
+- `mvn -pl taxon -am test`
+- `mvn -pl observation -am test`
+- `mvn -pl quiz -am test`
+- `mvn -pl feed -am test`
 - `mvn -pl server test`
 
 ## Change Guidance For Agents and Humans
