@@ -760,7 +760,7 @@
             "content": {
               "*/*": {
                 "schema": {
-                  "$ref": "#/components/schemas/QuizDtoOut"
+                  "$ref": "#/components/schemas/QuizSearchPageDtoOut"
                 }
               }
             }
@@ -995,7 +995,7 @@
             "content": {
               "*/*": {
                 "schema": {
-                  "$ref": "#/components/schemas/FeedItemDtoOut"
+                  "$ref": "#/components/schemas/FeedPageDtoOut"
                 }
               }
             }
@@ -1263,6 +1263,11 @@
           },
           "gbifReference": {
             "$ref": "#/components/schemas/GbifReferenceDtoIn"
+          },
+          "vernacularName": {
+            "type": "string",
+            "description": "French vernacular name. When omitted, registration best-effort enriches it from GBIF; when supplied it is kept as-is and no GBIF call is made.",
+            "example": "Coquelicot"
           }
         },
         "required": [
@@ -1321,17 +1326,17 @@
         "type": "object",
         "description": "Error body returned by the API whenever a request fails.",
         "properties": {
-          "code": {
-            "type": "string",
-            "description": "Stable, machine-readable error code.",
-            "example": "TAXON_NOT_FOUND"
-          },
           "metadata": {
             "type": "object",
             "additionalProperties": {
               "type": "string"
             },
             "description": "Optional structured details keyed by name."
+          },
+          "code": {
+            "type": "string",
+            "description": "Stable, machine-readable error code.",
+            "example": "TAXON_NOT_FOUND"
           },
           "message": {
             "type": "string",
@@ -1590,6 +1595,11 @@
           },
           "classification": {
             "$ref": "#/components/schemas/ClassificationDtoOut"
+          },
+          "vernacularName": {
+            "type": "string",
+            "description": "Preferred French vernacular name; null when none is known (clients fall back to the scientific name).",
+            "example": "Pâquerette"
           }
         },
         "required": [
@@ -2000,6 +2010,11 @@
           },
           "gbifReference": {
             "$ref": "#/components/schemas/GbifReferenceDtoOut"
+          },
+          "vernacularName": {
+            "type": "string",
+            "description": "Preferred French vernacular name; null when none is known. Clients fall back to the scientific name.",
+            "example": "Pâquerette"
           }
         },
         "required": [
@@ -2007,6 +2022,50 @@
           "gbifReference",
           "id",
           "scientificName"
+        ]
+      },
+      "QuizSearchPageDtoOut": {
+        "type": "object",
+        "description": "A page of quizzes; `totalPages` derives from `totalElements` and `size`.",
+        "properties": {
+          "items": {
+            "type": "array",
+            "description": "Quizzes of this page, in the requested sort order.",
+            "items": {
+              "$ref": "#/components/schemas/QuizDtoOut"
+            }
+          },
+          "page": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Zero-based page index actually served (clamped to >= 0).",
+            "example": 0
+          },
+          "size": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Page size actually served (clamped to 1..100).",
+            "example": 20
+          },
+          "totalElements": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Number of quizzes matching the filters, across all pages.",
+            "example": 42
+          },
+          "totalPages": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Number of pages for this size; 0 when `size` is 0.",
+            "example": 3
+          }
+        },
+        "required": [
+          "items",
+          "page",
+          "size",
+          "totalElements",
+          "totalPages"
         ]
       },
       "UserQuizProgressionDtoOut": {
@@ -2086,6 +2145,50 @@
         },
         "required": [
           "type"
+        ]
+      },
+      "FeedPageDtoOut": {
+        "type": "object",
+        "description": "A page of feed items; `totalPages` derives from `totalElements` and `size`.",
+        "properties": {
+          "items": {
+            "type": "array",
+            "description": "Feed items of this page, newest first.",
+            "items": {
+              "$ref": "#/components/schemas/FeedItemDtoOut"
+            }
+          },
+          "page": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Zero-based page index actually served (clamped to >= 0).",
+            "example": 0
+          },
+          "size": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Page size actually served (clamped to 1..100).",
+            "example": 20
+          },
+          "totalElements": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Number of feed items across all pages.",
+            "example": 42
+          },
+          "totalPages": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Number of pages for this size; 0 when `size` is 0.",
+            "example": 3
+          }
+        },
+        "required": [
+          "items",
+          "page",
+          "size",
+          "totalElements",
+          "totalPages"
         ]
       },
       "AuthenticatedUser": {

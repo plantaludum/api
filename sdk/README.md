@@ -271,6 +271,24 @@ library), copies the result into the source tree, and post-processes it
 (`scripts/postprocess.py`). Hand-written code (`PlantaludumClient.kt`) is never
 touched.
 
+### Drift check (contract ↔ generated sources)
+
+The committed snapshot and the generated sources must stay in sync with each
+other. To prove it — no API needed — regenerate from the snapshot and require an
+empty diff:
+
+```bash
+cd sdk
+SKIP_FETCH=1 ./scripts/generate.sh
+git diff --exit-code src specs    # exit 0 and no output means "no drift"
+```
+
+Run it after any change under `sdk/specs/` or `sdk/src/commonMain/.../model|api`,
+and before releasing. A non-zero diff means someone edited a generated file by
+hand, or regenerated against a different generator version: fix it by
+regenerating from the snapshot (never by editing the output). There is no CI gate
+for this; it is a reviewed, documented step.
+
 ### Building & testing
 
 ```bash

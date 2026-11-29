@@ -37,6 +37,7 @@ import kotlinx.serialization.encoding.*
  * @param scientificName 
  * @param lineage Parent taxa from kingdom down to the taxon itself.
  * @param gbifReference 
+ * @param vernacularName French vernacular name. When omitted, registration best-effort enriches it from GBIF; when supplied it is kept as-is and no GBIF call is made.
  */
 @Serializable
 
@@ -47,7 +48,10 @@ data class TaxonDtoIn (
     /* Parent taxa from kingdom down to the taxon itself. */
     @SerialName(value = "lineage") @Required val lineage: kotlin.collections.List<TaxonRefDtoIn>,
 
-    @SerialName(value = "gbifReference") @Required val gbifReference: GbifReferenceDtoIn
+    @SerialName(value = "gbifReference") @Required val gbifReference: GbifReferenceDtoIn,
+
+    /* French vernacular name. When omitted, registration best-effort enriches it from GBIF; when supplied it is kept as-is and no GBIF call is made. */
+    @SerialName(value = "vernacularName") val vernacularName: kotlin.String? = null
 
 ) {
 

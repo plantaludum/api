@@ -26,6 +26,7 @@ package org.plantaludum.api.sdk.api
 import org.plantaludum.api.sdk.model.ApplicationError
 import org.plantaludum.api.sdk.model.CreateQuizDtoIn
 import org.plantaludum.api.sdk.model.QuizDtoOut
+import org.plantaludum.api.sdk.model.QuizSearchPageDtoOut
 
 import org.plantaludum.api.sdk.infrastructure.*
 import io.ktor.client.HttpClient
@@ -183,10 +184,10 @@ open class QuizzesApi : ApiClient {
      * @param size Page size (clamped to 100). (optional, default to 20)
      * @param includeTaxonPreview Attach one cached preview image per taxon (cache-only, best-effort, no GBIF fetch). (optional, default to false)
      * @param includeTaxon Attach taxon details per species (best-effort; unregistered taxa are skipped). (optional, default to false)
-     * @return QuizDtoOut
+     * @return QuizSearchPageDtoOut
      */
     @Suppress("UNCHECKED_CAST")
-    open suspend fun searchQuizzes(name: kotlin.String? = null, visibility: kotlin.String? = null, type: TypeSearchQuizzes? = null, author: kotlin.String? = null, taxonId: kotlin.Long? = null, createdAfter: kotlin.String? = null, createdBefore: kotlin.String? = null, sort: SortSearchQuizzes? = SortSearchQuizzes.CREATED_AT, direction: DirectionSearchQuizzes? = DirectionSearchQuizzes.DESC, page: kotlin.Int? = 0, size: kotlin.Int? = 20, includeTaxonPreview: kotlin.Boolean? = false, includeTaxon: kotlin.Boolean? = false): HttpResponse<QuizDtoOut> {
+    open suspend fun searchQuizzes(name: kotlin.String? = null, visibility: kotlin.String? = null, type: TypeSearchQuizzes? = null, author: kotlin.String? = null, taxonId: kotlin.Long? = null, createdAfter: kotlin.String? = null, createdBefore: kotlin.String? = null, sort: SortSearchQuizzes? = SortSearchQuizzes.CREATED_AT, direction: DirectionSearchQuizzes? = DirectionSearchQuizzes.DESC, page: kotlin.Int? = 0, size: kotlin.Int? = 20, includeTaxonPreview: kotlin.Boolean? = false, includeTaxon: kotlin.Boolean? = false): HttpResponse<QuizSearchPageDtoOut> {
 
         val localVariableAuthNames = listOf<String>()
 

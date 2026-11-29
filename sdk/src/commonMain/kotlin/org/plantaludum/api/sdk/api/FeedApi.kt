@@ -23,7 +23,7 @@
 
 package org.plantaludum.api.sdk.api
 
-import org.plantaludum.api.sdk.model.FeedItemDtoOut
+import org.plantaludum.api.sdk.model.FeedPageDtoOut
 
 import org.plantaludum.api.sdk.infrastructure.*
 import io.ktor.client.HttpClient
@@ -61,10 +61,10 @@ open class FeedApi : ApiClient {
      * @param size Page size (clamped to 100). (optional, default to 20)
      * @param includeTaxon Attach taxon details per quiz species (best-effort; unregistered taxa are skipped). (optional, default to false)
      * @param includeTaxonPreview Attach one cached preview image per quiz species (cache-only, best-effort, no GBIF fetch). (optional, default to false)
-     * @return FeedItemDtoOut
+     * @return FeedPageDtoOut
      */
     @Suppress("UNCHECKED_CAST")
-    open suspend fun getFeed(page: kotlin.Int? = 0, size: kotlin.Int? = 20, includeTaxon: kotlin.Boolean? = false, includeTaxonPreview: kotlin.Boolean? = false): HttpResponse<FeedItemDtoOut> {
+    open suspend fun getFeed(page: kotlin.Int? = 0, size: kotlin.Int? = 20, includeTaxon: kotlin.Boolean? = false, includeTaxonPreview: kotlin.Boolean? = false): HttpResponse<FeedPageDtoOut> {
 
         val localVariableAuthNames = listOf<String>()
 

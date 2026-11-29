@@ -35,6 +35,7 @@ import kotlinx.serialization.encoding.*
  * @param id Taxon id (equal to its GBIF usage key).
  * @param scientificName Canonical scientific name.
  * @param classification 
+ * @param vernacularName Preferred French vernacular name; null when none is known (clients fall back to the scientific name).
  */
 @Serializable
 
@@ -46,7 +47,10 @@ data class QuizTaxonDtoOut (
     /* Canonical scientific name. */
     @SerialName(value = "scientificName") @Required val scientificName: kotlin.String,
 
-    @SerialName(value = "classification") @Required val classification: ClassificationDtoOut
+    @SerialName(value = "classification") @Required val classification: ClassificationDtoOut,
+
+    /* Preferred French vernacular name; null when none is known (clients fall back to the scientific name). */
+    @SerialName(value = "vernacularName") val vernacularName: kotlin.String? = null
 
 ) {
 

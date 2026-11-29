@@ -37,6 +37,7 @@ import kotlinx.serialization.encoding.*
  * @param scientificName Canonical scientific name.
  * @param classification 
  * @param gbifReference 
+ * @param vernacularName Preferred French vernacular name; null when none is known. Clients fall back to the scientific name.
  */
 @Serializable
 
@@ -50,7 +51,10 @@ data class TaxonDtoOut (
 
     @SerialName(value = "classification") @Required val classification: ClassificationDtoOut,
 
-    @SerialName(value = "gbifReference") @Required val gbifReference: GbifReferenceDtoOut
+    @SerialName(value = "gbifReference") @Required val gbifReference: GbifReferenceDtoOut,
+
+    /* Preferred French vernacular name; null when none is known. Clients fall back to the scientific name. */
+    @SerialName(value = "vernacularName") val vernacularName: kotlin.String? = null
 
 ) {
 
