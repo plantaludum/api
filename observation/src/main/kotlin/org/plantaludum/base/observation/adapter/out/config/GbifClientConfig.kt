@@ -3,6 +3,7 @@ package org.plantaludum.base.observation.adapter.out.config
 import io.ktor.client.plugins.HttpTimeout
 import org.plantaludum.base.observation.adapter.out.gbif.GbifOccurrenceClientAdapter
 import org.plantaludum.gbif.sdk.GbifClient
+import org.springframework.beans.factory.annotation.Qualifier
 import org.springframework.boot.context.properties.ConfigurationProperties
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
@@ -33,6 +34,9 @@ class GbifClientConfig {
     }
 
   @Bean
-  internal fun gbifOccurrenceClientAdapter(gbifClient: GbifClient): GbifOccurrenceClientAdapter =
-    GbifOccurrenceClientAdapter(gbifClient)
+  internal fun gbifOccurrenceClientAdapter(
+    // Qualified by name: the taxon module registers its own same-typed client, and resolving by
+    // parameter name alone would depend on Kotlin parameter metadata being available.
+    @Qualifier("gbifClient") gbifClient: GbifClient,
+  ): GbifOccurrenceClientAdapter = GbifOccurrenceClientAdapter(gbifClient)
 }

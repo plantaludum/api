@@ -9,6 +9,13 @@ data class TaxonDtoIn(
     @get:Schema(description = "Parent taxa from kingdom down to the taxon itself.")
     val lineage: List<TaxonRefDtoIn>,
     val gbifReference: GbifReferenceDtoIn,
+    @get:Schema(
+        description = "French vernacular name. When omitted, registration best-effort enriches it " +
+            "from GBIF; when supplied it is kept as-is and no GBIF call is made.",
+        nullable = true,
+        example = "Coquelicot",
+    )
+    val vernacularName: String? = null,
 )
 
 @Schema(description = "A taxon's scientific name in its various forms.")
@@ -52,6 +59,13 @@ data class TaxonDtoOut(
     val scientificName: String,
     val classification: ClassificationDtoOut,
     val gbifReference: GbifReferenceDtoOut,
+    @get:Schema(
+        description = "Preferred French vernacular name; null when none is known. Clients fall " +
+            "back to the scientific name.",
+        nullable = true,
+        example = "Pâquerette",
+    )
+    val vernacularName: String? = null,
 )
 
 @Schema(description = "The Linnaean classification of a taxon; each rank is null when unknown.")

@@ -119,4 +119,11 @@ data class QuizTaxonDtoOut(
     @get:Schema(description = "Canonical scientific name.", example = "Bellis perennis")
     val scientificName: String,
     val classification: ClassificationDtoOut,
+    @get:Schema(
+        description = "Preferred French vernacular name; null when none is known (clients fall " +
+            "back to the scientific name).",
+        nullable = true,
+        example = "Pâquerette",
+    )
+    val vernacularName: String? = null,
 )

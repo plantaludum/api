@@ -21,6 +21,8 @@ internal data class TaxonEntity(
     val gbifAcceptedKey: Long?,
     @MappedCollection(idColumn = "taxon_id")
     val ancestors: Set<TaxonAncestorRecord> = emptySet(),
+    @MappedCollection(idColumn = "taxon_id")
+    val vernacularNames: Set<TaxonVernacularNameRecord> = emptySet(),
 )
 
 @Table("taxon_ancestor")
@@ -28,4 +30,16 @@ internal data class TaxonAncestorRecord(
     val key: Long,
     val name: String,
     val rank: String,
+)
+
+/**
+ * One vernacular name row of [taxon_vernacular_name]. The `@Id` on [language] is what turns the
+ * table's composite key `(taxon_id, language)` into a valid aggregate child: `taxon_id` is the
+ * parent column declared by [TaxonEntity.vernacularNames]'s `idColumn`.
+ */
+@Table("taxon_vernacular_name")
+internal data class TaxonVernacularNameRecord(
+    @Id val language: String,
+    val name: String,
+    val preferred: Boolean,
 )

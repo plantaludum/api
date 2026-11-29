@@ -12,13 +12,14 @@ import org.plantaludum.base.test.BaseWebTest
 
 class TaxonTest : BaseWebTest() {
 
-  private fun taxonDtoFixture(usageKey: Long) = TaxonDtoIn(
+  private fun taxonDtoFixture(usageKey: Long, vernacularName: String? = null) = TaxonDtoIn(
     scientificName = ScientificNameDtoIn(full = "Papaver rhoeas L.", canonical = "Papaver rhoeas", authorship = "L."),
     lineage = listOf(
       TaxonRefDtoIn(key = 6L, name = "Plantae", rank = "KINGDOM"),
       TaxonRefDtoIn(key = 220L, name = "Papaveraceae", rank = "FAMILY"),
     ),
     gbifReference = GbifReferenceDtoIn(usageKey = usageKey, nubKey = usageKey, parentKey = null, acceptedKey = null),
+    vernacularName = vernacularName,
   )
 
   @Test
@@ -75,5 +76,41 @@ class TaxonTest : BaseWebTest() {
     get("/api/v1/taxons/999999999", token)
       .then()
       .statusCode(404)
+  }
+
+  @Test
+  fun `admin can register a taxon with a French vernacular name and read it back`() {
+    val token = tokenFor("token-admin-vernacular", roles = listOf("ADMIN"))
+    val usageKey = 3170052L
+
+    val registered = post("/api/v1/taxons", taxonDtoFixture(usageKey, vernacularName = "Coquelicot"), token)
+      .then()
+      .statusCode(200)
+      .extract()
+    // The registration response echoes the submitted taxon DTO under `taxonDto`.
+    assertThat(registered.jsonPath().getString("taxonDto.vernacularName")).isEqualTo("Coquelicot")
+
+    val fetched = get("/api/v1/taxons/$usageKey", token).then().statusCode(200).extract()
+    assertThat(fetched.jsonPath().getString("vernacularName")).isEqualTo("Coquelicot")
+  }
+
+  @Test
+  fun `a taxon registered without a vernacular name exposes null`() {
+    val token = tokenFor("token-admin-no-vernacular", roles = listOf("ADMIN"))
+    val usageKey = 3170053L
+
+    post("/api/v1/taxons", taxonDtoFixture(usageKey), token).then().statusCode(200)
+
+    val fetched = get("/api/v1/taxons/$usageKey", token).then().statusCode(200).extract()
+    assertThat(fetched.jsonPath().getString("vernacularName")).isEqualTo(null)
+  }
+
+  @Test
+  fun `a blank vernacular name is rejected with 400`() {
+    val token = tokenFor("token-admin-blank-vernacular", roles = listOf("ADMIN"))
+
+    post("/api/v1/taxons", taxonDtoFixture(3170054L, vernacularName = "   "), token)
+      .then()
+      .statusCode(400)
   }
 }

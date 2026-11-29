@@ -70,3 +70,56 @@ databaseChangeLog:
             referencedTableName: taxon
             referencedColumnNames: id
             onDelete: CASCADE
+
+  # EXP-01: French vernacular names. Additive — existing taxon rows stay valid with no name.
+  # One row per taxon and per language (PK taxon_id, language): EXP-01 exposes a single name,
+  # the preferred one, and a later spec can relax the key if several names per language are needed.
+  # Rollback: dropTable taxon_vernacular_name (declared below), which also drops its index/FK.
+  - changeSet:
+      id: taxon-2-vernacular-names
+      author: celestin.besson
+      changes:
+        - createTable:
+            tableName: taxon_vernacular_name
+            columns:
+              - column:
+                  name: taxon_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+              - column:
+                  name: language
+                  type: VARCHAR(10)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: name
+                  type: TEXT
+                  constraints:
+                    nullable: false
+              - column:
+                  name: preferred
+                  type: BOOLEAN
+                  constraints:
+                    nullable: false
+                    defaultValueBoolean: false
+        - addPrimaryKey:
+            tableName: taxon_vernacular_name
+            columnNames: taxon_id, language
+            constraintName: pk_taxon_vernacular_name
+        - addForeignKeyConstraint:
+            constraintName: fk_taxon_vernacular_name_taxon
+            baseTableName: taxon_vernacular_name
+            baseColumnNames: taxon_id
+            referencedTableName: taxon
+            referencedColumnNames: id
+            onDelete: CASCADE
+        - createIndex:
+            tableName: taxon_vernacular_name
+            indexName: idx_taxon_vernacular_name_language
+            columns:
+              - column:
+                  name: language
+      rollback:
+        - dropTable:
+            tableName: taxon_vernacular_name

@@ -52,6 +52,7 @@ internal fun TaxonDtoOut.toQuizTaxonDtoOut(): QuizTaxonDtoOut =
     id = id,
     scientificName = scientificName,
     classification = classification,
+    vernacularName = vernacularName,
   )
 
 /**

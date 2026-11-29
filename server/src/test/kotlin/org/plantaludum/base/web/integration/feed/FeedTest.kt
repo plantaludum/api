@@ -4,6 +4,7 @@ import assertk.assertThat
 import assertk.assertions.contains
 import assertk.assertions.isEqualTo
 import assertk.assertions.isGreaterThanOrEqualTo
+import assertk.assertions.isIn
 import assertk.assertions.isLessThanOrEqualTo
 import org.junit.jupiter.api.Test
 import org.plantaludum.base.test.BaseWebTest
@@ -66,5 +67,53 @@ class FeedTest : BaseWebTest() {
 
         assertThat(res.jsonPath().getInt("page")).isEqualTo(1000)
         assertThat(res.jsonPath().getList<Any>("items")).isEqualTo(emptyList<Any>())
+    }
+
+    /**
+     * EXP-01 / mobile T015: a quiz card fetched with `includeTaxon=true` carries the French
+     * vernacular name of each registered species, so the mobile can display it instead of the
+     * scientific name.
+     */
+    @Test
+    fun `includeTaxon exposes the French vernacular name of a feed quiz species`() {
+        val usageKey = 5386231L
+        val admin = tokenFor("token-feed-admin", roles = listOf("ADMIN"))
+        val registration = post(
+            "/api/v1/taxons",
+            mapOf(
+                "scientificName" to mapOf("full" to "Bellis perennis L.", "canonical" to "Bellis perennis", "authorship" to "L."),
+                "lineage" to listOf(
+                    mapOf("key" to 6L, "name" to "Plantae", "rank" to "KINGDOM"),
+                    mapOf("key" to 3065L, "name" to "Asteraceae", "rank" to "FAMILY"),
+                ),
+                "gbifReference" to mapOf("usageKey" to usageKey, "nubKey" to usageKey),
+                "vernacularName" to "Pâquerette",
+            ),
+            admin,
+        ).then().extract().statusCode()
+        // Shared Testcontainers database: a previous test may already have registered this taxon.
+        assertThat(registration).isIn(200, 409)
+
+        val author = tokenFor("token-author", subject = "feed-author-vernacular", roles = listOf("USER"))
+        val quizId = post(
+            "/api/v1/quizzes",
+            mapOf(
+                "name" to "Feed vernacular quiz",
+                "visibility" to "GLOBAL",
+                "species" to listOf(usageKey, 1L, 2L, 3L).map {
+                    mapOf("taxonId" to it, "observationIds" to emptyList<Long>())
+                },
+            ),
+            author,
+        ).then().statusCode(201).extract().jsonPath().getString("id")
+
+        val res = get("/api/v1/feed?size=100&includeTaxon=true").then().statusCode(200).extract()
+
+        val species = res.jsonPath().getList<Map<String, Any>>("items")
+            .first { it["quiz"] is Map<*, *> && (it["quiz"] as Map<*, *>)["id"] == quizId }
+            .let { (it["quiz"] as Map<*, *>)["species"] as List<Map<String, Any>> }
+        val bellis = species.first { (it["taxonId"] as Number).toLong() == usageKey }
+        val taxon = bellis["taxon"] as Map<*, *>
+        assertThat(taxon["vernacularName"]).isEqualTo("Pâquerette")
     }
 }

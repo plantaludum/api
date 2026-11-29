@@ -2,6 +2,8 @@ package org.plantaludum.base.taxon.adapter.out.persistence
 
 import arrow.core.Either
 import assertk.assertThat
+import assertk.assertions.hasSize
+import assertk.assertions.isEmpty
 import assertk.assertions.isEqualTo
 import assertk.assertions.isNotNull
 import assertk.assertions.isTrue
@@ -78,13 +80,14 @@ class TaxonPersistenceAdapterArrowContractTest {
   @Autowired
   private lateinit var taxonPersistenceAdapter: TaxonPersistenceAdapter
 
-  private fun taxonDtoInFixture(usageKey: Long) = TaxonDtoIn(
+  private fun taxonDtoInFixture(usageKey: Long, vernacularName: String? = null) = TaxonDtoIn(
       scientificName = ScientificNameDtoIn(full = "Papaver rhoeas L.", canonical = "Papaver rhoeas", authorship = "L."),
       lineage = listOf(
           TaxonRefDtoIn(key = 6L, name = "Plantae", rank = "KINGDOM"),
           TaxonRefDtoIn(key = 220L, name = "Papaveraceae", rank = "FAMILY"),
       ),
       gbifReference = GbifReferenceDtoIn(usageKey = usageKey, nubKey = usageKey, parentKey = null, acceptedKey = null),
+      vernacularName = vernacularName,
   )
 
   @Test
@@ -113,6 +116,34 @@ class TaxonPersistenceAdapterArrowContractTest {
           val result = taxonPersistenceAdapter.findById(Long.MAX_VALUE)
           assertThat(result.isRight()).isTrue()
           assertThat((result as Either.Right).value).isEqualTo(null)
+      }
+  }
+
+  @Test
+  fun `persists the French vernacular name and reads it back`() {
+      runBlocking {
+          val usageKey = 3170049L
+          val dto = taxonDtoInFixture(usageKey, vernacularName = "Coquelicot")
+
+          taxonPersistenceAdapter.handle(TaxonRegisteredEvent(taxonId = usageKey, taxonDto = dto))
+
+          val taxon = (taxonPersistenceAdapter.findById(usageKey) as Either.Right).value!!
+          assertThat(taxon.vernacularNames).hasSize(1)
+          assertThat(taxon.vernacularNames.first().name.value).isEqualTo("Coquelicot")
+          assertThat(taxon.vernacularNames.first().language).isEqualTo("fra")
+          assertThat(taxon.vernacularNames.first().preferred).isTrue()
+      }
+  }
+
+  @Test
+  fun `persists a taxon without any vernacular name`() {
+      runBlocking {
+          val usageKey = 3170050L
+
+          taxonPersistenceAdapter.handle(TaxonRegisteredEvent(taxonId = usageKey, taxonDto = taxonDtoInFixture(usageKey)))
+
+          val taxon = (taxonPersistenceAdapter.findById(usageKey) as Either.Right).value!!
+          assertThat(taxon.vernacularNames).isEmpty()
       }
   }
 }

@@ -5,6 +5,7 @@ import org.plantaludum.base.taxon.application.port.`in`.GetTaxonWithIdQuery
 import org.plantaludum.base.taxon.application.port.`in`.RegisterTaxonCommand
 import org.plantaludum.base.taxon.application.port.`in`.TaxonApi
 import org.plantaludum.base.taxon.application.port.out.FindTaxonPort
+import org.plantaludum.base.taxon.application.port.out.GbifVernacularNamePort
 import org.plantaludum.base.taxon.application.port.out.ObservationIngestionPort
 import org.plantaludum.base.taxon.application.port.out.TaxonEventPort
 import org.plantaludum.base.taxon.application.workflows.GetTaxonUseCase
@@ -22,9 +23,11 @@ class TaxonApiConfig {
     findTaxonPort: FindTaxonPort,
     taxonEventPort: TaxonEventPort,
     observationIngestionPort: ObservationIngestionPort,
+    gbifVernacularNamePort: GbifVernacularNamePort,
   ): ModuleApiRegistration<TaxonApi> {
     val getTaxonUseCase = GetTaxonUseCase(findTaxonPort)
-    val registerTaxonUseCase = RegisterTaxonUseCase(findTaxonPort, taxonEventPort, observationIngestionPort)
+    val registerTaxonUseCase =
+      RegisterTaxonUseCase(findTaxonPort, taxonEventPort, observationIngestionPort, gbifVernacularNamePort)
 
     return ModuleApiRegistry.register(TaxonApi::class, object : TaxonApi {
       override suspend fun getTaxonWithId(query: GetTaxonWithIdQuery) =

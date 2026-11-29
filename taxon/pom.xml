@@ -29,10 +29,31 @@
             <artifactId>observation-api</artifactId>
         </dependency>
 
+        <!--
+        GBIF reads live behind this module's own client (adapter.out.gbif): the vernaculaire
+        ingestion calls species.species.getNameUsageVernacularNames. Declared here rather than
+        borrowed from observation so the two contexts stay independent Maven boundaries.
+        -->
+        <dependency>
+            <groupId>org.plantaludum.gbif</groupId>
+            <artifactId>gbif-api-kotlin-sdk-jvm</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.jetbrains.kotlinx</groupId>
+            <artifactId>kotlinx-serialization-json-jvm</artifactId>
+        </dependency>
+
         <dependency>
             <groupId>org.plantaludum</groupId>
             <artifactId>common</artifactId>
             <type>test-jar</type>
+            <scope>test</scope>
+        </dependency>
+        <!-- Ktor MockEngine backs the GBIF vernacular ACL test (same version as observation). -->
+        <dependency>
+            <groupId>io.ktor</groupId>
+            <artifactId>ktor-client-mock-jvm</artifactId>
+            <version>3.2.3</version>
             <scope>test</scope>
         </dependency>
     </dependencies>

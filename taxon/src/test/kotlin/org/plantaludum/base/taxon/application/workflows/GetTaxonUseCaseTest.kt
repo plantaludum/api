@@ -14,17 +14,22 @@ import org.plantaludum.base.taxon.domain.GbifReference
 import org.plantaludum.base.taxon.domain.Lineage
 import org.plantaludum.base.taxon.domain.RegisteredTaxon
 import org.plantaludum.base.taxon.domain.ScientificName
+import org.plantaludum.base.taxon.domain.VernacularName
 
 class GetTaxonUseCaseTest {
 
-  private fun aTaxon(id: Long, usageKey: Long) = either {
+  private fun aTaxon(id: Long, usageKey: Long, vernacularNames: List<VernacularName> = emptyList()) = either {
     RegisteredTaxon.of(
       id = id,
       scientificName = ScientificName.of("Papaver rhoeas L.", "Papaver rhoeas", "L."),
       lineage = Lineage.of(emptyList()),
       gbifReference = GbifReference.of(usageKey),
+      vernacularNames = vernacularNames,
     )
   }.getOrNull()!!
+
+  private fun frenchName(name: String, preferred: Boolean = false) =
+    either { VernacularName.of(name, preferred = preferred) }.getOrNull()!!
 
   @Test
   fun `returns the taxon when found`() {
@@ -70,6 +75,42 @@ class GetTaxonUseCaseTest {
       result.fold(
         { assertThat(it).isInstanceOf(TaxonNotFoundError::class) },
         { throw AssertionError("expected TaxonNotFoundError, got success") },
+      )
+    }
+  }
+
+  @Test
+  fun `exposes the preferred French vernacular name`() {
+    runBlocking {
+      val findTaxonPort = FakeFindTaxonPort()
+      findTaxonPort.seed(
+        aTaxon(
+          id = 1L,
+          usageKey = 3170048L,
+          vernacularNames = listOf(frenchName("Coquelicot"), frenchName("Pavot", preferred = true)),
+        ),
+      )
+
+      val result = GetTaxonUseCase(findTaxonPort).execute(GetTaxonWithIdQuery(taxonId = 1L))
+
+      result.fold(
+        { throw AssertionError("expected a taxon, got error $it") },
+        { assertThat(it.taxonDto.vernacularName).isEqualTo("Pavot") },
+      )
+    }
+  }
+
+  @Test
+  fun `exposes a null vernacular name when no French name is known`() {
+    runBlocking {
+      val findTaxonPort = FakeFindTaxonPort()
+      findTaxonPort.seed(aTaxon(id = 1L, usageKey = 3170048L))
+
+      val result = GetTaxonUseCase(findTaxonPort).execute(GetTaxonWithIdQuery(taxonId = 1L))
+
+      result.fold(
+        { throw AssertionError("expected a taxon, got error $it") },
+        { assertThat(it.taxonDto.vernacularName).isEqualTo(null) },
       )
     }
   }

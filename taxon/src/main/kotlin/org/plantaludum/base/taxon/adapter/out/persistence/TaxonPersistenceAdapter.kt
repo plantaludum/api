@@ -16,6 +16,7 @@ import org.plantaludum.base.taxon.domain.ScientificName
 import org.plantaludum.base.taxon.domain.Taxon
 import org.plantaludum.base.taxon.domain.TaxonRank
 import org.plantaludum.base.taxon.domain.TaxonRef
+import org.plantaludum.base.taxon.domain.VernacularName
 import org.plantaludum.common.ext.withContextIO
 import org.plantaludum.common.ext.workflowBoundary
 import org.plantaludum.common.types.ValidationErrors
@@ -66,7 +67,11 @@ internal class TaxonPersistenceAdapter(
             val scientificName = ScientificName.of(scientificNameFull, scientificNameCanonical, scientificNameAuthorship)
             val lineage = Lineage.of(ancestors.map { TaxonRef.of(it.key, it.name, TaxonRank.valueOf(it.rank)) })
             val gbifReference = GbifReference.of(id!!, gbifNubKey, gbifParentKey, gbifAcceptedKey)
-            RegisteredTaxon.of(id, scientificName, lineage, gbifReference)
+            // `Set` iteration order is not part of the contract: sort by language so the domain
+            // list (and therefore the exposed name) is identical on every read and environment.
+            val names = vernacularNames.sortedBy { it.language }
+                .map { VernacularName.of(it.name, it.language, it.preferred) }
+            RegisteredTaxon.of(id, scientificName, lineage, gbifReference, names)
         }.mapLeft { WorkflowValidationError(it) }
 
     private fun TaxonDtoIn.toEntity(id: Long): TaxonEntity = TaxonEntity(
@@ -78,5 +83,12 @@ internal class TaxonPersistenceAdapter(
         gbifParentKey = gbifReference.parentKey,
         gbifAcceptedKey = gbifReference.acceptedKey,
         ancestors = lineage.map { TaxonAncestorRecord(it.key, it.name, it.rank) }.toSet(),
+        // The DTO carries at most one vernacular name, and EXP-01 stores exactly that one: the
+        // single French name exposed to clients. Entering it means it is the taxon's chosen name,
+        // hence `preferred = true` (GBIF's own flag is resolved upstream, in the ACL, and cannot
+        // survive the single-name DTO).
+        vernacularNames = vernacularName?.let {
+            setOf(TaxonVernacularNameRecord(language = VernacularName.FRENCH, name = it, preferred = true))
+        } ?: emptySet(),
     )
 }

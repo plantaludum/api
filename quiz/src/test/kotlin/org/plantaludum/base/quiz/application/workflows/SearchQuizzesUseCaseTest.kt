@@ -94,12 +94,13 @@ private class FakeTaxonApi(private val taxa: Map<Long, TaxonDtoOut>) : TaxonApi 
     override suspend fun registerTaxon(command: RegisterTaxonCommand) = TODO()
 }
 
-private fun taxon(id: Long) = TaxonDtoOut(
+private fun taxon(id: Long, vernacularName: String? = null) = TaxonDtoOut(
     id = id, scientificName = "Taxon $id",
     classification = ClassificationDtoOut(
         kingdom = "Plantae", phylum = null, clazz = null, order = null, family = "Asteraceae", genus = "Bellis",
     ),
     gbifReference = GbifReferenceDtoOut(usageKey = id, nubKey = null, parentKey = null, acceptedKey = null),
+    vernacularName = vernacularName,
 )
 
 private fun media(url: String) = MediaDtoOut(
@@ -181,6 +182,30 @@ class SearchQuizzesUseCaseTest {
             assertThat(quizzes[0].species.first { it.taxonId == 1L }.taxon?.scientificName).isEqualTo("Taxon 1")
             assertThat(quizzes[0].species.first { it.taxonId == 3L }.taxon).isNull()
             assertThat(quizzes[1].species.first { it.taxonId == 2L }.taxon?.classification?.family).isEqualTo("Asteraceae")
+        }
+    }
+
+    @Test
+    fun `includeTaxon propagates the French vernacular name and leaves it null when unknown`() {
+        runBlocking {
+            val page = PagedResult(listOf(quizWithTaxa(1, 2, 3, 4)), 0, 20, 1)
+            val taxonApi = FakeTaxonApi(
+                mapOf(
+                    1L to taxon(1, vernacularName = "Coquelicot"),
+                    2L to taxon(2),
+                    3L to taxon(3),
+                    4L to taxon(4),
+                ),
+            )
+            val useCase = SearchQuizzesUseCase(
+                RecordingFindQuizPort(page), FakeFriendshipApi(emptyList()), FakeObservationApi(emptyMap()), taxonApi,
+            )
+
+            val result = useCase.execute(SearchQuizzesQuery(callerId = null, includeTaxon = true))
+
+            val taxa = result.getOrNull()!!.result.items[0].species.map { it.taxon }
+            assertThat(taxa.first { it?.id == 1L }?.vernacularName).isEqualTo("Coquelicot")
+            assertThat(taxa.first { it?.id == 2L }?.vernacularName).isNull()
         }
     }
 

@@ -20,6 +20,7 @@ class DependencyRuleTests {
       .incoming("in.web")
       .outgoing("out.persistence")
       .outgoing("out.module")
+      .outgoing("out.gbif")
       .and()
 
       .withApplicationLayer("application")

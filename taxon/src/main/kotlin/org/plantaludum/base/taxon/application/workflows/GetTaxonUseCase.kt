@@ -12,6 +12,7 @@ import org.plantaludum.base.taxon.application.port.`in`.TaxonNotFoundError
 import org.plantaludum.base.taxon.application.port.`in`.TaxonRetrievedEvent
 import org.plantaludum.base.taxon.application.port.out.FindTaxonPort
 import org.plantaludum.base.taxon.domain.Taxon
+import org.plantaludum.base.taxon.domain.preferredFrench
 import org.plantaludum.common.application.error.ApplicationError
 
 internal class GetTaxonUseCase(
@@ -48,5 +49,6 @@ internal class GetTaxonUseCase(
       parentKey = gbifReference.parentKey,
       acceptedKey = gbifReference.acceptedKey,
     ),
+    vernacularName = vernacularNames.preferredFrench()?.name?.value,
   )
 }

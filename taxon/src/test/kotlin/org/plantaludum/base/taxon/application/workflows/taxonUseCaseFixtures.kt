@@ -6,6 +6,7 @@ import org.plantaludum.base.taxon.application.port.`in`.TaxonEvent
 import org.plantaludum.base.taxon.application.port.`in`.TaxonRegisteredEvent
 import org.plantaludum.base.taxon.application.port.`in`.TaxonRetrievedEvent
 import org.plantaludum.base.taxon.application.port.out.FindTaxonPort
+import org.plantaludum.base.taxon.application.port.out.GbifVernacularNamePort
 import org.plantaludum.base.taxon.application.port.out.ObservationIngestionPort
 import org.plantaludum.base.taxon.application.port.out.TaxonEventPort
 import org.plantaludum.base.taxon.domain.Taxon
@@ -44,6 +45,21 @@ internal class FakeObservationIngestionPort(
 
   override suspend fun ingestSampleObservations(taxonId: Long, limit: Int): Either<WorkflowError, Int> {
     lastCall = taxonId
+    return result
+  }
+}
+
+/**
+ * Fake GBIF vernacular port: records every lookup so tests can prove that a supplied name short-
+ * circuits the call, and returns either a name, "no name", or a failure.
+ */
+internal class FakeGbifVernacularNamePort(
+  private val result: Either<WorkflowError, String?> = Either.Right(null),
+) : GbifVernacularNamePort {
+  val calls = mutableListOf<Long>()
+
+  override suspend fun findPreferredFrenchName(usageKey: Long): Either<WorkflowError, String?> {
+    calls += usageKey
     return result
   }
 }

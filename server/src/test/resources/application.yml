@@ -6,6 +6,14 @@ logging:
 common:
   mode: dev
 
+# No outbound GBIF in tests: taxon registration must degrade to "no vernacular name" quickly and
+# deterministically (connection refused on port 1), never depend on the network being reachable.
+taxon:
+  gbif:
+    base-url: http://127.0.0.1:1
+    connect-timeout-millis: 500
+    request-timeout-millis: 1000
+
 spring:
   reactor:
     context-propagation: auto
