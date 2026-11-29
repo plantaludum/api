@@ -144,7 +144,7 @@ internal class DemoQuizzesSeeder(
             jdbc.insert(
                 QuizEntity(
                     id = id,
-                    name = "Quiz ${faker.name.name()}",
+                    name = "Quiz ${faker.funnyName.name()}",
                     type = QuizType.USER_REGISTERED.name,
                     visibility = QuizVisibility.GLOBAL.name,
                     author = UuidGenerator.nextId(),
