@@ -1321,17 +1321,17 @@
         "type": "object",
         "description": "Error body returned by the API whenever a request fails.",
         "properties": {
+          "code": {
+            "type": "string",
+            "description": "Stable, machine-readable error code.",
+            "example": "TAXON_NOT_FOUND"
+          },
           "metadata": {
             "type": "object",
             "additionalProperties": {
               "type": "string"
             },
             "description": "Optional structured details keyed by name."
-          },
-          "code": {
-            "type": "string",
-            "description": "Stable, machine-readable error code.",
-            "example": "TAXON_NOT_FOUND"
           },
           "message": {
             "type": "string",

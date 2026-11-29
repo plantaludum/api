@@ -31,19 +31,19 @@ import kotlinx.serialization.encoding.*
 /**
  * Error body returned by the API whenever a request fails.
  *
- * @param metadata Optional structured details keyed by name.
  * @param code Stable, machine-readable error code.
+ * @param metadata Optional structured details keyed by name.
  * @param message Human-readable error summary.
  */
 @Serializable
 
 data class ApplicationError (
 
-    /* Optional structured details keyed by name. */
-    @SerialName(value = "metadata") @Required val metadata: kotlin.collections.Map<kotlin.String, kotlin.String>,
-
     /* Stable, machine-readable error code. */
     @SerialName(value = "code") @Required val code: kotlin.String,
+
+    /* Optional structured details keyed by name. */
+    @SerialName(value = "metadata") @Required val metadata: kotlin.collections.Map<kotlin.String, kotlin.String>,
 
     /* Human-readable error summary. */
     @SerialName(value = "message") @Required val message: kotlin.String
