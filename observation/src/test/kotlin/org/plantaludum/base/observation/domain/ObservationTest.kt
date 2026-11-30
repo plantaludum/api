@@ -24,6 +24,22 @@ class ObservationTest {
     )
   }.getOrNull()!!
 
+  private fun aCreditedImage(
+    url: String = "https://example.org/photo.jpg",
+    licenseType: LicenseType = LicenseType.CC_BY_NC,
+    rightsHolder: String? = null,
+    creator: String? = null,
+  ) = either {
+    MediaItem.of(
+      id = 1L,
+      taxonId = 1L,
+      type = MediaType.STILL_IMAGE,
+      url = url,
+      license = License(type = licenseType, rightsHolder = rightsHolder),
+      creator = creator,
+    )
+  }.getOrNull()!!
+
   private fun anObservation(id: Long = 1L, taxonId: Long = 1L, media: List<MediaItem> = listOf(aStillImage(taxonId))) = either {
     CachedObservation.of(
       id = id,
@@ -93,5 +109,26 @@ class ObservationTest {
     }.getOrNull()!!
 
     assertThat(verified.isVerified()).isTrue()
+  }
+
+  @Test
+  fun `attribution text credits the holder and the licence`() {
+    val image = aCreditedImage(licenseType = LicenseType.CC_BY_NC, creator = "Alexpttnt")
+
+    assertThat(image.attributionText()).isEqualTo("Alexpttnt — CC_BY_NC")
+  }
+
+  @Test
+  fun `attribution text omits an unknown licence`() {
+    val image = aCreditedImage(licenseType = LicenseType.UNKNOWN, creator = "Ed Dolphin")
+
+    assertThat(image.attributionText()).isEqualTo("Ed Dolphin")
+  }
+
+  @Test
+  fun `attribution text prefers the rights holder over the creator`() {
+    val image = aCreditedImage(rightsHolder = "Natural History Museum", creator = "A. Photographer")
+
+    assertThat(image.attributionText()).isEqualTo("Natural History Museum — CC_BY_NC")
   }
 }

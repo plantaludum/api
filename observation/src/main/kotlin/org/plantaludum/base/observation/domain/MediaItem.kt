@@ -35,7 +35,10 @@ internal class MediaItem private constructor(
 
     fun attributionText(): String {
         val holder = license.rightsHolder ?: creator ?: source ?: "Unknown"
-        return "$holder — ${license.type}"
+        // An UNKNOWN licence says nothing to the reader (GBIF omits the media licence on
+        // datasets that only carry one at occurrence/dataset level). Keep the credit
+        // readable — "Ed Dolphin", not "Ed Dolphin — UNKNOWN".
+        return if (license.type == LicenseType.UNKNOWN) holder else "$holder — ${license.type}"
     }
 
     companion object {
