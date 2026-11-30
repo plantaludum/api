@@ -26,6 +26,8 @@ observation:
       guard-ttl: 30d
       # A GBIF outage must not lock a taxon out for the full TTL.
       failed-retry-ttl: 1h
+      # Keep the cache small: previews need one image, listings load these rows per search.
+      max-observations-per-taxon: 10
 
   security:
     oauth2:

@@ -40,6 +40,7 @@ internal class RefreshTaxonMediaUseCase(
   private val mediaRefreshStatePort: MediaRefreshStatePort,
   private val guardTtl: Duration,
   private val failedRetryTtl: Duration,
+  private val maxCachedObservations: Int,
   private val clock: Clock,
 ) {
 
@@ -94,8 +95,12 @@ internal class RefreshTaxonMediaUseCase(
     val byGbifId = fetched.associateBy { it.gbifRef.gbifId }
     val cachedIds = cached.map { it.gbifRef.gbifId }.toSet()
 
-    // A: observations we have never seen that carry at least one reuse-permitting image.
-    val newOnes = fetched.filter { it.gbifRef.gbifId !in cachedIds && it.hasUsableMedia() }
+    // A: observations we have never seen that carry at least one reuse-permitting image, bounded
+    // by the per-taxon cache ceiling (previews need one image; C still sees the whole fetched page).
+    val missingSlots = (maxCachedObservations - cached.size).coerceAtLeast(0)
+    val newOnes = fetched
+      .filter { it.gbifRef.gbifId !in cachedIds && it.hasUsableMedia() }
+      .take(missingSlots)
     val addedResult: Either<WorkflowError, List<Observation>> =
       if (newOnes.isEmpty()) Either.Right(emptyList()) else observationEventPort.saveAll(newOnes)
     addedResult.leftOrNull()?.let { error ->

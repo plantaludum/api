@@ -44,6 +44,7 @@ class ObservationApiConfig {
       mediaRefreshStatePort = mediaRefreshStatePort,
       guardTtl = enrichmentProperties.media.guardTtl,
       failedRetryTtl = enrichmentProperties.media.failedRetryTtl,
+      maxCachedObservations = enrichmentProperties.media.maxObservationsPerTaxon,
       clock = clock,
     )
 

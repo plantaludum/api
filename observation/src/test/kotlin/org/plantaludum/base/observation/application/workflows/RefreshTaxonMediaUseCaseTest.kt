@@ -66,6 +66,7 @@ class RefreshTaxonMediaUseCaseTest {
     mediaRefreshStatePort = state,
     guardTtl = Duration.ofDays(30),
     failedRetryTtl = Duration.ofHours(1),
+    maxCachedObservations = 10,
     clock = clock,
   )
 
@@ -84,6 +85,36 @@ class RefreshTaxonMediaUseCaseTest {
       assertThat(event.observationsAdded).isEqualTo(2)
       assertThat(store.findByTaxonId(1L).getOrNull()!!).hasSize(2)
       assertThat(state.recorded.single().outcome).isEqualTo(RefreshOutcome.REFRESHED)
+    }
+  }
+
+  @Test
+  fun `caps new observations at the per-taxon cache ceiling`() {
+    runBlocking {
+      val store = FakeObservationStore()
+      val state = FakeMediaRefreshStatePort()
+      val gbif = FakeGbifOccurrenceClientPort(result = Either.Right((1L..20L).map { anObservation(it) }))
+
+      val event = useCase(gbif, store, state).execute(RefreshTaxonMediaCommand(taxonId = 1L)).getOrNull()!!
+
+      assertThat(event.observationsAdded).isEqualTo(10)
+      assertThat(store.findByTaxonId(1L).getOrNull()!!).hasSize(10)
+    }
+  }
+
+  @Test
+  fun `does not add observations when the cache is already full`() {
+    runBlocking {
+      val store = FakeObservationStore().apply { (1L..10L).forEach { seed(anObservation(it, id = it)) } }
+      val state = FakeMediaRefreshStatePort()
+      val gbif = FakeGbifOccurrenceClientPort(
+        result = Either.Right((1L..15L).map { anObservation(it) }),
+      )
+
+      val event = useCase(gbif, store, state).execute(RefreshTaxonMediaCommand(taxonId = 1L)).getOrNull()!!
+
+      assertThat(event.observationsAdded).isEqualTo(0)
+      assertThat(store.findByTaxonId(1L).getOrNull()!!).hasSize(10)
     }
   }
 
