@@ -171,3 +171,23 @@ Contrat/DTO avant contrôleurs avant tests ; domaine avant migration avant persi
 - Ne jamais éditer `sdk/specs/api-docs.json` à la main : passer par `generate.sh`.
 - T054 et T060/T062 exigent un environnement (Postgres migré, API démarrée, accès GitHub Packages) : à exécuter en implémentation, pas en phase spec.
 - Les tâches `[mobile]` (UI, Room, TTL 30 j, LRU, états, i18n) restent dans `mobile/specs/001-parcourir-quiz-disponibles/tasks.md`.
+
+## Flow-back — rattrapage d'enrichissement (2026-11-30)
+
+Branche `feat/enrichment-refresh` (API), non mergée. Elle lève les dettes
+d'enrichissement constatées en re-validation EXP-01, sans toucher au contrat
+HTTP ni au SDK :
+
+- **V4/V5 (vernaculaire)** : `./enrich vernacular` complète les noms FR manquants
+  (22 taxons nommés au lieu de 8 sur la base de dev) ; un top-up asynchrone borné
+  (max 3 taxons/requête, single-flight, garde 7 j / 1 h) rafraîchit aussi les
+  taxons sans nom au fil des `search`/`feed`, sans retarder la réponse.
+- **BUG 5 (attribution/licence)** : `./enrich media` répare les licences connues
+  (417 `UNKNOWN` → 1) et la règle « une licence connue n'est jamais dégradée »
+  s'applique aux refreshs suivants.
+- **Aperçus manquants** : les 16 lignes `quiz_species` sans observation ont une
+  observation (plafond 10/taxon), donc une image d'aperçu quand GBIF en a une.
+- Aucun changement d'OpenAPI/SDK ; endpoints et DTO mobile inchangés.
+- Exploitation : `docs/enrichment.md`. La re-validation mobile doit vider le
+  cache Room (entrée taxon fraîche < 30 j servie à la place du payload).
+

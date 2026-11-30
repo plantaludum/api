@@ -16,7 +16,7 @@ Liquibase's job (see `docs/liquibase-notes.md`); seeders only touch data.
 ## CLI
 
 Prerequisite: the target Postgres is running and migrated
-(`mvn -pl server liquibase:update`, or the `dev/` docker-compose stack).
+(`mvn -N liquibase:update`, or the `dev/` docker-compose stack).
 
 ```
 ./seed status                         # list dev seeders, applied vs pending
@@ -59,3 +59,11 @@ for DEV data). `up()` builds valid data — either straight as entities or via t
 module's domain factories/workflows when invariant enforcement matters; make
 `down()` remove exactly what `up()` created (deterministic ids help). Reference
 other modules only through their `*-api` contracts.
+
+## See also
+
+- `docs/enrichment.md` — `./enrich` maintenance CLI (media backfill, licence
+  repair, French vernacular names), its anti-retry guards and the read-path
+  vernacular top-up. Seeders create data; `./enrich` repairs data already in
+  the database.
+

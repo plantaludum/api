@@ -635,7 +635,7 @@ The point is simple: the architecture should be difficult to violate accidentall
 
 2. Apply the schema with Liquibase. The connection settings live in `liquibase.properties` (database `plantaludum`, user `plantaludum`, port `5455`):
    ```
-   mvn -pl server liquibase:update
+   mvn -N liquibase:update
    ```
 
    Spring Boot does not run Liquibase at startup, so `spring.liquibase.change-log` in `application.yml` is inert; migrations are applied by the Maven plugin or by the tests themselves. See `docs/liquibase-notes.md` for the details.
