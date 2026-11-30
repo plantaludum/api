@@ -1,6 +1,7 @@
 package org.plantaludum.base.server
 
 import org.plantaludum.base.server.config.ServerConfig
+import org.plantaludum.base.server.enrich.EnrichCommand
 import org.plantaludum.base.server.seeder.SeedCommand
 import org.plantaludum.base.server.seeder.SeedShell
 import org.springframework.boot.Banner
@@ -22,6 +23,9 @@ fun main(args: Array<String>) {
   if (args.firstOrNull() == "seed") {
     exitProcess(runSeedCli(args.copyOfRange(1, args.size)))
   }
+  if (args.firstOrNull() == "enrich") {
+    exitProcess(runEnrichCli(args.copyOfRange(1, args.size)))
+  }
 
   val parent = SpringApplicationBuilder()
     .parent(PlantaludumApplication::class.java, ServerConfig::class.java)
@@ -41,14 +45,8 @@ fun main(args: Array<String>) {
 private fun runSeedCli(seedArgs: Array<String>): Int {
   val verbose = seedArgs.any { it == "-v" || it == "--verbose" }
   val cliArgs = seedArgs.filterNot { it == "-v" || it == "--verbose" }.toTypedArray()
-  val profiles = if (verbose) arrayOf("cli") else arrayOf("cli", "cli-quiet")
 
-  val builder = SpringApplicationBuilder(PlantaludumApplication::class.java, ServerConfig::class.java)
-    .web(WebApplicationType.NONE)
-    .profiles(*profiles)
-  if (!verbose) builder.bannerMode(Banner.Mode.OFF)
-
-  builder.run().use { context ->
+  cliApplicationBuilder(verbose).run().use { context ->
     val factory = context.getBean(CommandLine.IFactory::class.java)
     if (cliArgs.firstOrNull() == "shell") {
       return context.getBean(SeedShell::class.java).run()
@@ -56,4 +54,28 @@ private fun runSeedCli(seedArgs: Array<String>): Int {
     val command = context.getBean(SeedCommand::class.java)
     return CommandLine(command, factory).execute(*cliArgs)
   }
+}
+
+/**
+ * Boots the same module graph as `seed`, for the `enrich` maintenance operations. No interactive
+ * shell: these are batch commands meant to be read in CI/cron logs.
+ */
+private fun runEnrichCli(enrichArgs: Array<String>): Int {
+  val verbose = enrichArgs.any { it == "-v" || it == "--verbose" }
+  val cliArgs = enrichArgs.filterNot { it == "-v" || it == "--verbose" }.toTypedArray()
+
+  cliApplicationBuilder(verbose).run().use { context ->
+    val factory = context.getBean(CommandLine.IFactory::class.java)
+    val command = context.getBean(EnrichCommand::class.java)
+    return CommandLine(command, factory).execute(*cliArgs)
+  }
+}
+
+private fun cliApplicationBuilder(verbose: Boolean): SpringApplicationBuilder {
+  val profiles = if (verbose) arrayOf("cli") else arrayOf("cli", "cli-quiet")
+  val builder = SpringApplicationBuilder(PlantaludumApplication::class.java, ServerConfig::class.java)
+    .web(WebApplicationType.NONE)
+    .profiles(*profiles)
+  if (!verbose) builder.bannerMode(Banner.Mode.OFF)
+  return builder
 }

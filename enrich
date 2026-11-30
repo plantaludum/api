@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+# Thin wrapper around the enrichment operations CLI: `./enrich status|media ...`.
+# Prerequisites: the target Postgres is up and its schema is migrated
+# (`./dev` docker-compose stack + `mvn -pl server liquibase:update`), exactly like `./seed`.
+# Backfills are executions, never committed data; see docs/enrichment.md.
+set -euo pipefail
+
+jar() { ls server/target/server-*.jar 2>/dev/null | grep -v -- '-sources' | head -n1; }
+
+JAR="$(jar || true)"
+if [[ -z "${JAR}" ]]; then
+  echo "Building server jar..." >&2
+  mvn -q -pl server -am package -DskipTests
+  JAR="$(jar)"
+fi
+
+exec java -jar "${JAR}" enrich "$@"
