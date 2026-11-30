@@ -25,12 +25,15 @@ import org.plantaludum.base.observation.domain.MediaItem
 import org.plantaludum.base.observation.domain.MediaReusePolicy
 import org.plantaludum.base.observation.domain.MediaType
 import org.plantaludum.base.observation.domain.Observation
+import org.plantaludum.common.enrichment.RefreshAttempt
+import org.plantaludum.common.enrichment.RefreshOutcome
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.autoconfigure.EnableAutoConfiguration
 import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
 import org.springframework.data.jdbc.repository.config.EnableJdbcRepositories
+import org.springframework.jdbc.core.simple.JdbcClient
 import org.springframework.test.context.DynamicPropertyRegistry
 import org.springframework.test.context.DynamicPropertySource
 import org.testcontainers.containers.PostgreSQLContainer
@@ -48,6 +51,12 @@ internal class TestPersistenceConfig {
   @Bean
   fun observationPersistenceAdapter(observationRepository: ObservationRepository): ObservationPersistenceAdapter =
     ObservationPersistenceAdapter(observationRepository)
+
+  @Bean
+  fun mediaRefreshStateAdapter(
+    taxonMediaRefreshRepository: TaxonMediaRefreshRepository,
+    jdbcClient: JdbcClient,
+  ): MediaRefreshStateAdapter = MediaRefreshStateAdapter(taxonMediaRefreshRepository, jdbcClient)
 }
 
 @Testcontainers
@@ -84,6 +93,9 @@ class ObservationPersistenceAdapterArrowContractTest {
 
   @Autowired
   private lateinit var observationPersistenceAdapter: ObservationPersistenceAdapter
+
+  @Autowired
+  private lateinit var mediaRefreshStateAdapter: MediaRefreshStateAdapter
 
   private fun observationFixture(gbifId: Long, taxonId: Long = 1L) = either {
     CachedObservation.of(
@@ -156,6 +168,51 @@ class ObservationPersistenceAdapterArrowContractTest {
       val result = observationPersistenceAdapter.findByGbifId(Long.MAX_VALUE)
       assertThat(result.isRight()).isTrue()
       assertThat((result as Either.Right).value).isNull()
+    }
+  }
+
+  @Test
+  fun `refreshAll keeps the observation id and replaces its media rows`() {
+    runBlocking {
+      val gbifId = 9100L
+      val taxonId = 503L
+      val saved = (observationPersistenceAdapter.saveAll(listOf(observationFixture(gbifId, taxonId))) as Either.Right).value.first()
+
+      val refreshedMedia = listOf(
+        either {
+          MediaItem.of(
+            id = 0L,
+            taxonId = taxonId,
+            type = MediaType.STILL_IMAGE,
+            url = "https://example.org/$gbifId.jpg",
+            license = License(type = LicenseType.CC_BY_NC, rightsHolder = "new-holder"),
+          )
+        }.getOrNull()!!,
+      )
+      val result = observationPersistenceAdapter.refreshAll(listOf(saved.withMedia(refreshedMedia)))
+      assertThat(result.isRight()).isTrue()
+
+      val reread = (observationPersistenceAdapter.findByGbifId(gbifId) as Either.Right).value!!
+      assertThat(reread.id.value).isEqualTo(saved.id.value)
+      assertThat(reread.media).hasSize(1)
+      assertThat(reread.media.first().license.type).isEqualTo(LicenseType.CC_BY_NC)
+      assertThat(reread.media.first().license.rightsHolder).isEqualTo("new-holder")
+    }
+  }
+
+  @Test
+  fun `records and reads back the media refresh attempt state`() {
+    runBlocking {
+      val at = java.time.Instant.parse("2026-11-30T10:00:00Z")
+      mediaRefreshStateAdapter.record(504L, at, RefreshOutcome.NOTHING_AT_SOURCE, 0, 2)
+        .onLeft { throw AssertionError("record failed: ${it.message}") }
+
+      val attempt = mediaRefreshStateAdapter.find(504L)
+        .onLeft { throw AssertionError("find failed: ${it.message}") }
+        .getOrNull()!!
+
+      assertThat(attempt.at).isEqualTo(at)
+      assertThat(attempt.outcome).isEqualTo(RefreshOutcome.NOTHING_AT_SOURCE)
     }
   }
 }

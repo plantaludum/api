@@ -1,0 +1,235 @@
+package org.plantaludum.base.observation.application.workflows
+
+import arrow.core.Either
+import arrow.core.raise.either
+import assertk.assertThat
+import assertk.assertions.hasSize
+import assertk.assertions.isEqualTo
+import kotlinx.coroutines.runBlocking
+import org.junit.jupiter.api.Test
+import org.plantaludum.base.observation.application.port.`in`.RefreshTaxonMediaCommand
+import org.plantaludum.base.observation.domain.CachedObservation
+import org.plantaludum.base.observation.domain.GbifReference
+import org.plantaludum.base.observation.domain.Identification
+import org.plantaludum.base.observation.domain.License
+import org.plantaludum.base.observation.domain.LicenseType
+import org.plantaludum.base.observation.domain.Location
+import org.plantaludum.base.observation.domain.MediaItem
+import org.plantaludum.base.observation.domain.MediaType
+import org.plantaludum.base.observation.domain.Observation
+import org.plantaludum.common.enrichment.RefreshAttempt
+import org.plantaludum.common.enrichment.RefreshOutcome
+import org.plantaludum.common.workflow.ServerError
+import java.time.Clock
+import java.time.Duration
+import java.time.Instant
+import java.time.ZoneOffset
+
+class RefreshTaxonMediaUseCaseTest {
+
+  private val now = Instant.parse("2026-11-30T12:00:00Z")
+  private val clock = Clock.fixed(now, ZoneOffset.UTC)
+  private fun anObservation(
+    gbifId: Long,
+    id: Long = 0L,
+    taxonId: Long = 1L,
+    licenseType: LicenseType = LicenseType.CC_BY,
+    url: String = "https://example.org/$gbifId.jpg",
+  ): Observation = either {
+    CachedObservation.of(
+      id = id,
+      taxonId = taxonId,
+      gbifRef = GbifReference.of(gbifId),
+      eventDate = java.time.LocalDate.of(2024, 5, 1),
+      location = Location(),
+      identification = Identification(),
+      media = listOf(
+        MediaItem.of(
+          id = 0L,
+          taxonId = taxonId,
+          type = MediaType.STILL_IMAGE,
+          url = url,
+          license = License(type = licenseType),
+        )
+      ),
+    )
+  }.getOrNull()!!
+
+  private fun useCase(
+    gbif: FakeGbifOccurrenceClientPort,
+    store: FakeObservationStore,
+    state: FakeMediaRefreshStatePort,
+  ) = RefreshTaxonMediaUseCase(
+    gbifOccurrenceClientPort = gbif,
+    findObservationPort = store,
+    observationEventPort = store,
+    mediaRefreshStatePort = state,
+    guardTtl = Duration.ofDays(30),
+    failedRetryTtl = Duration.ofHours(1),
+    clock = clock,
+  )
+
+  @Test
+  fun `adds observations for a taxon with an empty cache`() {
+    runBlocking {
+      val store = FakeObservationStore()
+      val state = FakeMediaRefreshStatePort()
+      val gbif = FakeGbifOccurrenceClientPort(
+        result = Either.Right(listOf(anObservation(1L), anObservation(2L))),
+      )
+
+      val event = useCase(gbif, store, state).execute(RefreshTaxonMediaCommand(taxonId = 1L)).getOrNull()!!
+
+      assertThat(event.outcome).isEqualTo(RefreshOutcome.REFRESHED)
+      assertThat(event.observationsAdded).isEqualTo(2)
+      assertThat(store.findByTaxonId(1L).getOrNull()!!).hasSize(2)
+      assertThat(state.recorded.single().outcome).isEqualTo(RefreshOutcome.REFRESHED)
+    }
+  }
+
+  @Test
+  fun `does not rewrite cached observations when nothing changed`() {
+    runBlocking {
+      val store = FakeObservationStore().apply { seed(anObservation(1L, id = 10L)) }
+      val state = FakeMediaRefreshStatePort()
+      val gbif = FakeGbifOccurrenceClientPort(result = Either.Right(listOf(anObservation(1L))))
+
+      val event = useCase(gbif, store, state).execute(RefreshTaxonMediaCommand(taxonId = 1L)).getOrNull()!!
+
+      assertThat(event.outcome).isEqualTo(RefreshOutcome.UP_TO_DATE)
+      assertThat(event.mediaLicensesUpdated).isEqualTo(0)
+      assertThat(store.refreshAllCalls).isEqualTo(0)
+    }
+  }
+
+  @Test
+  fun `repairs an unknown licence on a cached observation and keeps its id`() {
+    runBlocking {
+      val store = FakeObservationStore().apply { seed(anObservation(1L, id = 10L, licenseType = LicenseType.UNKNOWN)) }
+      val state = FakeMediaRefreshStatePort()
+      val gbif = FakeGbifOccurrenceClientPort(result = Either.Right(listOf(anObservation(1L, licenseType = LicenseType.CC_BY_NC))))
+
+      val event = useCase(gbif, store, state).execute(RefreshTaxonMediaCommand(taxonId = 1L)).getOrNull()!!
+
+      assertThat(event.outcome).isEqualTo(RefreshOutcome.REFRESHED)
+      assertThat(event.mediaLicensesUpdated).isEqualTo(1)
+      val refreshed = store.findByTaxonId(1L).getOrNull()!!.single()
+      assertThat(refreshed.id.value).isEqualTo(10L)
+      assertThat(refreshed.media.single().license.type).isEqualTo(LicenseType.CC_BY_NC)
+    }
+  }
+
+  @Test
+  fun `never degrades a known licence to unknown`() {
+    runBlocking {
+      val store = FakeObservationStore().apply { seed(anObservation(1L, id = 10L, licenseType = LicenseType.CC_BY)) }
+      val state = FakeMediaRefreshStatePort()
+      val gbif = FakeGbifOccurrenceClientPort(result = Either.Right(listOf(anObservation(1L, licenseType = LicenseType.UNKNOWN))))
+
+      val event = useCase(gbif, store, state).execute(RefreshTaxonMediaCommand(taxonId = 1L)).getOrNull()!!
+
+      assertThat(event.mediaLicensesUpdated).isEqualTo(0)
+      assertThat(store.findByTaxonId(1L).getOrNull()!!.single().media.single().license.type)
+        .isEqualTo(LicenseType.CC_BY)
+    }
+  }
+
+  @Test
+  fun `records nothing at source when GBIF has no usable media`() {
+    runBlocking {
+      val store = FakeObservationStore()
+      val state = FakeMediaRefreshStatePort()
+      val gbif = FakeGbifOccurrenceClientPort(result = Either.Right(emptyList()))
+
+      val event = useCase(gbif, store, state).execute(RefreshTaxonMediaCommand(taxonId = 1L)).getOrNull()!!
+
+      assertThat(event.outcome).isEqualTo(RefreshOutcome.NOTHING_AT_SOURCE)
+      assertThat(state.recorded.single().outcome).isEqualTo(RefreshOutcome.NOTHING_AT_SOURCE)
+    }
+  }
+
+  @Test
+  fun `skips a taxon whose guard has not elapsed without calling GBIF`() {
+    runBlocking {
+      val store = FakeObservationStore()
+      val state = FakeMediaRefreshStatePort().apply {
+        set(1L, RefreshAttempt(at = now.minus(Duration.ofDays(2)), outcome = RefreshOutcome.NOTHING_AT_SOURCE))
+      }
+      val gbif = FakeGbifOccurrenceClientPort(result = Either.Right(listOf(anObservation(1L))))
+
+      val event = useCase(gbif, store, state).execute(RefreshTaxonMediaCommand(taxonId = 1L)).getOrNull()!!
+
+      assertThat(event.outcome).isEqualTo(RefreshOutcome.SKIPPED_RECENT_ATTEMPT)
+      assertThat(gbif.calls).hasSize(0)
+    }
+  }
+
+  @Test
+  fun `force bypasses the guard`() {
+    runBlocking {
+      val store = FakeObservationStore()
+      val state = FakeMediaRefreshStatePort().apply {
+        set(1L, RefreshAttempt(at = now.minus(Duration.ofDays(2)), outcome = RefreshOutcome.NOTHING_AT_SOURCE))
+      }
+      val gbif = FakeGbifOccurrenceClientPort(result = Either.Right(listOf(anObservation(1L))))
+
+      val event = useCase(gbif, store, state)
+        .execute(RefreshTaxonMediaCommand(taxonId = 1L, force = true)).getOrNull()!!
+
+      assertThat(event.outcome).isEqualTo(RefreshOutcome.REFRESHED)
+      assertThat(gbif.calls.isNotEmpty()).isEqualTo(true)
+    }
+  }
+
+  @Test
+  fun `retries a recent failure much sooner than an empty answer`() {
+    runBlocking {
+      val store = FakeObservationStore()
+      val failed = FakeMediaRefreshStatePort().apply {
+        set(1L, RefreshAttempt(at = now.minus(Duration.ofHours(2)), outcome = RefreshOutcome.FAILED))
+      }
+      val gbif = FakeGbifOccurrenceClientPort(result = Either.Right(emptyList()))
+
+      val retried = useCase(gbif, store, failed).execute(RefreshTaxonMediaCommand(taxonId = 1L)).getOrNull()!!
+      assertThat(retried.outcome).isEqualTo(RefreshOutcome.NOTHING_AT_SOURCE)
+      assertThat(gbif.calls.isNotEmpty()).isEqualTo(true)
+
+      val emptyAnswered = FakeMediaRefreshStatePort().apply {
+        set(2L, RefreshAttempt(at = now.minus(Duration.ofDays(2)), outcome = RefreshOutcome.NOTHING_AT_SOURCE))
+      }
+      val skipped = useCase(gbif, store, emptyAnswered).execute(RefreshTaxonMediaCommand(taxonId = 2L)).getOrNull()!!
+      assertThat(skipped.outcome).isEqualTo(RefreshOutcome.SKIPPED_RECENT_ATTEMPT)
+    }
+  }
+
+  @Test
+  fun `reports a GBIF failure as an outcome instead of throwing`() {
+    runBlocking {
+      val store = FakeObservationStore().apply { seed(anObservation(1L, id = 10L)) }
+      val state = FakeMediaRefreshStatePort()
+      val gbif = FakeGbifOccurrenceClientPort(result = Either.Left(ServerError("gbif unavailable")))
+
+      val event = useCase(gbif, store, state).execute(RefreshTaxonMediaCommand(taxonId = 1L)).getOrNull()!!
+
+      assertThat(event.outcome).isEqualTo(RefreshOutcome.FAILED)
+      assertThat(state.recorded.single().outcome).isEqualTo(RefreshOutcome.FAILED)
+    }
+  }
+
+  @Test
+  fun `a second forced run with identical data rewrites nothing`() {
+    runBlocking {
+      val store = FakeObservationStore().apply { seed(anObservation(1L, id = 10L, licenseType = LicenseType.UNKNOWN)) }
+      val state = FakeMediaRefreshStatePort()
+      val gbif = FakeGbifOccurrenceClientPort(result = Either.Right(listOf(anObservation(1L, licenseType = LicenseType.CC_BY_NC))))
+
+      useCase(gbif, store, state).execute(RefreshTaxonMediaCommand(taxonId = 1L)).getOrNull()!!
+      val second = useCase(gbif, store, state)
+        .execute(RefreshTaxonMediaCommand(taxonId = 1L, force = true)).getOrNull()!!
+
+      assertThat(second.outcome).isEqualTo(RefreshOutcome.UP_TO_DATE)
+      assertThat(second.mediaLicensesUpdated).isEqualTo(0)
+      assertThat(store.refreshAllCalls).isEqualTo(1)
+    }
+  }
+}

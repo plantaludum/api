@@ -4,21 +4,31 @@ import arrow.core.Either
 import org.plantaludum.base.observation.application.port.out.FindMediaPort
 import org.plantaludum.base.observation.application.port.out.FindObservationPort
 import org.plantaludum.base.observation.application.port.out.GbifOccurrenceClientPort
+import org.plantaludum.base.observation.application.port.out.MediaRefreshStatePort
 import org.plantaludum.base.observation.application.port.out.ObservationEventPort
 import org.plantaludum.base.observation.domain.MediaItem
 import org.plantaludum.base.observation.domain.MediaReusePolicy
 import org.plantaludum.base.observation.domain.Observation
+import org.plantaludum.common.enrichment.RefreshAttempt
+import org.plantaludum.common.enrichment.RefreshOutcome
 import org.plantaludum.common.workflow.WorkflowError
 
 internal class FakeGbifOccurrenceClientPort(
   private val result: Either<WorkflowError, List<Observation>> = Either.Right(emptyList()),
+  /** Pages returned for offset >= limit, in order; a missing page is an empty page. */
+  private val subsequentPages: List<List<Observation>> = emptyList(),
 ) : GbifOccurrenceClientPort {
   var lastCall: Long? = null
     private set
+  val calls: MutableList<FetchCall> = mutableListOf()
 
-  override suspend fun fetchObservations(taxonId: Long, limit: Int): Either<WorkflowError, List<Observation>> {
+  data class FetchCall(val limit: Int, val offset: Int)
+
+  override suspend fun fetchObservations(taxonId: Long, limit: Int, offset: Int): Either<WorkflowError, List<Observation>> {
     lastCall = taxonId
-    return result
+    calls += FetchCall(limit, offset)
+    return if (offset == 0) result
+    else Either.Right(subsequentPages.getOrNull(offset / limit - 1) ?: emptyList())
   }
 }
 
@@ -64,5 +74,49 @@ internal class FakeObservationStore(
   override suspend fun saveAll(observations: List<Observation>): Either<WorkflowError, List<Observation>> {
     this.observations.addAll(observations)
     return Either.Right(observations)
+  }
+
+  var refreshAllCalls: Int = 0
+    private set
+
+  override suspend fun refreshAll(observations: List<Observation>): Either<WorkflowError, List<Observation>> {
+    refreshAllCalls++
+    observations.forEach { refreshed ->
+      val index = this.observations.indexOfFirst { it.id.value == refreshed.id.value }
+      if (index >= 0) this.observations[index] = refreshed else this.observations.add(refreshed)
+    }
+    return Either.Right(observations)
+  }
+}
+
+internal class FakeMediaRefreshStatePort : MediaRefreshStatePort {
+  data class Recorded(
+    val taxonId: Long,
+    val at: java.time.Instant,
+    val outcome: RefreshOutcome,
+    val observationsAdded: Int,
+    val mediaRefreshed: Int,
+  )
+
+  private val attempts = mutableMapOf<Long, RefreshAttempt>()
+  val recorded = mutableListOf<Recorded>()
+
+  fun set(taxonId: Long, attempt: RefreshAttempt) {
+    attempts[taxonId] = attempt
+  }
+
+  override suspend fun find(taxonId: Long): Either<WorkflowError, RefreshAttempt?> =
+    Either.Right(attempts[taxonId])
+
+  override suspend fun record(
+    taxonId: Long,
+    at: java.time.Instant,
+    outcome: RefreshOutcome,
+    observationsAdded: Int,
+    mediaRefreshed: Int,
+  ): Either<WorkflowError, Unit> {
+    attempts[taxonId] = RefreshAttempt(at = at, outcome = outcome)
+    recorded += Recorded(taxonId, at, outcome, observationsAdded, mediaRefreshed)
+    return Either.Right(Unit)
   }
 }

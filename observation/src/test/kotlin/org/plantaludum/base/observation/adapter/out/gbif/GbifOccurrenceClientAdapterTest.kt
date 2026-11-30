@@ -184,8 +184,67 @@ class GbifOccurrenceClientAdapterTest {
   }
 
   @Test
-  fun `restricts the GBIF query to reuse-permitting licenses`() {
+  fun `normalises textual licence labels, not only creative commons urls`() {
+    val body = """
+      {
+        "count": 1,
+        "endOfRecords": true,
+        "results": [
+          {
+            "key": 1,
+            "eventDate": "2024-05-01",
+            "occurrenceStatus": "PRESENT",
+            "license": "UNSPECIFIED",
+            "media": [
+              { "type": "StillImage", "identifier": "https://example.org/a.jpg", "license": "CC BY-NC 4.0" },
+              { "type": "StillImage", "identifier": "https://example.org/b.jpg", "license": "CC0 1.0" },
+              { "type": "StillImage", "identifier": "https://example.org/c.jpg", "license": "CC_BY_4_0" },
+              { "type": "StillImage", "identifier": "https://example.org/d.jpg", "license": "https://creativecommons.org/licenses/by-sa/4.0/deed.fr" },
+              { "type": "StillImage", "identifier": "https://example.org/e.jpg", "license": "All rights reserved" }
+            ]
+          }
+        ]
+      }
+    """.trimIndent()
+
+    runBlocking {
+      val result = adapterWithResponse(body).fetchObservations(taxonId = 42L, limit = 10)
+
+      val media = (result as Either.Right).value.first().media
+      assertThat(media.map { it.license.type }).isEqualTo(
+        listOf(
+          LicenseType.CC_BY_NC,
+          LicenseType.CC0,
+          LicenseType.CC_BY,
+          LicenseType.CC_BY_SA,
+          LicenseType.ALL_RIGHTS_RESERVED,
+        ),
+      )
+    }
+  }
+
+  @Test
+  fun `forwards the pagination offset to GBIF`() {
     var capturedUrl: io.ktor.http.Url? = null
+    val engine = MockEngine { request ->
+      capturedUrl = request.url
+      respond(
+        content = """{"count":0,"endOfRecords":true,"results":[]}""",
+        status = HttpStatusCode.OK,
+        headers = Headers.build { append(HttpHeaders.ContentType, "application/json") },
+      )
+    }
+
+    runBlocking {
+      GbifOccurrenceClientAdapter(GbifClient(engine = engine))
+        .fetchObservations(taxonId = 42L, limit = 10, offset = 20)
+    }
+
+    assertThat(capturedUrl!!.parameters["offset"]).isEqualTo("20")
+  }
+
+  @Test
+  fun `restricts the GBIF query to reuse-permitting licenses`() {    var capturedUrl: io.ktor.http.Url? = null
     val engine = MockEngine { request ->
       capturedUrl = request.url
       respond(

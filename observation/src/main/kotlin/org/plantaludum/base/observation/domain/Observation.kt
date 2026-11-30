@@ -36,6 +36,8 @@ internal sealed class Observation : ObservationFields {
     /** Images the app is allowed to re-display (see [MediaItem.isReusableImage]). */
     fun reusableImages(): List<MediaItem> = media.filter { it.isReusableImage() }
 
+    /** Same observation (same id, same GBIF identity) with its media list replaced by a refresh. */
+    abstract fun withMedia(media: List<MediaItem>): Observation
     fun primaryImage(): MediaItem? = images().firstOrNull()
     fun isVerified(): Boolean = identification.verificationStatus == VerificationStatus.VERIFIED
 
@@ -74,6 +76,8 @@ internal sealed class Observation : ObservationFields {
 
 /** Only lifecycle state so far — a cached mirror of a GBIF occurrence. */
 internal data class CachedObservation(private val data: ObservationData) : Observation(), ObservationFields by data {
+    override fun withMedia(media: List<MediaItem>): Observation = CachedObservation(data.copy(media = media))
+
     companion object {
         context(_: Raise<ValidationErrors>)
         fun of(

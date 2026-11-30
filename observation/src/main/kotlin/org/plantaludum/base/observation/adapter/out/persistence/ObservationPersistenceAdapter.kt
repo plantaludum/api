@@ -84,6 +84,15 @@ internal class ObservationPersistenceAdapter(
         }
     }
 
+    override suspend fun refreshAll(observations: List<Observation>): Either<WorkflowError, List<Observation>> = withContextIO {
+        either {
+            observations.map { observation ->
+                val saved = workflowBoundary { observationRepository.save(observation.toEntity(id = observation.id.value)) }
+                saved.toDomain().bind()
+            }
+        }
+    }
+
     private fun ObservationEntity.toDomain(): Either<WorkflowError, Observation> =
         either<ValidationErrors, Observation> {
             CachedObservation.of(
@@ -132,7 +141,8 @@ internal class ObservationPersistenceAdapter(
             )
         }
 
-    private fun Observation.toEntity(): ObservationEntity = ObservationEntity(
+    private fun Observation.toEntity(id: Long? = null): ObservationEntity = ObservationEntity(
+        id = id,
         taxonId = taxonId.value,
         gbifId = gbifRef.gbifId,
         datasetKey = gbifRef.datasetKey,

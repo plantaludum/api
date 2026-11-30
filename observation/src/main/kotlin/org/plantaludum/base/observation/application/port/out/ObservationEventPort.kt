@@ -11,4 +11,11 @@ import org.plantaludum.common.workflow.WorkflowError
  */
 internal interface ObservationEventPort {
     suspend fun saveAll(observations: List<Observation>): Either<WorkflowError, List<Observation>>
+
+    /**
+     * Updates already-persisted observations in place: each carries its existing id, so the row is
+     * updated (never re-inserted) and its media rows are replaced. Observation ids stay stable —
+     * `quiz_species_observation` references them.
+     */
+    suspend fun refreshAll(observations: List<Observation>): Either<WorkflowError, List<Observation>>
 }

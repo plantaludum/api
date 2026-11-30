@@ -11,5 +11,5 @@ import org.plantaludum.common.workflow.WorkflowError
  * separate value to pass or resolve.
  */
 internal interface GbifOccurrenceClientPort {
-    suspend fun fetchObservations(taxonId: Long, limit: Int): Either<WorkflowError, List<Observation>>
+    suspend fun fetchObservations(taxonId: Long, limit: Int, offset: Int = 0): Either<WorkflowError, List<Observation>>
 }

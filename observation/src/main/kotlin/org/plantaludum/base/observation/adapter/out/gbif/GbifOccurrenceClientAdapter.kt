@@ -34,7 +34,7 @@ internal class GbifOccurrenceClientAdapter(
     private val gbifClient: GbifClient,
 ) : GbifOccurrenceClientPort {
 
-    override suspend fun fetchObservations(taxonId: Long, limit: Int): Either<WorkflowError, List<Observation>> =
+    override suspend fun fetchObservations(taxonId: Long, limit: Int, offset: Int): Either<WorkflowError, List<Observation>> =
         withContextIO {
             either {
                 val response = try {
@@ -47,7 +47,7 @@ internal class GbifOccurrenceClientAdapter(
                         license = REUSABLE_LICENSES,
                         occurrenceStatus = SearchingOccurrencesApi.OccurrenceStatusSearchOccurrence.PRESENT,
                         limit = limit,
-                        offset = 0,
+                        offset = offset,
                     )
                 } catch (ex: CancellationException) {
                     throw ex
@@ -151,13 +151,16 @@ internal class GbifOccurrenceClientAdapter(
      */
     private fun licenseTypeFromUrl(raw: String?): LicenseType? {
         val s = raw?.trim()?.lowercase()?.ifBlank { null } ?: return null
+        // GBIF media licences arrive as free text: URLs, but also labels such as "CC BY-NC 4.0",
+        // "CC0 1.0" or "CC_BY_4_0". Normalise separators so one pattern set covers them all.
+        val normalized = s.replace('_', '-').replace(' ', '-')
         return when {
-            "publicdomain/zero" in s || "publicdomain/mark" in s -> LicenseType.CC0
-            "licenses/by-nc-sa" in s -> LicenseType.CC_BY_NC_SA
-            "licenses/by-nc" in s -> LicenseType.CC_BY_NC
-            "licenses/by-sa" in s -> LicenseType.CC_BY_SA
-            "licenses/by" in s -> LicenseType.CC_BY
-            "copyright" in s || "all rights reserved" in s -> LicenseType.ALL_RIGHTS_RESERVED
+            "publicdomain" in normalized || "cc0" in normalized -> LicenseType.CC0
+            "by-nc-sa" in normalized -> LicenseType.CC_BY_NC_SA
+            "by-nc" in normalized -> LicenseType.CC_BY_NC
+            "by-sa" in normalized -> LicenseType.CC_BY_SA
+            "licenses/by" in normalized || "cc-by" in normalized -> LicenseType.CC_BY
+            "copyright" in normalized || "all-rights-reserved" in normalized -> LicenseType.ALL_RIGHTS_RESERVED
             else -> null
         }
     }

@@ -25,3 +25,23 @@ data class IngestObservationsDtoOut(
     @get:Schema(description = "Number of observations newly ingested.", example = "10")
     val ingestedCount: Int,
 )
+
+@Schema(description = "Outcome of a guarded media refresh for one taxon.")
+data class TaxonMediaRefreshDtoOut(
+    @get:Schema(description = "Taxon the refresh ran for.", example = "5386231")
+    val taxonId: Long,
+    @get:Schema(
+        description = "Refresh outcome (REFRESHED, UP_TO_DATE, NOTHING_AT_SOURCE, " +
+            "SKIPPED_RECENT_ATTEMPT, FAILED).",
+        example = "REFRESHED",
+    )
+    val outcome: String,
+    @get:Schema(description = "Observations added to the cache.", example = "10")
+    val observationsAdded: Int,
+    @get:Schema(description = "Media rows whose licence metadata changed.", example = "3")
+    val mediaLicensesUpdated: Int,
+    @get:Schema(description = "Cached observations GBIF no longer returned.", example = "0")
+    val mediaNotRefreshed: Int,
+    @get:Schema(description = "Human-readable detail, when useful.", nullable = true)
+    val detail: String?,
+)

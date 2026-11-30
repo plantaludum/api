@@ -19,6 +19,14 @@ spring:
   liquibase:
     change-log: classpath:db/changelog/db.changelog-master.yaml
 
+observation:
+  enrichment:
+    media:
+      # GBIF media rarely change; the mobile cache is 30 days too.
+      guard-ttl: 30d
+      # A GBIF outage must not lock a taxon out for the full TTL.
+      failed-retry-ttl: 1h
+
   security:
     oauth2:
       resourceserver:

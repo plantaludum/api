@@ -133,3 +133,45 @@ databaseChangeLog:
             referencedTableName: observation
             referencedColumnNames: id
             onDelete: CASCADE
+
+  # Enrichment refresh (A media backfill / C licence repair): anti-retry state, one row per taxon
+  # whose media cache has been refreshed. No FK to taxon -- this is operational state about the
+  # observation cache, not a domain relation, and observation must not couple to taxon's schema.
+  - changeSet:
+      id: observation-2-media-refresh-state
+      author: celestin.besson
+      changes:
+        - createTable:
+            tableName: taxon_media_refresh
+            columns:
+              - column:
+                  name: taxon_id
+                  type: BIGINT
+                  constraints:
+                    primaryKey: true
+                    nullable: false
+              - column:
+                  name: last_attempt_at
+                  type: TIMESTAMP WITH TIME ZONE
+                  constraints:
+                    nullable: false
+              - column:
+                  name: last_outcome
+                  type: VARCHAR(30)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: last_observations_added
+                  type: INT
+                  constraints:
+                    nullable: false
+                    defaultValueNumeric: 0
+              - column:
+                  name: last_media_refreshed
+                  type: INT
+                  constraints:
+                    nullable: false
+                    defaultValueNumeric: 0
+      rollback:
+        - dropTable:
+            tableName: taxon_media_refresh

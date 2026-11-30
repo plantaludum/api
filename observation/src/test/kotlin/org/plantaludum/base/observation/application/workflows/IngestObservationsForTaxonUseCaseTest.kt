@@ -102,8 +102,32 @@ class IngestObservationsForTaxonUseCaseTest {
   }
 
   @Test
-  fun `propagates a gbif failure`() {
+  fun `pages past a batch that yielded too few usable observations`() {
     runBlocking {
+      val store = FakeObservationStore()
+      val gbif = FakeGbifOccurrenceClientPort(
+        result = Either.Right(
+          listOf(
+            anObservation(gbifId = 1L, licenseType = LicenseType.ALL_RIGHTS_RESERVED),
+            anObservation(gbifId = 2L, licenseType = LicenseType.ALL_RIGHTS_RESERVED),
+          ),
+        ),
+        subsequentPages = listOf(listOf(anObservation(gbifId = 3L))),
+      )
+      val useCase = IngestObservationsForTaxonUseCase(gbif, store, store)
+
+      val result = useCase.execute(IngestObservationsForTaxonCommand(taxonId = 1L, limit = 2))
+
+      result.fold(
+        { throw AssertionError("expected success, got error $it") },
+        { assertThat(it.ingestedCount).isEqualTo(1) },
+      )
+      assertThat(gbif.calls[1].offset).isEqualTo(2)
+    }
+  }
+
+  @Test
+  fun `propagates a gbif failure`() {    runBlocking {
       val store = FakeObservationStore()
       val gbif = FakeGbifOccurrenceClientPort(result = Either.Left(ServerError("gbif unavailable")))
       val useCase = IngestObservationsForTaxonUseCase(gbif, store, store)

@@ -33,6 +33,10 @@ internal class MediaItem private constructor(
     /** A still image the app is legally allowed to re-display: an image under a reuse-permitting license. */
     fun isReusableImage(): Boolean = isImage() && license.allowsReuse()
 
+    /** Same media item with a refreshed licence; identity (id/url/creator...) is preserved. */
+    fun withLicense(newLicense: License): MediaItem =
+        MediaItem(id, taxonId, type, url, format, title, creator, source, newLicense, createdDate)
+
     fun attributionText(): String {
         val holder = license.rightsHolder ?: creator ?: source ?: "Unknown"
         // An UNKNOWN licence says nothing to the reader (GBIF omits the media licence on

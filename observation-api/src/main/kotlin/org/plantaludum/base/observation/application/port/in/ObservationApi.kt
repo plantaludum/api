@@ -3,6 +3,7 @@ package org.plantaludum.base.observation.application.port.`in`
 import arrow.core.Either
 import org.plantaludum.common.application.error.ApplicationError
 import org.plantaludum.common.application.error.InfrastructureApplicationError
+import org.plantaludum.common.enrichment.RefreshOutcome
 import org.plantaludum.common.usecase.AppEvent
 import org.plantaludum.common.usecase.Command
 import org.plantaludum.common.usecase.Query
@@ -24,12 +25,34 @@ data class GetPreviewImagesForTaxaQuery(
     val taxonIds: List<Long>,
 ): Query
 
+/**
+ * Refreshes everything the observation cache knows about one taxon in a single GBIF pass:
+ * missing observations (media backfill) and the licences of already-cached media.
+ *
+ * [force] bypasses the anti-retry guard (operational control); it never bypasses the
+ * non-degradation rule that keeps a known licence from being replaced by an unknown one.
+ */
+data class RefreshTaxonMediaCommand(
+    val taxonId: Long,
+    val force: Boolean = false,
+): Command
+
 // Events
 sealed interface ObservationEvent
 
 data class ObservationsIngestedEvent(
     val taxonId: Long,
     val ingestedCount: Int,
+): AppEvent(), ObservationEvent
+
+data class TaxonMediaRefreshedEvent(
+    val taxonId: Long,
+    val outcome: RefreshOutcome,
+    val observationsAdded: Int = 0,
+    val mediaLicensesUpdated: Int = 0,
+    /** Cached observations that GBIF no longer returned in the refresh window. */
+    val mediaNotRefreshed: Int = 0,
+    val detail: String? = null,
 ): AppEvent(), ObservationEvent
 
 data class ImagesRetrievedEvent(
@@ -65,4 +88,12 @@ interface ObservationApi {
      * decorating listings (e.g. quiz search) without coupling their latency to GBIF.
      */
     suspend fun getPreviewImagesForTaxa(query: GetPreviewImagesForTaxaQuery): Either<ApplicationError, PreviewImagesRetrievedEvent>
+
+    /**
+     * Guarded refresh of one taxon's media cache. A single GBIF pass adds observations we do not
+     * have yet and re-parses the licences of those we do, so backfill (A) and licence repair (C)
+     * can never diverge. Failures are reported as [RefreshOutcome.FAILED] in the event, never as a
+     * thrown exception, so a batch caller can keep going.
+     */
+    suspend fun refreshTaxonMedia(command: RefreshTaxonMediaCommand): Either<ApplicationError, TaxonMediaRefreshedEvent>
 }
