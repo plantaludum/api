@@ -19,6 +19,12 @@ spring:
   liquibase:
     change-log: classpath:db/changelog/db.changelog-master.yaml
 
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          issuer-uri: http://localhost:8095/realms/plantaludum
+
 observation:
   enrichment:
     media:
@@ -39,12 +45,6 @@ taxon:
       # Bounded fire-and-forget top-up on search/feed reads (never blocks the response).
       top-up-enabled: true
       top-up-max-taxa: 3
-
-  security:
-    oauth2:
-      resourceserver:
-        jwt:
-          issuer-uri: http://localhost:8095/realms/plantaludum
 
 #  jackson:
 #    deserialization:
