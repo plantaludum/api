@@ -100,9 +100,11 @@ The licence parser now normalises GBIF's free-text forms (`CC BY-NC 4.0`,
 URLs.
 
 The existing admin endpoint `POST /api/v1/observations/taxa/{id}/ingest` now
-calls this refresh with `force = true` and returns
-`{taxonId, outcome, observationsAdded, mediaLicensesUpdated, mediaNotRefreshed, detail}`.
-It is not part of the mobile SDK.
+runs this refresh with `force = true` (so it also repairs cached licences). Its
+HTTP contract is intentionally unchanged — same `limit` parameter, same
+`ingestedCount` response — because the endpoint is present in the generated
+SDK; `limit` now bounds the number of new observations for that call. The
+richer outcome is available in the CLI output.
 
 ## Vernacular refresh (B)
 

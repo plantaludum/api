@@ -9,10 +9,10 @@ import io.swagger.v3.oas.annotations.responses.ApiResponse
 import io.swagger.v3.oas.annotations.tags.Tag
 import org.plantaludum.base.observation.adapter.`in`.web.V1ObservationPaths
 import org.plantaludum.base.observation.application.port.`in`.GetImagesForTaxonQuery
+import org.plantaludum.base.observation.application.port.`in`.IngestObservationsDtoOut
 import org.plantaludum.base.observation.application.port.`in`.MediaDtoOut
 import org.plantaludum.base.observation.application.port.`in`.ObservationApi
 import org.plantaludum.base.observation.application.port.`in`.RefreshTaxonMediaCommand
-import org.plantaludum.base.observation.application.port.`in`.TaxonMediaRefreshDtoOut
 import org.plantaludum.base.user.application.port.`in`.HasRole
 import org.plantaludum.common.application.error.ApplicationError
 import org.plantaludum.common.application.error.AuthorizationApplicationError
@@ -64,35 +64,35 @@ class ObservationController(
   /** Manual/forced refresh -- operational control, not something a regular user should trigger at will. */
   @Operation(
     operationId = "ingestTaxonObservations",
-    summary = "Refresh observations for a taxon",
-    description = "Forces a media refresh for a taxon: adds missing observations and re-parses cached " +
-      "media licences (bypasses the anti-retry guard). Admin only.",
+    summary = "Ingest observations for a taxon",
+    description = "Forces a best-effort pre-warm of a taxon's media cache from GBIF. Admin only.",
   )
   @ApiResponse(
     responseCode = "200",
-    description = "Refresh outcome and counters.",
-    content = [Content(schema = Schema(implementation = TaxonMediaRefreshDtoOut::class))],
+    description = "How many observations were ingested.",
+    content = [Content(schema = Schema(implementation = IngestObservationsDtoOut::class))],
+  )
+  @ApiResponse(
+    responseCode = "500",
+    description = "GBIF is unavailable (GBIF_UNAVAILABLE).",
+    content = [Content(schema = Schema(implementation = ApplicationError::class))],
   )
   @PostMapping(V1ObservationPaths.INGEST_OBSERVATIONS)
   @PreAuthorize(HasRole.ADMIN)
   suspend fun ingest(
     @Parameter(description = "Taxon id (GBIF usage key).", example = "5386231") @PathVariable taxonId: Long,
+    @Parameter(description = "Maximum number of observations to ingest.", example = "10")
+    @RequestParam(defaultValue = "10") limit: Int,
   ): ResponseEntity<*> =
-    observationApi.refreshTaxonMedia(RefreshTaxonMediaCommand(taxonId = taxonId, force = true))
+    // Same contract as before (the generated SDK exposes this endpoint), but the operation is now
+    // the guarded refresh with force = true: it can also repair cached licences. `limit` bounds
+    // the number of *new* observations for this call.
+    observationApi.refreshTaxonMedia(
+      RefreshTaxonMediaCommand(taxonId = taxonId, force = true, maxNewObservations = limit)
+    )
       .fold(
         { it.toErrorResponse() },
-        {
-          ResponseEntity.ok(
-            TaxonMediaRefreshDtoOut(
-              taxonId = it.taxonId,
-              outcome = it.outcome.name,
-              observationsAdded = it.observationsAdded,
-              mediaLicensesUpdated = it.mediaLicensesUpdated,
-              mediaNotRefreshed = it.mediaNotRefreshed,
-              detail = it.detail,
-            )
-          )
-        },
+        { ResponseEntity.ok(IngestObservationsDtoOut(taxonId = it.taxonId, ingestedCount = it.observationsAdded)) },
       )
 }
 

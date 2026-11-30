@@ -82,7 +82,15 @@ internal class RefreshTaxonMediaUseCase(
             detail = error.message,
           )
         },
-        { fetched -> applyRefresh(command.taxonId, cached, fetched, now) },
+        { fetched ->
+          applyRefresh(
+            taxonId = command.taxonId,
+            cached = cached,
+            fetched = fetched,
+            now = now,
+            ceiling = (command.maxNewObservations ?: maxCachedObservations).coerceAtLeast(0),
+          )
+        },
       )
     }
 
@@ -91,13 +99,14 @@ internal class RefreshTaxonMediaUseCase(
     cached: List<Observation>,
     fetched: List<Observation>,
     now: Instant,
+    ceiling: Int,
   ): TaxonMediaRefreshedEvent {
     val byGbifId = fetched.associateBy { it.gbifRef.gbifId }
     val cachedIds = cached.map { it.gbifRef.gbifId }.toSet()
 
     // A: observations we have never seen that carry at least one reuse-permitting image, bounded
     // by the per-taxon cache ceiling (previews need one image; C still sees the whole fetched page).
-    val missingSlots = (maxCachedObservations - cached.size).coerceAtLeast(0)
+    val missingSlots = (ceiling - cached.size).coerceAtLeast(0)
     val newOnes = fetched
       .filter { it.gbifRef.gbifId !in cachedIds && it.hasUsableMedia() }
       .take(missingSlots)

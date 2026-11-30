@@ -31,10 +31,14 @@ data class GetPreviewImagesForTaxaQuery(
  *
  * [force] bypasses the anti-retry guard (operational control); it never bypasses the
  * non-degradation rule that keeps a known licence from being replaced by an unknown one.
+ * [maxNewObservations] overrides the per-taxon ceiling of new observations for this call only
+ * (the admin ingestion endpoint keeps its historical `limit` parameter); null uses the configured
+ * ceiling.
  */
 data class RefreshTaxonMediaCommand(
     val taxonId: Long,
     val force: Boolean = false,
+    val maxNewObservations: Int? = null,
 ): Command
 
 // Events
