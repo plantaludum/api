@@ -22,6 +22,9 @@ import org.testcontainers.containers.PostgreSQLContainer
 @SpringBootTest(
   classes = [PlantaludumApplication::class, FakeSecurityConfig::class],
   webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
+  // Keep integration tests hermetic: the read-path vernacular top-up would otherwise call GBIF
+  // in the background whenever a search returns a taxon without a name.
+  properties = ["taxon.enrichment.vernacular.top-up-enabled=false"],
 )
 @TestMethodOrder(MethodOrderer.OrderAnnotation::class)
 open class BaseWebTest {
