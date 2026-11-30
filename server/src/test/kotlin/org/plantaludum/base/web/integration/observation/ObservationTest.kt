@@ -2,6 +2,7 @@ package org.plantaludum.base.web.integration.observation
 
 import assertk.assertThat
 import assertk.assertions.isGreaterThanOrEqualTo
+import assertk.assertions.isNotNull
 import io.restassured.path.json.JsonPath
 import org.junit.jupiter.api.Test
 import org.plantaludum.base.test.BaseWebTest
@@ -50,14 +51,15 @@ class ObservationTest : BaseWebTest() {
   }
 
   @Test
-  fun `admin can trigger ingestion and receive an ingested count`() {
+  fun `admin can trigger a media refresh and receive its outcome`() {
     val token = tokenFor("token-observation-admin", roles = listOf("ADMIN"))
 
-    val response = post("/api/v1/observations/taxa/$someTaxonId/ingest?limit=1", emptyMap<String, String>(), token)
+    val response = post("/api/v1/observations/taxa/$someTaxonId/ingest", emptyMap<String, String>(), token)
       .then()
       .statusCode(200)
       .extract()
 
-    assertThat(response.jsonPath().getInt("ingestedCount")).isGreaterThanOrEqualTo(0)
+    assertThat(response.jsonPath().getString("outcome")).isNotNull()
+    assertThat(response.jsonPath().getInt("observationsAdded")).isGreaterThanOrEqualTo(0)
   }
 }

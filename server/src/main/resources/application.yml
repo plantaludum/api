@@ -29,6 +29,17 @@ observation:
       # Keep the cache small: previews need one image, listings load these rows per search.
       max-observations-per-taxon: 10
 
+taxon:
+  enrichment:
+    vernacular:
+      # GBIF updates vernacular names on a weeks/months cadence.
+      guard-ttl: 7d
+      # A GBIF outage must not hide a name for a week.
+      failed-retry-ttl: 1h
+      # Bounded fire-and-forget top-up on search/feed reads (never blocks the response).
+      top-up-enabled: true
+      top-up-max-taxa: 3
+
   security:
     oauth2:
       resourceserver:

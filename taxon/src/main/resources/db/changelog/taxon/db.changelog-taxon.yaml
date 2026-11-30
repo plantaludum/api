@@ -123,3 +123,27 @@ databaseChangeLog:
       rollback:
         - dropTable:
             tableName: taxon_vernacular_name
+
+  # Enrichment refresh (B): anti-retry state of the vernacular lookup, on the taxon aggregate.
+  # Nullable on purpose -- no SQL backfill; "never attempted" is exactly NULL = due now.
+  # Rollback: drop the two columns.
+  - changeSet:
+      id: taxon-3-vernacular-lookup-state
+      author: celestin.besson
+      changes:
+        - addColumn:
+            tableName: taxon
+            columns:
+              - column:
+                  name: vernacular_lookup_at
+                  type: TIMESTAMP WITH TIME ZONE
+              - column:
+                  name: vernacular_lookup_outcome
+                  type: VARCHAR(30)
+      rollback:
+        - dropColumn:
+            tableName: taxon
+            columnName: vernacular_lookup_at
+        - dropColumn:
+            tableName: taxon
+            columnName: vernacular_lookup_outcome

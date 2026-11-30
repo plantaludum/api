@@ -23,6 +23,22 @@ class EnrichmentTargets(
         val taxaWithoutFrenchName: Int,
     )
 
+    /** Diagnostic: "never attempted" vs "nothing at the source" per refresh state. */
+    fun mediaRefreshStates(): Map<String, Int> = jdbcClient.sql(
+        "select last_outcome as state, count(*) as n from taxon_media_refresh group by 1 order by 1"
+    ).query { rs, _ -> rs.getString("state") to rs.getInt("n") }.list().toMap()
+
+    /** Diagnostic: outcomes recorded on the taxon rows (NULL = never attempted, not listed). */
+    fun vernacularLookupStates(): Map<String, Int> = jdbcClient.sql(
+        """
+        select vernacular_lookup_outcome as state, count(*) as n
+          from taxon
+         where vernacular_lookup_outcome is not null
+         group by 1
+         order by 1
+        """.trimIndent()
+    ).query { rs, _ -> rs.getString("state") to rs.getInt("n") }.list().toMap()
+
     /** A ∪ C: taxa with a quiz species but no cached observation, plus taxa with an unknown media licence. */
     fun mediaTargets(): List<Long> = jdbcClient.sql(
         """

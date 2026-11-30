@@ -119,6 +119,22 @@ class EnrichCliTest : SeederTestSupport() {
     }
 
     @Test
+    fun `vernacular dry-run lists a single requested taxon without refreshing it`() {
+        seedTaxon(99401)
+        val out = ByteArrayOutputStream()
+        val original = System.out
+        val exit = try {
+            System.setOut(PrintStream(out, true))
+            CommandLine(enrichCommand, factory).execute("vernacular", "--dry-run", "--taxon", "99401")
+        } finally {
+            System.setOut(original)
+        }
+
+        assertThat(exit).isEqualTo(0)
+        assertThat(out.toString()).contains("WOULD_REFRESH taxon=99401")
+    }
+
+    @Test
     fun `vernacular targets are the taxa without a French name`() {
         seedTaxon(99301)
         jdbcClient.sql(

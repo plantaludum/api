@@ -36,7 +36,7 @@ class GetTaxonUseCaseTest {
     runBlocking {
       val findTaxonPort = FakeFindTaxonPort()
       findTaxonPort.seed(aTaxon(id = 1L, usageKey = 3170048L))
-      val useCase = GetTaxonUseCase(findTaxonPort)
+      val useCase = GetTaxonUseCase(findTaxonPort, FakeVernacularNameTopUp())
 
       val result = useCase.execute(GetTaxonWithIdQuery(taxonId = 1L))
 
@@ -53,7 +53,7 @@ class GetTaxonUseCaseTest {
       val findTaxonPort = FakeFindTaxonPort()
       findTaxonPort.seed(aTaxon(id = 1L, usageKey = 3170048L))
       findTaxonPort.seed(aTaxon(id = 2L, usageKey = 3170049L))
-      val useCase = GetTaxonUseCase(findTaxonPort)
+      val useCase = GetTaxonUseCase(findTaxonPort, FakeVernacularNameTopUp())
 
       // id 99 is unknown -> absent from the result; duplicate ids collapse to one lookup.
       val result = useCase.executeBatch(GetTaxaWithIdsQuery(taxonIds = listOf(1L, 2L, 99L, 1L)))
@@ -68,7 +68,7 @@ class GetTaxonUseCaseTest {
   @Test
   fun `returns TaxonNotFoundError when missing`() {
     runBlocking {
-      val useCase = GetTaxonUseCase(FakeFindTaxonPort())
+      val useCase = GetTaxonUseCase(FakeFindTaxonPort(), FakeVernacularNameTopUp())
 
       val result = useCase.execute(GetTaxonWithIdQuery(taxonId = 99L))
 
@@ -76,6 +76,20 @@ class GetTaxonUseCaseTest {
         { assertThat(it).isInstanceOf(TaxonNotFoundError::class) },
         { throw AssertionError("expected TaxonNotFoundError, got success") },
       )
+    }
+  }
+
+  @Test
+  fun `batch requests a vernacular top-up only for taxa without a French name`() {
+    runBlocking {
+      val findTaxonPort = FakeFindTaxonPort()
+      findTaxonPort.seed(aTaxon(id = 1L, usageKey = 3170048L))
+      findTaxonPort.seed(aTaxon(id = 2L, usageKey = 3170049L, vernacularNames = listOf(frenchName("Pavot"))))
+      val topUp = FakeVernacularNameTopUp()
+
+      GetTaxonUseCase(findTaxonPort, topUp).executeBatch(GetTaxaWithIdsQuery(taxonIds = listOf(1L, 2L)))
+
+      assertThat(topUp.requests).isEqualTo(listOf(listOf(1L)))
     }
   }
 
@@ -91,7 +105,7 @@ class GetTaxonUseCaseTest {
         ),
       )
 
-      val result = GetTaxonUseCase(findTaxonPort).execute(GetTaxonWithIdQuery(taxonId = 1L))
+      val result = GetTaxonUseCase(findTaxonPort, FakeVernacularNameTopUp()).execute(GetTaxonWithIdQuery(taxonId = 1L))
 
       result.fold(
         { throw AssertionError("expected a taxon, got error $it") },
@@ -106,7 +120,7 @@ class GetTaxonUseCaseTest {
       val findTaxonPort = FakeFindTaxonPort()
       findTaxonPort.seed(aTaxon(id = 1L, usageKey = 3170048L))
 
-      val result = GetTaxonUseCase(findTaxonPort).execute(GetTaxonWithIdQuery(taxonId = 1L))
+      val result = GetTaxonUseCase(findTaxonPort, FakeVernacularNameTopUp()).execute(GetTaxonWithIdQuery(taxonId = 1L))
 
       result.fold(
         { throw AssertionError("expected a taxon, got error $it") },
