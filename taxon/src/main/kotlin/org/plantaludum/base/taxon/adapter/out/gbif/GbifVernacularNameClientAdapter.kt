@@ -68,6 +68,6 @@ internal class GbifVernacularNameClientAdapter(
 
     private companion object {
         /** GBIF caps the page size; 20 is plenty to find the French entry among the first names. */
-        const val VERNACULAR_NAME_LIMIT = 20
+        const val VERNACULAR_NAME_LIMIT = 100
     }
 }
