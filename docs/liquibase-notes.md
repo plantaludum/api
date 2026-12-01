@@ -146,10 +146,12 @@ boot (see above). Rollback drops the index first, then the extension, and never
 uses `CASCADE`: if another object starts depending on `pg_trgm`, the rollback
 must be revisited instead of dropping it out from under that object.
 
-The index expression is **`upper(name)`**, not `lower(name)`: tracing the
-prepared statement Spring Data emits for the case-insensitive filter shows
-`UPPER("quiz"."name") LIKE UPPER(?)`. An index on `lower(name)` would never be
-a candidate for that predicate.
+The index expression was **`upper(name)`**, not `lower(name)`: tracing the
+prepared statement Spring Data emitted for the case-insensitive filter showed
+`UPPER("quiz"."name") LIKE UPPER(?)`. An index on `lower(name)` would never have
+been a candidate. The post-review changeset `quiz-7` has since moved the index
+onto `plantaludum_unaccent(upper(name))` (next section), and `quiz-4` is no
+longer modified.
 
 ### If `CREATE EXTENSION` is refused on the target environment
 
@@ -169,4 +171,59 @@ is refused:
 
 Do not replace the extension with an application-level workaround; the filter
 semantics must stay identical with or without the index.
+
+## `unaccent` and the `plantaludum_unaccent` wrapper (EXP-02A post-review)
+
+`quiz-5-unaccent-extension` installs `unaccent`,
+`quiz-6-unaccent-dictionary-function` creates `plantaludum_unaccent(text)`, and
+`quiz-7-quiz-name-trgm-unaccent-index` moves `idx_quiz_name_trgm` onto
+`plantaludum_unaccent(upper(name)) gin_trgm_ops`. `quiz-3`/`quiz-4` are already
+executed in dev and stay untouched; the move happens in the new changeset,
+which drops and recreates the index. Rollback order is index, then function,
+then extension — never `CASCADE`.
+
+`unaccent()` is **STABLE**, so PostgreSQL refuses it in an index expression.
+The wrapper is the standard workaround:
+
+```sql
+CREATE OR REPLACE FUNCTION plantaludum_unaccent(value text)
+RETURNS text
+LANGUAGE sql
+IMMUTABLE STRICT PARALLEL SAFE
+SET search_path = pg_catalog, public
+AS $$
+  SELECT public.unaccent('public.unaccent'::regdictionary, value)
+$$;
+```
+
+Both the function and the dictionary are schema-qualified and the search path
+is pinned on the function, so the call cannot resolve to a different object
+depending on the caller's `search_path`.
+
+**The dictionary is frozen from here on.** Declaring the wrapper `IMMUTABLE`
+tells PostgreSQL the result only depends on the input; that is true only while
+`public.unaccent` (the text search dictionary) stays unchanged. Editing that
+dictionary — adding or changing mappings — silently invalidates the trigram
+index built on the wrapper. Any dictionary change must be paired with a
+`REINDEX` of `idx_quiz_name_trgm` (or a drop/recreate), in the same migration,
+and the index expression must stay in sync with the predicate in
+`QuizPersistenceAdapter`.
+
+The filter itself is a raw pre-query, because Spring Data Criteria cannot call
+a function:
+
+```sql
+SELECT id FROM quiz
+WHERE plantaludum_unaccent(upper(name))
+      LIKE '%' || plantaludum_unaccent(upper(:pattern)) || '%'
+```
+
+`escapeLike` still runs on the term before binding, so `%`, `_` and `\` stay
+literal; the `%` characters added by the concatenation stay wildcards.
+
+Migration privileges are the same as for `pg_trgm`: `unaccent` is trusted since
+PostgreSQL 13. If the extension or the wrapper cannot be created, the same
+fallback applies — the filter keeps working without accent folding (a soft
+degradation), and no deployment is blocked on it.
+
 

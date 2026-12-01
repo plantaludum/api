@@ -6,7 +6,7 @@
 
 **Note**: tranche `api` de la feature EXP-02A, **sans changement de contrat** (Q1=B côté mobile). Le mobile consomme le paramètre `name` déjà exposé par le SDK **0.2.0** ; **aucune** régénération/publication SDK n'est requise. Cette tranche est **indépendante du mobile** et le remplace le draft obsolète du kickoff (« paramètre `query` + taxon-api + SDK 0.3.0 », annulé par Q1=B).
 
-**Correctifs post-revue (2026-12-01, à implémenter — T100+)** : l'utilisateur a demandé « Utiliser unaccent dans la recherche ». Détail au **§Design E** (extension `unaccent` + wrapper IMMUTABLE + réalignement index/prédicat sur `plantaludum_unaccent(upper(name))` + pré-requête SQL brute ; changeSets additifs `quiz-5+`, contrat HTTP inchangé). Les §A–D ci-dessous décrivent l'état **implémenté** (échappement, `pg_trgm`, index `upper(name)`, EXPLAIN 200k, preuves) — ils ne sont pas à rejouer.
+**Correctifs post-revue (2026-12-01, implémentés — T100+)** : l'utilisateur a demandé « Utiliser unaccent dans la recherche ». Détail au **§Design E** (extension `unaccent` + wrapper IMMUTABLE + réalignement index/prédicat sur `plantaludum_unaccent(upper(name))` + pré-requête SQL brute ; changeSets additifs `quiz-5+`, contrat HTTP inchangé). Les §A–D ci-dessous décrivent l'état **implémenté** (échappement, `pg_trgm`, index `upper(name)`, EXPLAIN 200k, preuves) — ils ne sont pas à rejouer.
 
 ## Summary
 
@@ -134,7 +134,7 @@ sdk/                                                                      # INTA
 2. `sdk/specs/api-docs.json` inchangé ; `QuizSearchControllerTest` et `SearchQuizzesUseCaseTest` restent verts **sans modification de leurs assertions d'origine** (SC-002).
 3. Documentation : consigner le repli « privilèges refusés » et la décision EXPLAIN dans `docs/liquibase-notes.md` (addition) et dans le livrable de validation mobile.
 
-### E. Correctif post-revue — filtre `name` insensible aux accents (`unaccent`) (T100+, **à implémenter**)
+### E. Correctif post-revue — filtre `name` insensible aux accents (`unaccent`) (T100+, **implémenté**)
 
 > Décision utilisateur du 2026-12-01 : « Utiliser unaccent dans la recherche » — « espece » DOIT trouver « espèce ». Décisions de plan ci-dessous, **contestables à la relecture** ; chaque tranche garde le contrat HTTP inchangé.
 
@@ -218,7 +218,7 @@ sdk/                                                                      # INTA
 3. **C** — migration dev, `EXPLAIN` (200k), décision plans génériques consignée.
 4. **D** — preuve de contrat intact ; `mvn clean test` ; documentation du repli.
 
-**Correctifs post-revue (T100+, à implémenter)** :
+**Correctifs post-revue (T100+, implémentés)** :
 
 5. **E.1** — changeSets `quiz-5` (extension `unaccent`) puis `quiz-6` (wrapper IMMUTABLE).
 6. **E.2** — changeSet `quiz-7` (réalignement de l'index sur `plantaludum_unaccent(upper(name))`).
@@ -232,3 +232,12 @@ sdk/                                                                      # INTA
 - **Note utilisateur** (« Postgres FTS / pg_trgm / index optimisé ») : `pg_trgm` + index GIN trigram sur `quiz.name` + échappement des jokers ; **pas de `tsvector`** (une bascule FTS changerait la sémantique de correspondance du filtre publié) ; sémantique : sous-chaîne insensible à la casse.
 - **Correctif post-revue (2026-12-01)** : « Utiliser unaccent dans la recherche » → sémantique étendue : sous-chaîne insensible à la casse **et aux accents** (extension `unaccent` + wrapper IMMUTABLE + index/prédicat réalignés sur `plantaludum_unaccent(upper(name))`) ; contrat HTTP inchangé.
 - Q3/Q5/Q6 (debounce, cache, filtres) : **portés par `mobile`**, aucun impact API.
+
+### Résultats d'implémentation du correctif E (2026-12-01)
+
+- **Migrations dev** : `quiz-5`, `quiz-6`, `quiz-7` EXECUTED via `mvn -N liquibase:update`. Vérifié : `unaccent 1.1`, `plantaludum_unaccent` `provolatile = 'i'` avec `proconfig = {search_path=pg_catalog, public}`, index `idx_quiz_name_trgm` sur `plantaludum_unaccent(upper(name)) gin_trgm_ops`. `plantaludum_unaccent(upper('Espèces des prés')) = 'ESPECES DES PRES'`.
+- **EXPLAIN (base jetable 200 000 lignes, supprimée après)** :
+  - terme sélectif `%123457%` → `Bitmap Index Scan on idx_quiz_name_trgm` (plan literal **et** plan générique forcé) ;
+  - terme large `%e%` (100 % des lignes) → `Parallel Seq Scan` en plan literal ; en plan générique forcé, `Bitmap Index Scan` à 724 ms contre 179 ms. Dégradation des plans génériques sur terme pathologique.
+  - **Décision** : acceptation au volume MVP, pas de `force_custom_plan` (terme sélectif indexé, plans custom par défaut tant que pgjdbc n'a pas atteint son `prepareThreshold`) ; à réévaluer à l'échelle.
+- **Gate** : `mvn clean test` vert (302 tests + 3 ajoutés = 305, 0 échec) ; `sdk/` byte-identique.

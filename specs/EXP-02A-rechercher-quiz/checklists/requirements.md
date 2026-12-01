@@ -4,7 +4,7 @@
 **Created**: 2026-12-01
 **Updated**: 2026-12-01 (clarify résolu : Q1=B ; tranche réécrite en optimisation sans contrat ; plan + tasks écrits)
 **Feature**: [spec.md](../spec.md)
-**Statut**: implémentée (2026-12-01) — spec validée, `plan.md`/`tasks.md` exécutés, gates vertes, flow-back consigné. **Remplace** le draft conditionnel « `query` + taxon-api + SDK 0.3.0 » (obsolète avec Q1=B).
+**Statut**: implémentée (2026-12-01) — spec validée, `plan.md`/`tasks.md` exécutés (T001–T040 puis correctifs T100–T110), gates vertes, flow-back consigné. **Remplace** le draft conditionnel « `query` + taxon-api + SDK 0.3.0 » (obsolète avec Q1=B).
 
 ## Content Quality
 
@@ -38,9 +38,9 @@
 - **Risques documentés** : privilèges `CREATE EXTENSION` en production (repli FR-010), plans génériques des requêtes préparées vs extraction de trigrammes (décision lors de la vérification `EXPLAIN`), alignement de l'expression d'index sur le prédicat réellement émis (vérifié, pas supposé).
 - **Échappement = changement de comportement assumé** (les jokers `%`/`_` étaient avant des jokers SQL, défaut traité ici) : consigné en spec (FR-002, §Assumptions) pour le flow-back, pas de dérive silencieuse.
 - Chaîne : `specify` → `clarify` (résolu) → `plan` → `tasks` → auto-`analyze` (2026-12-01) → `implement` (2026-12-01, branche `feat/exp-02a-rechercher-quiz`).
-- **Flow-back d'implémentation** : le prédicat émis est `UPPER("quiz"."name") LIKE UPPER(?)` (tracé), donc l'index porte sur `upper(name)` et non `lower(name)` ; `EXPLAIN` sur 200 000 lignes montre l'index trigram utilisé pour un terme sélectif (y compris en plan générique forcé) et un seq scan légitime pour un terme non sélectif ; décision plans génériques = acceptation au volume MVP (pas de `force_custom_plan`) ; repli « privilèges refusés » documenté dans `docs/liquibase-notes.md` ; `sdk/` intact (aucune régénération).
+- **Flow-back d'implémentation (correctifs post-revue, 2026-12-01)** : filtre `name` insensible aux accents via `unaccent` + wrapper IMMUTABLE `plantaludum_unaccent` (dictionnaire qualifié, `search_path` épinglé, dictionnaire **gelé** — documenté dans `docs/liquibase-notes.md`) ; prédicat et index réalignés sur `plantaludum_unaccent(upper(name))` (changeSets additifs `quiz-5`/`quiz-6`/`quiz-7`, `quiz-3`/`quiz-4` intacts) ; pré-requête SQL brute avec `escapeLike` conservé ; EXPLAIN refait (sélectif → index, large → seq scan en plan custom, bitmap plus lent en plan générique) et décision plans génériques maintenue (acceptation MVP) ; `sdk/` byte-identique ; gates `mvn -pl quiz -am test` (58) et `mvn clean test` vertes.
 
-## Correctifs post-revue utilisateur (2026-12-01 — plan d'exécution, non implémentés)
+## Correctifs post-revue utilisateur (2026-12-01 — implémentés)
 
 - **« Utiliser unaccent dans la recherche »** : le filtre `name` devient **insensible aux accents** — nouveau **comportement attendu** (FR-012..FR-018), plus une limitation. Extension `unaccent` (changeSet `quiz-5`) + wrapper IMMUTABLE `search_path` épinglé (`quiz-6`) + prédicat en pré-requête SQL brute et index réaligné sur `plantaludum_unaccent(upper(name))` (`quiz-7`) ; `quiz-3`/`quiz-4` (exécutés en dev) **non modifiés** ; échappement des jokers conservé ; contrat HTTP inchangé ; tâches T100+.
 - L'entrée « Out of scope : normalisation d'accents » de la spec est **retirée** (l'utilisateur l'a ordonnée) ; les specs mobiles (FR-008, edge cases, contrat, quickstart) sont mises à jour en miroir.

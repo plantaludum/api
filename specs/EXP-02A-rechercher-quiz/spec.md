@@ -6,7 +6,7 @@
 
 **Created**: 2026-12-01
 
-**Status**: **Implémentée** sur `feat/exp-02a-rechercher-quiz` (2026-12-01 : échappement + `pg_trgm` + index `upper(name)` ; `mvn clean test` 302/0 ; SDK byte-identique) ; **correctifs post-revue utilisateur en plan d'exécution** (filtre `name` insensible aux accents via `unaccent`, tâches T100+). Toujours **sans changement de contrat** ; elle remplace le draft conditionnel du kickoff (« paramètre `query` + taxon-api + SDK 0.3.0 »), devenu **obsolète** avec Q1=B.
+**Status**: **Implémentée** sur `feat/exp-02a-rechercher-quiz` (2026-12-01 : échappement + `pg_trgm` + index `upper(name)` ; `mvn clean test` 302/0 ; SDK byte-identique) ; **correctifs post-revue utilisateur implémentés** (filtre `name` insensible aux accents via `unaccent`, T100+). Toujours **sans changement de contrat** ; elle remplace le draft conditionnel du kickoff (« paramètre `query` + taxon-api + SDK 0.3.0 »), devenu **obsolète** avec Q1=B.
 
 **Input**: User description: « EXP-02A — Rechercher un quiz, tranche API. Q1=B : la recherche porte sur le titre du quiz seul, via le filtre `name` existant ; aucun changement de contrat. Note utilisateur (directive technique) : "Utiliser Postgres FTS pour mettre en place la recherche. Utilise pg_trgm. Utilise un index optimisé." — interprétation retenue : optimiser le support serveur du filtrage `name` avec l'extension Postgres `pg_trgm` et un index GIN trigram sur la colonne de titre, **sémantique inchangée** (sous-chaîne insensible à la casse, pas de bascule `tsvector` qui changerait la correspondance), et corriger l'échappement des jokers `%`/`_` (dette confirmée par le kickoff). »
 
