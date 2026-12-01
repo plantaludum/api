@@ -88,7 +88,7 @@ internal class QuizPersistenceAdapter(
 
     private fun buildCriteria(criteria: QuizSearchCriteria, taxonQuizIds: Set<String>?): Criteria {
         val predicates = mutableListOf<Criteria>()
-        criteria.name?.let { predicates += where("name").like("%$it%").ignoreCase(true) }
+        criteria.name?.let { predicates += where("name").like("%${escapeLike(it)}%").ignoreCase(true) }
         criteria.visibility?.let { predicates += where("visibility").`is`(it) }
         criteria.type?.let { predicates += where("type").`is`(it.name) }
         criteria.authorId?.let { predicates += where("author").`is`(it) }
@@ -98,6 +98,14 @@ internal class QuizPersistenceAdapter(
         predicates += authorizationCriteria(criteria.callerId, criteria.friendIds)
         return predicates.reduce { acc, next -> acc.and(next) }
     }
+
+    /**
+     * Escapes the LIKE metacharacters so a user term matches literally. PostgreSQL's LIKE uses
+     * backslash as its default escape character, so no custom `ESCAPE` clause is needed; the
+     * backslash itself must be escaped first or it would double-escape the wildcards added after.
+     */
+    private fun escapeLike(term: String): String =
+        term.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
     /**
      * Mandatory visibility guard, ANDed onto every search: GLOBAL to anyone, plus the caller's own

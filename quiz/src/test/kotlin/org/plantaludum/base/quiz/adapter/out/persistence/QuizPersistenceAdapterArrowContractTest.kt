@@ -228,6 +228,45 @@ class QuizPersistenceAdapterArrowContractTest {
   }
 
   @Test
+  fun `search treats a percent sign in the name filter as literal text`() {
+    runBlocking {
+      persist(name = "100% fleurs", visibility = "GLOBAL", author = "author-a")
+      persist(name = "100 fleurs", visibility = "GLOBAL", author = "author-a")
+      persist(name = "1000 fleurs", visibility = "GLOBAL", author = "author-a")
+
+      // The full term matches only the quiz whose title really contains "100% fleurs".
+      val fullTerm = (quizPersistenceAdapter.search(criteria(name = "100% fleurs")) as Either.Right).value
+      assertThat(fullTerm.items.map { it.name.value }).containsExactly("100% fleurs")
+
+      // A bare "%" must not behave like "match everything": it stays a literal character.
+      val barePercent = (quizPersistenceAdapter.search(criteria(name = "100%")) as Either.Right).value
+      assertThat(barePercent.items.map { it.name.value }).containsExactly("100% fleurs")
+    }
+  }
+
+  @Test
+  fun `search treats an underscore in the name filter as literal text`() {
+    runBlocking {
+      persist(name = "Flegere_des pres", visibility = "GLOBAL", author = "author-a")
+      persist(name = "FlegereXdes pres", visibility = "GLOBAL", author = "author-a")
+
+      val result = (quizPersistenceAdapter.search(criteria(name = "_des")) as Either.Right).value
+      assertThat(result.items.map { it.name.value }).containsExactly("Flegere_des pres")
+    }
+  }
+
+  @Test
+  fun `search treats a backslash in the name filter as literal text without a SQL error`() {
+    runBlocking {
+      persist(name = """Chemin\foret""", visibility = "GLOBAL", author = "author-a")
+      persist(name = "Chemin foret", visibility = "GLOBAL", author = "author-a")
+
+      val result = (quizPersistenceAdapter.search(criteria(name = "\\")) as Either.Right).value
+      assertThat(result.items.map { it.name.value }).containsExactly("""Chemin\foret""")
+    }
+  }
+
+  @Test
   fun `search filters by taxonId via the species pre-query and short-circuits on no match`() {
     runBlocking {
       persist(name = "Has rose", visibility = "GLOBAL", author = "author-a", taxonIds = listOf(42L, 7L, 100L, 101L))
