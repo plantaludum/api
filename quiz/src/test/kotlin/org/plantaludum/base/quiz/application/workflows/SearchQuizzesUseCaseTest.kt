@@ -23,12 +23,14 @@ import org.plantaludum.base.observation.application.port.`in`.IngestObservations
 import org.plantaludum.base.observation.application.port.`in`.MediaDtoOut
 import org.plantaludum.base.observation.application.port.`in`.ObservationApi
 import org.plantaludum.base.observation.application.port.`in`.PreviewImagesRetrievedEvent
+import org.plantaludum.base.observation.application.port.`in`.RefreshTaxonMediaCommand
 import org.plantaludum.base.quiz.application.port.`in`.SearchQuizzesQuery
 import org.plantaludum.base.taxon.application.port.`in`.ClassificationDtoOut
 import org.plantaludum.base.taxon.application.port.`in`.GbifReferenceDtoOut
 import org.plantaludum.base.taxon.application.port.`in`.GetTaxaWithIdsQuery
 import org.plantaludum.base.taxon.application.port.`in`.GetTaxonWithIdQuery
 import org.plantaludum.base.taxon.application.port.`in`.RegisterTaxonCommand
+import org.plantaludum.base.taxon.application.port.`in`.RefreshTaxonVernacularNameCommand
 import org.plantaludum.base.taxon.application.port.`in`.TaxaRetrievedEvent
 import org.plantaludum.base.taxon.application.port.`in`.TaxonApi
 import org.plantaludum.base.taxon.application.port.`in`.TaxonDtoOut
@@ -81,6 +83,7 @@ private class FakeObservationApi(private val previews: Map<Long, MediaDtoOut>) :
             .also { lastPreviewTaxonIds = query.taxonIds }
     override suspend fun getImagesForTaxon(query: GetImagesForTaxonQuery) = TODO()
     override suspend fun ingestObservationsForTaxon(command: IngestObservationsForTaxonCommand) = TODO()
+    override suspend fun refreshTaxonMedia(command: RefreshTaxonMediaCommand) = TODO()
 }
 
 // Fake TaxonApi: only getTaxaWithIds is exercised by search; unknown ids are absent from the map.
@@ -92,6 +95,7 @@ private class FakeTaxonApi(private val taxa: Map<Long, TaxonDtoOut>) : TaxonApi 
         }
     override suspend fun getTaxonWithId(query: GetTaxonWithIdQuery) = TODO()
     override suspend fun registerTaxon(command: RegisterTaxonCommand) = TODO()
+    override suspend fun refreshTaxonVernacularName(command: RefreshTaxonVernacularNameCommand) = TODO()
 }
 
 private fun taxon(id: Long, vernacularName: String? = null) = TaxonDtoOut(
