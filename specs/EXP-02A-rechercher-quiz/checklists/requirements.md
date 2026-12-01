@@ -39,3 +39,9 @@
 - **Échappement = changement de comportement assumé** (les jokers `%`/`_` étaient avant des jokers SQL, défaut traité ici) : consigné en spec (FR-002, §Assumptions) pour le flow-back, pas de dérive silencieuse.
 - Chaîne : `specify` → `clarify` (résolu) → `plan` → `tasks` → auto-`analyze` (2026-12-01) → `implement` (2026-12-01, branche `feat/exp-02a-rechercher-quiz`).
 - **Flow-back d'implémentation** : le prédicat émis est `UPPER("quiz"."name") LIKE UPPER(?)` (tracé), donc l'index porte sur `upper(name)` et non `lower(name)` ; `EXPLAIN` sur 200 000 lignes montre l'index trigram utilisé pour un terme sélectif (y compris en plan générique forcé) et un seq scan légitime pour un terme non sélectif ; décision plans génériques = acceptation au volume MVP (pas de `force_custom_plan`) ; repli « privilèges refusés » documenté dans `docs/liquibase-notes.md` ; `sdk/` intact (aucune régénération).
+
+## Correctifs post-revue utilisateur (2026-12-01 — plan d'exécution, non implémentés)
+
+- **« Utiliser unaccent dans la recherche »** : le filtre `name` devient **insensible aux accents** — nouveau **comportement attendu** (FR-012..FR-018), plus une limitation. Extension `unaccent` (changeSet `quiz-5`) + wrapper IMMUTABLE `search_path` épinglé (`quiz-6`) + prédicat en pré-requête SQL brute et index réaligné sur `plantaludum_unaccent(upper(name))` (`quiz-7`) ; `quiz-3`/`quiz-4` (exécutés en dev) **non modifiés** ; échappement des jokers conservé ; contrat HTTP inchangé ; tâches T100+.
+- L'entrée « Out of scope : normalisation d'accents » de la spec est **retirée** (l'utilisateur l'a ordonnée) ; les specs mobiles (FR-008, edge cases, contrat, quickstart) sont mises à jour en miroir.
+- Décisions de plan **contestables à la relecture** : wrapper IMMUTABLE avec dictionnaire qualifié (vs désaccentuation applicative) ; pré-requête `id IN` (vs réécriture native complète) ; gel du dictionnaire `unaccent` après création de l'index.

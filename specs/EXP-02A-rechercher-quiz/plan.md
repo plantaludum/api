@@ -6,6 +6,8 @@
 
 **Note**: tranche `api` de la feature EXP-02A, **sans changement de contrat** (Q1=B côté mobile). Le mobile consomme le paramètre `name` déjà exposé par le SDK **0.2.0** ; **aucune** régénération/publication SDK n'est requise. Cette tranche est **indépendante du mobile** et le remplace le draft obsolète du kickoff (« paramètre `query` + taxon-api + SDK 0.3.0 », annulé par Q1=B).
 
+**Correctifs post-revue (2026-12-01, à implémenter — T100+)** : l'utilisateur a demandé « Utiliser unaccent dans la recherche ». Détail au **§Design E** (extension `unaccent` + wrapper IMMUTABLE + réalignement index/prédicat sur `plantaludum_unaccent(upper(name))` + pré-requête SQL brute ; changeSets additifs `quiz-5+`, contrat HTTP inchangé). Les §A–D ci-dessous décrivent l'état **implémenté** (échappement, `pg_trgm`, index `upper(name)`, EXPLAIN 200k, preuves) — ils ne sont pas à rejouer.
+
 ## Summary
 
 `GET /api/v1/quizzes/search` filtre déjà par titre via `name` (sous-chaîne insensible à la casse), mais (1) les jokers `%`/`_` saisis sont interpolés tels quels dans le motif `LIKE` — ils agissent donc comme des jokers SQL au lieu d'être du texte littéral — et (2) la colonne `quiz.name` n'a **aucun index** exploitable pour un motif `%terme%`. Cette tranche corrige la dette (échappement des jokers dans l'adapter) et installe le support indexé demandé par la note utilisateur : extension **`pg_trgm`** + index **GIN trigram** sur l'expression de titre, **sémantique de correspondance inchangée** (pas de `tsvector`, qui changerait la sémantique en mots/stemming). Deux changeSets Liquibase additifs, idempotents, avec rollback documenté (index **avant** extension), appliqués par la commande de migration existante (`mvn -N liquibase:update`), jamais au boot. L'OpenAPI (`sdk/specs/api-docs.json`) et l'arbre `sdk/src` restent **intacts** : aucun changement de contrat, aucune régénération.
@@ -132,6 +134,46 @@ sdk/                                                                      # INTA
 2. `sdk/specs/api-docs.json` inchangé ; `QuizSearchControllerTest` et `SearchQuizzesUseCaseTest` restent verts **sans modification de leurs assertions d'origine** (SC-002).
 3. Documentation : consigner le repli « privilèges refusés » et la décision EXPLAIN dans `docs/liquibase-notes.md` (addition) et dans le livrable de validation mobile.
 
+### E. Correctif post-revue — filtre `name` insensible aux accents (`unaccent`) (T100+, **à implémenter**)
+
+> Décision utilisateur du 2026-12-01 : « Utiliser unaccent dans la recherche » — « espece » DOIT trouver « espèce ». Décisions de plan ci-dessous, **contestables à la relecture** ; chaque tranche garde le contrat HTTP inchangé.
+
+1. **Extension `unaccent`** — changeSet **`quiz-5-unaccent-extension`** (nouvel ID ; `quiz-3`/`quiz-4` sont déjà exécutés en dev et interdits de modification) :
+   `sql: CREATE EXTENSION IF NOT EXISTS unaccent;` — rollback `DROP EXTENSION IF EXISTS unaccent;`. Extension **de confiance** (≥ PG13) : le propriétaire de base suffit ; même politique de repli prod que `pg_trgm` (FR-010 : jamais bloquer un déploiement, échappement conservé, parcours séquentiel assumé).
+2. **Wrapper IMMUTABLE** — changeSet **`quiz-6-unaccent-dictionary-function`** : `unaccent` est **STABLE**, donc non indexable tel quel ; contournement standard :
+   ```sql
+   CREATE OR REPLACE FUNCTION plantaludum_unaccent(value text)
+   RETURNS text
+   LANGUAGE sql
+   IMMUTABLE STRICT PARALLEL SAFE
+   AS $$
+     SELECT public.unaccent('public.unaccent'::regdictionary, value)
+   $$;
+   ```
+   rollback `DROP FUNCTION IF EXISTS plantaludum_unaccent(text);`. **Décision plan** : dictionnaire **qualifié** (`'public.unaccent'::regdictionary`) pour ne pas dépendre du `search_path` au moment de l'appel ; conséquence documentée : le dictionnaire ne doit plus être modifié sans revoir l'index (à écrire dans `docs/liquibase-notes.md`). Alternative rejetée : désaccentuation côté application (deux définitions de « désaccentué », risque de divergence colonne/terme).
+3. **Prédicat → pré-requête SQL brute** (le Criteria Spring Data ne peut pas exprimer d'appel de fonction) : dans `QuizPersistenceAdapter.search`, le filtre `name` suit le **motif déjà établi par `taxonId`** :
+   ```kotlin
+   val nameQuizIds: Set<String>? = criteria.name?.let { term ->
+       workflowBoundary {
+           namedParameterJdbcTemplate.queryForList(
+               "SELECT id FROM quiz WHERE plantaludum_unaccent(upper(name)) LIKE '%' || plantaludum_unaccent(upper(:pattern)) || '%'",
+               mapOf("pattern" to escapeLike(term)),
+               String::class.java,
+           ).filterNotNull().toSet()
+       }
+   }
+   ```
+   puis, comme pour `taxonId` : ensemble vide → `PagedResult.of(emptyList(), …)` sans toucher la requête principale ; sinon `predicates += where("id").in(nameQuizIds)` dans `buildCriteria` (le prédicat Criteria `where("name").like(...)` **disparaît**). L'**échappement des jokers est conservé** (`escapeLike` avant liaison ; les `%`/`_` ajoutés autour par concaténation SQL restent des jokers). Le terme est désaccentué **du même côté que la colonne** (les deux dans le SQL) — une seule définition de « désaccentué ». `totalElements` reste exact (comptage principal avec `id IN` + authz inchangée). Alternative rejetée : réécriture native complète de la requête de recherche (refactor large, mélange avec l'authz Criteria).
+4. **Index réaligné** — changeSet **`quiz-7-quiz-name-trgm-unaccent-index`** (l'index `upper(name)` de `quiz-4` reste en place mais ne sert plus le nouveau prédicat) :
+   ```sql
+   DROP INDEX IF EXISTS idx_quiz_name_trgm;
+   CREATE INDEX idx_quiz_name_trgm ON quiz USING gin (plantaludum_unaccent(upper(name)) gin_trgm_ops);
+   ```
+   rollback : `DROP INDEX IF EXISTS idx_quiz_name_trgm;` puis recréation sur `upper(name)` (restaure l'état d'avant correctif) ; ordre global des rollbacks : **index → fonction → extension**, jamais `CASCADE`.
+5. **Tests** (`QuizPersistenceAdapterArrowContractTest`) : fixture « Espèces du jardin » ; `name=espece`/`ESPECES` → trouvé, `name=pres` → « Flore des prés » trouvé ; terme accentué « espèce » → trouvé aussi ; jokers littéraux **conservés avec accents** (ex. terme « 100% espèces ») ; absence de correspondance → page vide et `totalElements = 0` ; test de migration mis à jour : `pg_extension` contient `pg_trgm` **et** `unaccent`, la fonction wrapper existe, l'index porte sur `plantaludum_unaccent(upper(name))` (les assertions d'échappement restent inchangées).
+6. **EXPLAIN refait sur la nouvelle expression** (jeu de mesure 200 000 lignes jetable, comme la première passe) : terme sélectif → index trigram attendu ; terme non sélectif → seq scan légitime ; reconsigner la décision plans génériques. **Piège connu** : `mvn clean` exigé avant de croire une gate trop rapide (caches `kotlin-ic`).
+7. **Preuve de contrat intact (identique à D)** : `git status --porcelain sdk/` vide ; tests web/use case verts sans modification d'assertions ; documentation du wrapper et du dictionnaire gelé dans `docs/liquibase-notes.md`.
+
 ## Rollback et risques
 
 | Risque | Mitigation |
@@ -140,6 +182,9 @@ sdk/                                                                      # INTA
 | Index non utilisé (plans génériques des prepared statements) | Vérification `EXPLAIN` + décision consignée (acceptation recommandée ou `force_custom_plan` local) — §C |
 | Expression d'index désalignée du prédicat rendu | Le SQL émis est **vérifié** (trace dev) avant de figer l'expression ; ajustement documenté (FR-004) |
 | `DROP EXTENSION` avec dépendances | Ordre des changeSets : rollback index **avant** extension ; pas de `CASCADE` ; note « extension partagée ? » à re-vérifier au rollback |
+| Correctif `unaccent` : dictionnaire modifié après création de l'index | Le wrapper IMMUTABLE suppose un dictionnaire gelé : consigné dans `docs/liquibase-notes.md` ; toute modification du dictionnaire exige de revoir l'index |
+| Correctif `unaccent` : fonction wrapper non créée (privilèges) | Même repli que `pg_trgm` : échappement conservé, changeSets `quiz-5..7` non appliqués, correspondance sans désaccentuation (dégradation douce documentée) ; jamais bloquer un déploiement |
+| Correctif `unaccent` : grand ensemble de correspondances (pré-requête `id IN`) | Compromis déjà documenté pour `taxonId` dans l'adapter (« swap pour EXISTS si l'ensemble grandit ») ; à réévaluer à l'échelle, pas au volume MVP |
 | Échappement perçu comme un changement de contrat | Le contrat public ne change pas (paramètre, réponse, permissions identiques) ; seul un **défaut** (jokers SQL) est corrigé ; consigné en spec + tests |
 | Régression de sémantique | Les tests existants restent verts **sans modification d'assertion** ; nouveaux tests ne font qu'ajouter des cas |
 | Petit volume → planner en seq scan | Comportement normal, documenté dans la vérification ; l'index est un investissement d'échelle |
@@ -158,21 +203,32 @@ sdk/                                                                      # INTA
 | Étape | Commande |
 |---|---|
 | Module quiz (échappement + changeSets + tests) | `mvn -pl quiz -am test` |
-| Migration dev | `mvn -N liquibase:update` puis vérifs SQL (`pg_extension`, `pg_indexes`, `EXPLAIN`) |
-| Avant merge | `mvn test` depuis `api/` |
+| Correctif `unaccent` (T100+) | `mvn -pl quiz -am test` — **`mvn clean` exigé** si la gate paraît trop rapide (caches `kotlin-ic`) |
+| Migration dev (correctif) | `mvn -N liquibase:update` puis vérifs SQL (`pg_extension` : `pg_trgm` **et** `unaccent` ; fonction wrapper ; `pg_indexes` : expression `plantaludum_unaccent(upper(name))` ; `EXPLAIN` refait) |
+| Avant merge | `mvn clean test` depuis `api/` |
 | Contrat intact | `git status --porcelain sdk/` vide |
-| Cohérence | `/speckit.analyze` (après tasks), re-run après flow-back |
+| Cohérence | relecture manuelle spec ↔ plan ↔ tasks après les correctifs (pas de CLI ici) ; `/speckit.analyze` officiel à la discrétion du lead |
 
 ## Ordre d'exécution
 
+**Implémenté (2026-12-01)** :
+
 1. **A** — échappement des jokers (helper + tests + gate `quiz`).
 2. **B** — changeSets extension + index (migrations + test de présence).
-3. **C** — migration dev, `EXPLAIN`, décision plans génériques consignée.
-4. **D** — preuve de contrat intact ; `mvn test` ; documentation du repli.
-5. `mobile` consomme `name` via le SDK 0.2.0 (hors de cette spec, aucun couplage).
+3. **C** — migration dev, `EXPLAIN` (200k), décision plans génériques consignée.
+4. **D** — preuve de contrat intact ; `mvn clean test` ; documentation du repli.
+
+**Correctifs post-revue (T100+, à implémenter)** :
+
+5. **E.1** — changeSets `quiz-5` (extension `unaccent`) puis `quiz-6` (wrapper IMMUTABLE).
+6. **E.2** — changeSet `quiz-7` (réalignement de l'index sur `plantaludum_unaccent(upper(name))`).
+7. **E.3** — prédicat `name` en pré-requête SQL brute (escapeLike conservé) + tests accents/jokers.
+8. **E.4** — `EXPLAIN` refait + reconsignation ; preuve de contrat intact ; `mvn clean test`.
+9. `mobile` consomme `name` via le SDK 0.2.0 (hors de cette spec, aucun couplage).
 
 ## Décisions produit (miroir mobile, 2026-12-01)
 
 - **Q1=B** : recherche **titre seul** via `name` → aucun changement de contrat ; le draft « `query` + taxon-api + SDK 0.3.0 » est **retiré**.
-- **Note utilisateur** (« Postgres FTS / pg_trgm / index optimisé ») : `pg_trgm` + index GIN trigram sur `quiz.name` + échappement des jokers ; **pas de `tsvector`** (une bascule FTS changerait la sémantique de correspondance du filtre publié) ; sémantique inchangée : sous-chaîne insensible à la casse.
+- **Note utilisateur** (« Postgres FTS / pg_trgm / index optimisé ») : `pg_trgm` + index GIN trigram sur `quiz.name` + échappement des jokers ; **pas de `tsvector`** (une bascule FTS changerait la sémantique de correspondance du filtre publié) ; sémantique : sous-chaîne insensible à la casse.
+- **Correctif post-revue (2026-12-01)** : « Utiliser unaccent dans la recherche » → sémantique étendue : sous-chaîne insensible à la casse **et aux accents** (extension `unaccent` + wrapper IMMUTABLE + index/prédicat réalignés sur `plantaludum_unaccent(upper(name))`) ; contrat HTTP inchangé.
 - Q3/Q5/Q6 (debounce, cache, filtres) : **portés par `mobile`**, aucun impact API.

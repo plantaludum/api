@@ -108,3 +108,26 @@
 - **T031** : repli « privilèges refusés » documenté dans `docs/liquibase-notes.md` (addition).
 - **T032** : `git status --porcelain sdk/` vide ; `git diff main -- sdk/` vide — aucune régénération.
 - **T033** : `mvn clean test` complet vert — **302 tests, 0 échec, 0 erreur** (common 27, user-api 5, user 35, taxon-api 2, observation-api 2, taxon 57, observation 51, quiz-api 2, quiz 55, feed-api 2, feed 8, server 56). Un premier `mvn test` non-clean avait produit un faux vert (user/observation/feed/server à 0 test, `target/classes` vide alors que `kotlin-ic` se croyait à jour) : `mvn clean test` a été exigé avant de croire au résultat.
+
+---
+
+## Phase 6: Correctifs post-revue utilisateur — filtre `name` insensible aux accents (T100+, à implémenter)
+
+**Contexte** : l'utilisateur a revu l'implémentation et demandé « Utiliser unaccent dans la recherche » (2026-12-01). Contraintes : `quiz-3`/`quiz-4` sont **exécutés en dev** et interdits de modification ; changeSets **additifs** uniquement (nouveaux IDs `quiz-5+`) ; rollbacks **index → fonction → extension**, jamais `CASCADE` ; contrat HTTP **inchangé** (aucune régénération SDK) ; échappement des jokers **conservé** ; même politique de repli prod que `pg_trgm` (jamais bloquer un déploiement). Détail du plan : `plan.md` §Design E.
+
+- [ ] T100 [US-api4] [api] Ajouter le changeSet `quiz-5-unaccent-extension` dans `quiz/src/main/resources/db/changelog/quiz/db.changelog-quiz.yaml` : `sql: CREATE EXTENSION IF NOT EXISTS unaccent;` — rollback `DROP EXTENSION IF EXISTS unaccent;` (extension de confiance ≥ PG13, idempotent, appliqué par `mvn -N liquibase:update`, jamais au boot).
+- [ ] T101 [US-api4] [api] Ajouter le changeSet `quiz-6-unaccent-dictionary-function` : wrapper **IMMUTABLE** `plantaludum_unaccent(value text)` (LANGUAGE sql, STRICT, PARALLEL SAFE) appelant le dictionnaire **qualifié** `public.unaccent('public.unaccent'::regdictionary, value)` — rollback `DROP FUNCTION IF EXISTS plantaludum_unaccent(text);`. Documenter dans `docs/liquibase-notes.md` : le dictionnaire est **gelé** après création de l'index (le modifier exige de revoir l'index).
+- [ ] T102 [US-api4] [api] Ajouter le changeSet `quiz-7-quiz-name-trgm-unaccent-index` : `DROP INDEX IF EXISTS idx_quiz_name_trgm;` puis `CREATE INDEX idx_quiz_name_trgm ON quiz USING gin (plantaludum_unaccent(upper(name)) gin_trgm_ops);` — rollback qui **restaure l'expression d'avant correctif** (`upper(name) gin_trgm_ops`). Ne pas toucher `quiz-3`/`quiz-4`.
+- [ ] T103 [US-api4] [api] `quiz/src/main/kotlin/org/plantaludum/base/quiz/adapter/out/persistence/QuizPersistenceAdapter.kt` : déplacer le filtre `name` du Criteria vers une **pré-requête SQL brute** (motif déjà établi par `taxonId`) : `SELECT id FROM quiz WHERE plantaludum_unaccent(upper(name)) LIKE '%' || plantaludum_unaccent(upper(:pattern)) || '%'` avec `pattern = escapeLike(term)` ; ensemble vide → page vide sans toucher la requête principale ; sinon `where("id").in(nameQuizIds)` dans `buildCriteria` (le prédicat `where("name").like(...)` disparaît). L'authz, les autres filtres, le tri et la pagination restent inchangés ; `escapeLike` conservé tel quel.
+- [ ] T104 [US-api4] [api] Tests `QuizPersistenceAdapterArrowContractTest` : fixture « Espèces du jardin » ; `name=espece`/`ESPECES` → trouvé ; `name=pres` → « Flore des prés » trouvé ; terme accentué « espèce » → trouvé aussi ; jokers littéraux conservés avec accents (« 100% espèces ») ; absence de correspondance → `items` vide, `totalElements = 0`. Mettre à jour le test de migration : `pg_extension` contient `pg_trgm` **et** `unaccent`, la fonction wrapper existe, `pg_indexes` porte sur `plantaludum_unaccent(upper(name))` ; **les assertions d'échappement existantes restent inchangées**.
+- [ ] T105 [US-api4] [api] Vérification `EXPLAIN` **refaite sur la nouvelle expression** (base de mesure jetable ~200 000 lignes, même DDL, supprimée après) : terme sélectif → index trigram attendu ; terme non sélectif → seq scan légitime ; reconsigner la décision plans génériques dans le livrable de validation + `docs/liquibase-notes.md`.
+- [ ] T106 [US-api4] [api] Preuve de contrat intact : `git status --porcelain sdk/` vide ; `QuizSearchControllerTest`/`SearchQuizzesUseCaseTest` verts sans modification d'assertions ; `mvn -N liquibase:update` sur dev + vérifs SQL (`pg_extension`, fonction, `pg_indexes`, `EXPLAIN`).
+- [ ] T107 [US-api4] [api] Gate : `mvn -pl quiz -am test` puis **`mvn clean test`** depuis `api/` (caches `kotlin-ic` : `clean` exigé si une gate paraît trop rapide) ; commit `feat(quiz): make the name filter accent-insensitive with unaccent`.
+
+**Checkpoint** : « espece » trouve « espèce » ; jokers toujours littéraux ; extension + wrapper + index réaligné présents sur toute base migrée ; `sdk/` byte-identique ; `mvn clean test` vert.
+
+---
+
+## Flow-back correctifs (après implémentation)
+
+- [ ] T110 [api] Cocher `specs/EXP-02A-rechercher-quiz/checklists/requirements.md` ; consigner les découvertes (rendu SQL final, EXPLAIN, repli éventuel) ; relecture manuelle spec ↔ plan ↔ tasks (le lead peut relancer un `/speckit.analyze` officiel).
