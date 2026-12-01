@@ -156,3 +156,51 @@ databaseChangeLog:
       rollback:
         - sql:
             sql: DROP INDEX IF EXISTS idx_quiz_name_trgm;
+  - changeSet:
+      id: quiz-5-unaccent-extension
+      author: celestin.besson
+      changes:
+        # Raw SQL: no createExtension change type in the community distribution.
+        # unaccent is a trusted extension since PostgreSQL 13: the database owner may install it.
+        - sql:
+            sql: CREATE EXTENSION IF NOT EXISTS unaccent;
+      rollback:
+        - sql:
+            sql: DROP EXTENSION IF EXISTS unaccent;
+  - changeSet:
+      id: quiz-6-unaccent-dictionary-function
+      author: celestin.besson
+      changes:
+        # unaccent() is STABLE, so it cannot back an index. This wrapper pins the search path and
+        # qualifies both the function and the dictionary, then declares IMMUTABLE: the dictionary
+        # is frozen from here on (changing it requires rebuilding the index).
+        - sql:
+            sql: |
+              CREATE OR REPLACE FUNCTION plantaludum_unaccent(value text)
+              RETURNS text
+              LANGUAGE sql
+              IMMUTABLE STRICT PARALLEL SAFE
+              SET search_path = pg_catalog, public
+              AS $$
+                SELECT public.unaccent('public.unaccent'::regdictionary, value)
+              $$;
+      rollback:
+        - sql:
+            sql: DROP FUNCTION IF EXISTS plantaludum_unaccent(text);
+  - changeSet:
+      id: quiz-7-quiz-name-trgm-unaccent-index
+      author: celestin.besson
+      changes:
+        # Move the trigram index onto the same expression the name filter now uses. quiz-4 stays
+        # untouched (already executed): its index is replaced by this changeset.
+        - sql:
+            sql: DROP INDEX IF EXISTS idx_quiz_name_trgm;
+        - sql:
+            sql: CREATE INDEX idx_quiz_name_trgm ON quiz USING gin (plantaludum_unaccent(upper(name)) gin_trgm_ops);
+      rollback:
+        # Restore the pre-fix index expression (upper(name)); rollbacks run index, function,
+        # extension in that order, so no DROP ... CASCADE is ever needed.
+        - sql:
+            sql: DROP INDEX IF EXISTS idx_quiz_name_trgm;
+        - sql:
+            sql: CREATE INDEX idx_quiz_name_trgm ON quiz USING gin (upper(name) gin_trgm_ops);

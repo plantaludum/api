@@ -51,8 +51,9 @@ internal class QuizPersistenceAdapter(
     override suspend fun search(criteria: QuizSearchCriteria): Either<WorkflowError, PagedResult<Quiz>> =
         withContextIO {
             either {
-                // taxonId lives in quiz_species; the Criteria API can't join, so resolve matching
-                // quiz ids first. No match -> empty page without touching the main query.
+                // taxonId lives in quiz_species and the name filter needs an accent-folding function
+                // call, so the Criteria API can express neither: resolve matching quiz ids first.
+                // No match -> empty page without touching the main query.
                 // ponytail: id-list pre-query then id IN(...); swap for one EXISTS subquery (raw SQL)
                 // only if the matched-id set gets large.
                 val taxonQuizIds: Set<String>? = criteria.taxonId?.let { taxonId ->
@@ -64,11 +65,27 @@ internal class QuizPersistenceAdapter(
                         ).filterNotNull().toSet()
                     }
                 }
-                if (criteria.taxonId != null && taxonQuizIds!!.isEmpty()) {
+                val nameQuizIds: Set<String>? = criteria.name?.let { term ->
+                    workflowBoundary {
+                        namedParameterJdbcTemplate.queryForList(
+                            // Both sides are unaccented in SQL so the column and the term share a
+                            // single definition of "accent-insensitive". escapeLike keeps % / _
+                            // literal; the outer wildcards added by the concatenation stay wildcards.
+                            "SELECT id FROM quiz " +
+                                "WHERE plantaludum_unaccent(upper(name)) " +
+                                "LIKE '%' || plantaludum_unaccent(upper(:pattern)) || '%'",
+                            mapOf("pattern" to escapeLike(term)),
+                            String::class.java,
+                        ).filterNotNull().toSet()
+                    }
+                }
+                if ((criteria.taxonId != null && taxonQuizIds!!.isEmpty()) ||
+                    (criteria.name != null && nameQuizIds!!.isEmpty())
+                ) {
                     return@either PagedResult.of(emptyList<Quiz>(), criteria.page, 0L)
                 }
 
-                val query = Query.query(buildCriteria(criteria, taxonQuizIds))
+                val query = Query.query(buildCriteria(criteria, taxonQuizIds, nameQuizIds))
                 val total = workflowBoundary { jdbcAggregateOperations.count(query, QuizEntity::class.java) }
 
                 val sort = Sort
@@ -86,15 +103,19 @@ internal class QuizPersistenceAdapter(
             }
         }
 
-    private fun buildCriteria(criteria: QuizSearchCriteria, taxonQuizIds: Set<String>?): Criteria {
+    private fun buildCriteria(
+        criteria: QuizSearchCriteria,
+        taxonQuizIds: Set<String>?,
+        nameQuizIds: Set<String>?,
+    ): Criteria {
         val predicates = mutableListOf<Criteria>()
-        criteria.name?.let { predicates += where("name").like("%${escapeLike(it)}%").ignoreCase(true) }
         criteria.visibility?.let { predicates += where("visibility").`is`(it) }
         criteria.type?.let { predicates += where("type").`is`(it.name) }
         criteria.authorId?.let { predicates += where("author").`is`(it) }
         criteria.createdAfter?.let { predicates += where("createdAt").greaterThanOrEquals(it) }
         criteria.createdBefore?.let { predicates += where("createdAt").lessThanOrEquals(it) }
         taxonQuizIds?.let { predicates += where("id").`in`(it) }
+        nameQuizIds?.let { predicates += where("id").`in`(it) }
         predicates += authorizationCriteria(criteria.callerId, criteria.friendIds)
         return predicates.reduce { acc, next -> acc.and(next) }
     }

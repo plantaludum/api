@@ -267,12 +267,61 @@ class QuizPersistenceAdapterArrowContractTest {
   }
 
   @Test
+  fun `search ignores accents and case in the name filter`() {
+    runBlocking {
+      persist(name = "Espèces du jardin", visibility = "GLOBAL", author = "author-a")
+      persist(name = "Flore des prés", visibility = "GLOBAL", author = "author-a")
+      persist(name = "Oiseaux des champs", visibility = "GLOBAL", author = "author-a")
+
+      val unaccented = (quizPersistenceAdapter.search(criteria(name = "espece")) as Either.Right).value
+      assertThat(unaccented.items.map { it.name.value }).containsExactly("Espèces du jardin")
+
+      val upperUnaccented = (quizPersistenceAdapter.search(criteria(name = "ESPECES")) as Either.Right).value
+      assertThat(upperUnaccented.items.map { it.name.value }).containsExactly("Espèces du jardin")
+
+      val accented = (quizPersistenceAdapter.search(criteria(name = "espèce")) as Either.Right).value
+      assertThat(accented.items.map { it.name.value }).containsExactly("Espèces du jardin")
+
+      val pres = (quizPersistenceAdapter.search(criteria(name = "pres")) as Either.Right).value
+      assertThat(pres.items.map { it.name.value }).containsExactly("Flore des prés")
+    }
+  }
+
+  @Test
+  fun `search keeps wildcard escaping when the term is accented`() {
+    runBlocking {
+      persist(name = "100% espèces rares", visibility = "GLOBAL", author = "author-a")
+      persist(name = "100 especes rares", visibility = "GLOBAL", author = "author-a")
+
+      val literalPercent = (quizPersistenceAdapter.search(criteria(name = "100% especes")) as Either.Right).value
+      assertThat(literalPercent.items.map { it.name.value }).containsExactly("100% espèces rares")
+    }
+  }
+
+  @Test
+  fun `search returns an empty page when the name filter matches nothing`() {
+    runBlocking {
+      persist(name = "Flore des Alpes", visibility = "GLOBAL", author = "author-a")
+
+      val result = (quizPersistenceAdapter.search(criteria(name = "champignon")) as Either.Right).value
+      assertThat(result.items).isEmpty()
+      assertThat(result.totalElements).isEqualTo(0L)
+    }
+  }
+
+  @Test
   fun `migrations install pg_trgm and the trigram index on the quiz name`() {
     val extensions = namedParameterJdbcTemplate.jdbcTemplate.queryForList(
-      "SELECT extname FROM pg_extension WHERE extname = 'pg_trgm'",
+      "SELECT extname FROM pg_extension WHERE extname IN ('pg_trgm', 'unaccent') ORDER BY extname",
       String::class.java,
     )
-    assertThat(extensions).containsExactly("pg_trgm")
+    assertThat(extensions).containsExactly("pg_trgm", "unaccent")
+
+    val functionVolatility = namedParameterJdbcTemplate.jdbcTemplate.queryForList(
+      "SELECT provolatile FROM pg_proc WHERE proname = 'plantaludum_unaccent'",
+      String::class.java,
+    )
+    assertThat(functionVolatility).containsExactly("i") // IMMUTABLE, required to back the index
 
     val indexDefs = namedParameterJdbcTemplate.jdbcTemplate.queryForList(
       "SELECT indexdef FROM pg_indexes WHERE tablename = 'quiz' AND indexname = 'idx_quiz_name_trgm'",
@@ -281,7 +330,7 @@ class QuizPersistenceAdapterArrowContractTest {
     assertThat(indexDefs).hasSize(1)
     val indexDef = requireNotNull(indexDefs.first()).lowercase()
     assertThat(indexDef.contains("using gin")).isTrue()
-    assertThat(indexDef.contains("upper(name)")).isTrue()
+    assertThat(indexDef.contains("plantaludum_unaccent(upper(name))")).isTrue()
   }
 
   @Test
