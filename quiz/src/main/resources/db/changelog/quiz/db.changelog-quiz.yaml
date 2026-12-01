@@ -132,3 +132,27 @@ databaseChangeLog:
             columns:
               - column:
                   name: taxon_id
+  - changeSet:
+      id: quiz-3-pg-trgm-extension
+      author: celestin.besson
+      changes:
+        # Raw SQL: the community Liquibase distribution has no createExtension change type.
+        # Trusted extension since PostgreSQL 13: the database owner may install it.
+        - sql:
+            sql: CREATE EXTENSION IF NOT EXISTS pg_trgm;
+      rollback:
+        - sql:
+            sql: DROP EXTENSION IF EXISTS pg_trgm;
+  - changeSet:
+      id: quiz-4-quiz-name-trgm-index
+      author: celestin.besson
+      changes:
+        # Raw SQL: the index is on an expression plus an opclass (gin_trgm_ops), which the
+        # createIndex XML descriptor cannot express faithfully. The expression mirrors the
+        # predicate Spring Data actually emits for the case-insensitive name filter, verified
+        # by tracing the prepared statement: UPPER("quiz"."name") LIKE UPPER(?).
+        - sql:
+            sql: CREATE INDEX IF NOT EXISTS idx_quiz_name_trgm ON quiz USING gin (upper(name) gin_trgm_ops);
+      rollback:
+        - sql:
+            sql: DROP INDEX IF EXISTS idx_quiz_name_trgm;

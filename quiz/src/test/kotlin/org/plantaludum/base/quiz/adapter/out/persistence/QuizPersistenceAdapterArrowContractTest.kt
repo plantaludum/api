@@ -267,6 +267,24 @@ class QuizPersistenceAdapterArrowContractTest {
   }
 
   @Test
+  fun `migrations install pg_trgm and the trigram index on the quiz name`() {
+    val extensions = namedParameterJdbcTemplate.jdbcTemplate.queryForList(
+      "SELECT extname FROM pg_extension WHERE extname = 'pg_trgm'",
+      String::class.java,
+    )
+    assertThat(extensions).containsExactly("pg_trgm")
+
+    val indexDefs = namedParameterJdbcTemplate.jdbcTemplate.queryForList(
+      "SELECT indexdef FROM pg_indexes WHERE tablename = 'quiz' AND indexname = 'idx_quiz_name_trgm'",
+      String::class.java,
+    )
+    assertThat(indexDefs).hasSize(1)
+    val indexDef = requireNotNull(indexDefs.first()).lowercase()
+    assertThat(indexDef.contains("using gin")).isTrue()
+    assertThat(indexDef.contains("upper(name)")).isTrue()
+  }
+
+  @Test
   fun `search filters by taxonId via the species pre-query and short-circuits on no match`() {
     runBlocking {
       persist(name = "Has rose", visibility = "GLOBAL", author = "author-a", taxonIds = listOf(42L, 7L, 100L, 101L))
