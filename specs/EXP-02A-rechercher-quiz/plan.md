@@ -14,7 +14,7 @@
 
 **Language/Version**: Kotlin 2.3.21 / Java 21, Spring Boot 4, Maven multi-modules.
 
-**Primary Dependencies**: Spring Data JDBC (Criteria → rendu `LOWER(name) LIKE LOWER(?)` pour `ignoreCase`), Liquibase (changelog `quiz/src/main/resources/db/changelog/quiz/db.changelog-quiz.yaml`), PostgreSQL 17 (dev `docker-compose` ; Testcontainers pour les tests).
+**Primary Dependencies**: Spring Data JDBC (Criteria → rendu `UPPER(name) LIKE UPPER(?)` pour `ignoreCase`, vérifié), Liquibase (changelog `quiz/src/main/resources/db/changelog/quiz/db.changelog-quiz.yaml`), PostgreSQL 17 (dev `docker-compose` ; Testcontainers pour les tests).
 
 **Storage**: PostgreSQL ; **aucune migration de données** — deux changeSets additifs (extension + index) ; aucune ligne modifiée.
 
@@ -73,7 +73,7 @@ docs/liquibase-notes.md                                                   # repl
 sdk/                                                                      # INTACT — aucune régénération (preuve SC-004)
 ```
 
-**Structure Decision**: tout reste dans le module `quiz` existant ; aucun nouveau module, aucun nouveau package. Le SQL d'extension est un changeSet `sql` (pas de tag Liquibase dédié pour `CREATE EXTENSION` en version communautaire), le index GIN utilise un `sql` brut pour porter l'expression `lower(name) gin_trgm_ops` que `createIndex` XML ne décrit pas proprement.
+**Structure Decision**: tout reste dans le module `quiz` existant ; aucun nouveau module, aucun nouveau package. Le SQL d'extension est un changeSet `sql` (pas de tag Liquibase dédié pour `CREATE EXTENSION` en version communautaire), le index GIN utilise un `sql` brut pour porter l'expression `upper(name) gin_trgm_ops` que `createIndex` XML ne décrit pas proprement.
 
 ## Design
 
@@ -106,13 +106,13 @@ sdk/                                                                      # INTA
        author: celestin.besson
        changes:
          - sql:
-             sql: CREATE INDEX IF NOT EXISTS idx_quiz_name_trgm ON quiz USING gin (lower(name) gin_trgm_ops);
+             sql: CREATE INDEX IF NOT EXISTS idx_quiz_name_trgm ON quiz USING gin (upper(name) gin_trgm_ops);
        rollback:
          - sql:
              sql: DROP INDEX IF EXISTS idx_quiz_name_trgm;
    ```
-3. **Pourquoi un `sql` brut et non `createIndex` XML** : l'index porte sur une **expression** (`lower(name)`) avec une **opclass** (`gin_trgm_ops`) — le descripteur XML `createIndex` de Liquibase ne décrit pas proprement ce couple ; un `sql` versionné lisible est plus fidèle et se relit dans le diff.
-4. **Pourquoi `lower(name)`** : le prédicat émis par Spring Data pour `ignoreCase` est `LOWER(name) LIKE LOWER(?)` ; l'expression d'index doit être **identique** au membre gauche du `LIKE` pour être candidate. Le SQL réellement rendu est **vérifié** à l'implémentation (trace sur la base dev) et l'expression ajustée si le rendu diffère — exigence FR-004, pas une supposition.
+3. **Pourquoi un `sql` brut et non `createIndex` XML** : l'index porte sur une **expression** (`upper(name)`) avec une **opclass** (`gin_trgm_ops`) — le descripteur XML `createIndex` de Liquibase ne décrit pas proprement ce couple ; un `sql` versionné lisible est plus fidèle et se relit dans le diff.
+4. **Pourquoi `upper(name)`** : le prédicat réellement émis par Spring Data pour `ignoreCase` a été **tracé** à l'implémentation : `UPPER("quiz"."name") LIKE UPPER(?)` (et non `LOWER`, comme supposé au plan). L'expression d'index doit être **identique** au membre gauche du `LIKE` pour être candidate ; l'index porte donc sur `upper(name) gin_trgm_ops`. Exigence FR-004 respectée : vérifié, pas supposé.
 5. **Ordre des rollbacks** : Liquibase déroule les rollbacks en ordre inverse → l'index tombe **avant** l'extension ; jamais de `DROP EXTENSION … CASCADE`. Idempotence par `IF NOT EXISTS` + historique Liquibase.
 6. **Privilèges** : dev/Testcontainers — l'utilisateur (`plantaludum` / utilisateur du conteneur) est superuser → OK. `pg_trgm` est une extension **de confiance** depuis PostgreSQL 13 : le propriétaire de la base suffit sur un Postgres standard. Production : si `CREATE EXTENSION` est refusé, **repli explicite** (spec FR-010) — échappement conservé (il ne dépend pas de l'extension), changeSets extension/index non appliqués, parcours séquentiel assumé au volume MVP ; la tranche ne bloque jamais un déploiement pour un index.
 7. **Tests** : dans `QuizPersistenceAdapterArrowContractTest` (qui applique déjà `db.changelog-quiz.yaml` au conteneur), un test vérifie après migrations : `SELECT extname FROM pg_extension WHERE extname='pg_trgm'` → 1 ligne, et l'index `idx_quiz_name_trgm` présent dans `pg_indexes`. Ce test prouve en même temps que la migration est applicable par un utilisateur non privilégié de Testcontainers (l'utilisateur du conteneur) — et sert de garde de régression.
@@ -120,9 +120,10 @@ sdk/                                                                      # INTA
 ### C. Vérification `EXPLAIN` et limite des requêtes préparées
 
 1. Sur la base dev peuplée (seed + volume), capturer le plan de la requête paramétrée réelle. Sur une **petite** table, un parcours séquentiel est le choix **normal** du planner : ce n'est pas un échec de l'index (documenté dans le livrable de validation, SC-006).
-2. **Limite connue** : un motif `LIKE` **paramétré** ne permet l'extraction des trigrammes qu'en plan **custom** (le paramètre substitué puis `lower(const)` constant-foldé). Après que le prepared statement bascule en plan **générique** (le motif est un `Param` inconnu), le planner ne peut plus extraire les trigrammes et peut perdre l'index. Décision tranchée sur la base de la mesure et consignée (flow-back) :
-   - **(a) accepter** au volume MVP — recommandé par défaut : la table est petite, le seq scan y est le bon plan, et l'index paiera quand le volume grandira (les 5 premières exécutions utilisent de toute façon des plans custom) ;
-   - **(b)** `SET LOCAL plan_cache_mode = force_custom_plan` dans la transaction de la recherche — uniquement si la mesure montre une dégradation réelle ; coût : une transaction explicite autour de la recherche, à documenter dans le code.
+2. **Limite connue** : un motif `LIKE` **paramétré** ne permet pas toujours l'extraction des trigrammes au moment de la planification. **Mesure faite** (base jetable de 200 000 lignes, même DDL, supprimée après) :
+   - terme sélectif (`%123457%`, une correspondance) : `Bitmap Index Scan on idx_quiz_name_trgm`, **en plan custom et en plan générique forcé** (`plan_cache_mode = force_generic_plan`) ;
+   - terme non sélectif (`%flore%`, 40 000 correspondances) : `Parallel Seq Scan` pour le `COUNT`, `Index Scan Backward using idx_quiz_created_at` pour la page triée — choix légitime du planner (l'index trigram ne paierait pas).
+   **Décision : (a) accepter** au volume MVP — pas de `SET LOCAL plan_cache_mode = force_custom_plan` : aucune dégradation mesurée, et le coût d'une transaction explicite autour de la recherche n'est pas justifié. La décision est consignée (flow-back) et pourra être réévaluée si un plan réellement dégradé apparaît en production.
 3. Aucune indexation de `taxon.scientific_name_full` / `taxon_vernacular_name.name` : Q1=B limite la recherche au titre ; ces index attendront EXP-02B (et une décision de contrat).
 
 ### D. Non-régression de contrat (preuve)
@@ -147,8 +148,8 @@ sdk/                                                                      # INTA
 
 | Violation / complexité | Pourquoi | Alternative rejetée |
 |---|---|---|
-| ChangeSets `sql` bruts (pas de `createIndex`/`createExtension` XML) | `CREATE EXTENSION` n'a pas de descripteur Liquibase communautaire ; l'index porte sur une expression + opclass (`lower(name) gin_trgm_ops`) que le XML ne décrit pas proprement | `createIndex` XML : expression/opclass non représentables fidèlement ; `modularization`/Liquibase Pro : dépendance inutile |
-| Index sur **expression** `lower(name)` | Le prédicat rendu par Spring Data (`ignoreCase`) porte sur `LOWER(name)` ; l'expression doit matcher | Index sur `name` seul : jamais candidat pour `LOWER(name) LIKE …` ; ou remplacer le prédicat par `ILIKE` en SQL brut : refactor plus large de l'adapter pour un gain équivalent |
+| ChangeSets `sql` bruts (pas de `createIndex`/`createExtension` XML) | `CREATE EXTENSION` n'a pas de descripteur Liquibase communautaire ; l'index porte sur une expression + opclass (`upper(name) gin_trgm_ops`) que le XML ne décrit pas proprement | `createIndex` XML : expression/opclass non représentables fidèlement ; `modularization`/Liquibase Pro : dépendance inutile |
+| Index sur **expression** `upper(name)` | Le prédicat rendu par Spring Data (`ignoreCase`) porte sur `UPPER(name)` ; l'expression doit matcher | Index sur `name` seul : jamais candidat pour `UPPER(name) LIKE …` ; ou remplacer le prédicat par `ILIKE` en SQL brut : refactor plus large de l'adapter pour un gain équivalent |
 | Échappement = changement de comportement d'un paramètre publié | `%`/`_` agissaient comme des jokers SQL (défaut jamais spécifié) ; la correction est minimale et testée | Laisser le défaut : un terme contenant `%` fausse les résultats |
 | Vérification de performance manuelle plutôt que test automatisé | Un test `EXPLAIN` serait faux sur petite table (le planner choisit légitimement le seq scan) ; la vérification documentée est honnête | Un test automatisé d'usage d'index : flaky et trompeur à petit volume |
 

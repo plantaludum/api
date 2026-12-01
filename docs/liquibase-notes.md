@@ -135,3 +135,38 @@ picks up the *other* leftover `driverClassName: org.h2.Driver` from this file
 with `Cannot load driver class: org.h2.Driver`. This block has been removed.
 If it resurfaces (e.g. via a careless merge from the old template), delete it
 again rather than trying to make H2 work — the project is Postgres-only.
+
+## `pg_trgm` and the trigram index on `quiz.name` (EXP-02A)
+
+`quiz-3-pg-trgm-extension` runs `CREATE EXTENSION IF NOT EXISTS pg_trgm` and
+`quiz-4-quiz-name-trgm-index` builds
+`idx_quiz_name_trgm ON quiz USING gin (upper(name) gin_trgm_ops)`. Both are
+additive, idempotent, and applied only by `mvn -N liquibase:update` — never at
+boot (see above). Rollback drops the index first, then the extension, and never
+uses `CASCADE`: if another object starts depending on `pg_trgm`, the rollback
+must be revisited instead of dropping it out from under that object.
+
+The index expression is **`upper(name)`**, not `lower(name)`: tracing the
+prepared statement Spring Data emits for the case-insensitive filter shows
+`UPPER("quiz"."name") LIKE UPPER(?)`. An index on `lower(name)` would never be
+a candidate for that predicate.
+
+### If `CREATE EXTENSION` is refused on the target environment
+
+`pg_trgm` is a trusted extension since PostgreSQL 13, so the database owner can
+usually install it; some managed platforms still restrict extensions. When it
+is refused:
+
+- the extension/index changesets fail and stay unapplied (Liquibase records
+  nothing for them; the rest of the changelog is unaffected);
+- the `name` filter keeps working correctly — the wildcard escaping lives in
+  `QuizPersistenceAdapter` and does not depend on the extension;
+- search falls back to a sequential scan, which is an accepted cost at the
+  current catalogue size (the index is an investment for growth, not a fix for
+  an existing latency problem);
+- no deployment should be blocked on an index: mark the two changesets
+  `context`-scoped out or remove them for that environment, and record why.
+
+Do not replace the extension with an application-level workaround; the filter
+semantics must stay identical with or without the index.
+
