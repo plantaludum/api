@@ -101,7 +101,7 @@
 ### 4. Constitution
 
 - [x] **Frontières de modules** : tout reste dans `quiz`/`quiz-api` ; métrique dans `adapter.out.persistence.ranking`, câblée dans `config` ; aucune jointure inter-contextes (`quiz_game`/`quiz_species` appartiennent au module `quiz`)
-- [x] **Choix de plan C-A2..C-A8 consignés et cohérents** : C-A2 (métrique dans l'adapter, pas de port applicatif), C-A3 (`EDITORIAL`), C-A4 (enums tolérants hors EXP-02B, dette documentée), C-A5 (auteur synthétique conservé), C-A6 (backfill restreint à `GLOBAL`), C-A7 (modifier `demo-quizzes`), C-A8 (parties via le cas d'usage)
+- [x] **Choix de plan C-A2..C-A8 consignés et cohérents** : C-A2 (métrique dans l'adapter, pas de port applicatif), C-A3 (`EDITORIAL`), C-A4 (enums tolérants : **fait, commit `b97f6c6`** — `coerceInputValues` dans `PlantaludumClient.json`, `enumUnknownDefaultCase=true` dans `generate.sh`, défauts `UNKNOWN_DEFAULT_OPEN_API` post-traités sur les modèles de réponse ; version 0.3.0 inchangée), C-A5 (auteur synthétique conservé), C-A6 (backfill restreint à `GLOBAL`), C-A7 (modifier `demo-quizzes`), C-A8 (parties via le cas d'usage)
 - [x] **Architecture** : `domain` (sous-type scellé `EditorialQuiz`), `application.port`/workflows, `adapter.out.persistence`, `config` respectés ; aucun import d'implémentation d'un autre contexte
 - [x] **Invariant de domaine** : `EDITORIAL ⇒ GLOBAL` par construction, `ValidationError` à la réhydratation d'une ligne non `GLOBAL` ; `when` exhaustifs (mappers, réhydratation)
 - [x] **ArchUnit** : nouveau paquet `ranking` à vérifier à l'implémentation ; `EditorialAuthor.kt` prévu hors du paquet `seeders` pour respecter `seederClassesFollowConvention` ; les nouveaux `DemoQuizGamesSeeder`/`DemoQuizLikesSeeder` devront implémenter `Seeder`
