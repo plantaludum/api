@@ -48,6 +48,42 @@ IGNORE_UNKNOWN = re.compile(
 )
 
 
+# A required enum-valued model property, e.g.
+# `@SerialName(value = "type") @Required val type: QuizDtoOut.Type,`
+REQUIRED_NESTED_ENUM = re.compile(
+    r"(?P<prefix>@SerialName\(value = \"[^\"]+\"\)\s+)@Required\s+"
+    r"(?P<decl>val\s+`?[A-Za-z0-9_]+`?\s*:\s*"
+    # The enum is nested in the model (`QuizDtoOut.Type`); `kotlin.String`,
+    # `kotlin.collections.List`, etc. are not enums and must not match.
+    r"(?P<owner>(?!kotlin\.|kotlinx\.|java\.|io\.)[A-Za-z0-9_]+)\.(?P<enum>[A-Za-z0-9_]+))"
+    r"(?P<comma>\s*,)"
+)
+
+
+def default_unknown_enum_properties(text: str) -> str:
+    """Give required enum properties the generated unknown-value fallback default.
+
+    `coerceInputValues` only substitutes a default for an **optional** property; a required
+    enum without a default still throws on an unknown wire value. The generator
+    (`enumUnknownDefaultCase=true`) adds `UNKNOWN_DEFAULT_OPEN_API` to every enum, so this
+    pass makes response properties optional with that fallback. `@Required` is dropped at the
+    same time: the kotlinx annotation forces the key to be present and would defeat the
+    coercion (a default alone is not enough). Request `DtoIn` models are left strict: sending
+    an unknown value is a client bug, not something to coerce.
+    """
+    if "UNKNOWN_DEFAULT_OPEN_API" not in text:
+        return text
+
+    def repl(match: re.Match) -> str:
+        return (
+            f"{match.group('prefix')}{match.group('decl')} = "
+            f"{match.group('owner')}.{match.group('enum')}.UNKNOWN_DEFAULT_OPEN_API"
+            f"{match.group('comma')}"
+        )
+
+    return REQUIRED_NESTED_ENUM.sub(repl, text)
+
+
 def relax_serializer(text: str) -> str:
     if "coerceInputValues" in text or not IGNORE_UNKNOWN.search(text):
         return text
@@ -129,6 +165,9 @@ def main():
             original = path.read_text()
             updated = clean(original)
             updated = strip_unnecessary_safe_calls(updated)
+            # Response models only: `*DtoOut`/`AuthenticatedUser`, never a `*DtoIn` request body.
+            if path.parent.name == "model" and not path.name.endswith("DtoIn.kt"):
+                updated = default_unknown_enum_properties(updated)
             if path.name in ("ApiClient.kt", "Serializer.kt"):
                 updated = relax_serializer(updated)
             if updated != original:

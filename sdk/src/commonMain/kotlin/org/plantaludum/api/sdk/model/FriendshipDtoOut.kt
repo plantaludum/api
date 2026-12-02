@@ -56,7 +56,7 @@ data class FriendshipDtoOut (
     @SerialName(value = "requestedBy") @Required val requestedBy: kotlin.String,
 
     /* Lifecycle state of a friendship. */
-    @SerialName(value = "status") @Required val status: FriendshipDtoOut.Status,
+    @SerialName(value = "status") val status: FriendshipDtoOut.Status = FriendshipDtoOut.Status.UNKNOWN_DEFAULT_OPEN_API,
 
     /* When the request was created. */
     @SerialName(value = "createdAt") @Required val createdAt: kotlin.String,
@@ -69,13 +69,14 @@ data class FriendshipDtoOut (
     /**
      * Lifecycle state of a friendship.
      *
-     * Values: PENDING,ACCEPTED,DECLINED
+     * Values: PENDING,ACCEPTED,DECLINED,UNKNOWN_DEFAULT_OPEN_API
      */
     @Serializable
     enum class Status(val value: kotlin.String) {
         @SerialName(value = "PENDING") PENDING("PENDING"),
         @SerialName(value = "ACCEPTED") ACCEPTED("ACCEPTED"),
-        @SerialName(value = "DECLINED") DECLINED("DECLINED");
+        @SerialName(value = "DECLINED") DECLINED("DECLINED"),
+        @SerialName(value = "unknown_default_open_api") UNKNOWN_DEFAULT_OPEN_API("unknown_default_open_api");
     }
 
 }

@@ -40,7 +40,7 @@ import kotlinx.serialization.encoding.*
 data class FeedItemDtoOut (
 
     /* Kind of content carried by a feed item. */
-    @SerialName(value = "type") @Required val type: FeedItemDtoOut.Type,
+    @SerialName(value = "type") val type: FeedItemDtoOut.Type = FeedItemDtoOut.Type.UNKNOWN_DEFAULT_OPEN_API,
 
     /* Quiz payload; set when type == QUIZ. */
     @SerialName(value = "quiz") val quiz: QuizDtoOut? = null
@@ -50,12 +50,13 @@ data class FeedItemDtoOut (
     /**
      * Kind of content carried by a feed item.
      *
-     * Values: QUIZ,SPECIES
+     * Values: QUIZ,SPECIES,UNKNOWN_DEFAULT_OPEN_API
      */
     @Serializable
     enum class Type(val value: kotlin.String) {
         @SerialName(value = "QUIZ") QUIZ("QUIZ"),
-        @SerialName(value = "SPECIES") SPECIES("SPECIES");
+        @SerialName(value = "SPECIES") SPECIES("SPECIES"),
+        @SerialName(value = "unknown_default_open_api") UNKNOWN_DEFAULT_OPEN_API("unknown_default_open_api");
     }
 
 }

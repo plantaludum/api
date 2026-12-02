@@ -137,7 +137,7 @@ open class QuizzesApi : ApiClient {
         EDITORIAL("EDITORIAL"),
         
         @SerialName(value = "SYSTEM_GENERATED")
-        SYSTEM_GENERATED("SYSTEM_GENERATED")
+        SYSTEM_GENERATED("SYSTEM_GENERATED"),
         
     }
 
@@ -158,7 +158,7 @@ open class QuizzesApi : ApiClient {
         POPULARITY("POPULARITY"),
         
         @SerialName(value = "PLANT_COUNT")
-        PLANT_COUNT("PLANT_COUNT")
+        PLANT_COUNT("PLANT_COUNT"),
         
     }
 
@@ -173,7 +173,7 @@ open class QuizzesApi : ApiClient {
         ASC("ASC"),
         
         @SerialName(value = "DESC")
-        DESC("DESC")
+        DESC("DESC"),
         
     }
 

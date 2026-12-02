@@ -68,6 +68,9 @@ open class PlantaludumClient(
     val json: Json = Json {
         ignoreUnknownKeys = true
         isLenient = true
+        // Unknown enum values fall back to the property default (UNKNOWN_DEFAULT_OPEN_API
+        // on response models), so adding a value server-side cannot break an older client.
+        coerceInputValues = true
     }
 
     /** The shared Ktor client used by every API group. */

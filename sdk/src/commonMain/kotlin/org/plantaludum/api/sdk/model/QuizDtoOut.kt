@@ -53,10 +53,10 @@ data class QuizDtoOut (
     @SerialName(value = "name") @Required val name: kotlin.String,
 
     /* USER_REGISTERED: created by a player (community). EDITORIAL: official Plantaludum quiz, always GLOBAL. SYSTEM_GENERATED: personal quiz generated for one user, never listed. */
-    @SerialName(value = "type") @Required val type: QuizDtoOut.Type,
+    @SerialName(value = "type") val type: QuizDtoOut.Type = QuizDtoOut.Type.UNKNOWN_DEFAULT_OPEN_API,
 
     /* Who can see the quiz. */
-    @SerialName(value = "visibility") @Required val visibility: QuizDtoOut.Visibility,
+    @SerialName(value = "visibility") val visibility: QuizDtoOut.Visibility = QuizDtoOut.Visibility.UNKNOWN_DEFAULT_OPEN_API,
 
     @SerialName(value = "species") @Required val species: kotlin.collections.List<QuizSpeciesDtoOut>,
 
@@ -77,25 +77,27 @@ data class QuizDtoOut (
     /**
      * USER_REGISTERED: created by a player (community). EDITORIAL: official Plantaludum quiz, always GLOBAL. SYSTEM_GENERATED: personal quiz generated for one user, never listed.
      *
-     * Values: USER_REGISTERED,EDITORIAL,SYSTEM_GENERATED
+     * Values: USER_REGISTERED,EDITORIAL,SYSTEM_GENERATED,UNKNOWN_DEFAULT_OPEN_API
      */
     @Serializable
     enum class Type(val value: kotlin.String) {
         @SerialName(value = "USER_REGISTERED") USER_REGISTERED("USER_REGISTERED"),
         @SerialName(value = "EDITORIAL") EDITORIAL("EDITORIAL"),
-        @SerialName(value = "SYSTEM_GENERATED") SYSTEM_GENERATED("SYSTEM_GENERATED");
+        @SerialName(value = "SYSTEM_GENERATED") SYSTEM_GENERATED("SYSTEM_GENERATED"),
+        @SerialName(value = "unknown_default_open_api") UNKNOWN_DEFAULT_OPEN_API("unknown_default_open_api");
     }
     /**
      * Who can see the quiz.
      *
-     * Values: GLOBAL,UNLISTED,FRIEND,PRIVATE
+     * Values: GLOBAL,UNLISTED,FRIEND,PRIVATE,UNKNOWN_DEFAULT_OPEN_API
      */
     @Serializable
     enum class Visibility(val value: kotlin.String) {
         @SerialName(value = "GLOBAL") GLOBAL("GLOBAL"),
         @SerialName(value = "UNLISTED") UNLISTED("UNLISTED"),
         @SerialName(value = "FRIEND") FRIEND("FRIEND"),
-        @SerialName(value = "PRIVATE") PRIVATE("PRIVATE");
+        @SerialName(value = "PRIVATE") PRIVATE("PRIVATE"),
+        @SerialName(value = "unknown_default_open_api") UNKNOWN_DEFAULT_OPEN_API("unknown_default_open_api");
     }
 
 }

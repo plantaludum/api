@@ -56,7 +56,7 @@ data class UserQuizGameDtoOut (
     @SerialName(value = "quizId") @Required val quizId: kotlin.String,
 
     /* The terminal state a recorded quiz game ended in. */
-    @SerialName(value = "status") @Required val status: UserQuizGameDtoOut.Status,
+    @SerialName(value = "status") val status: UserQuizGameDtoOut.Status = UserQuizGameDtoOut.Status.UNKNOWN_DEFAULT_OPEN_API,
 
     /* Final score. */
     @SerialName(value = "score") @Required val score: kotlin.Long,
@@ -77,12 +77,13 @@ data class UserQuizGameDtoOut (
     /**
      * The terminal state a recorded quiz game ended in.
      *
-     * Values: COMPLETED,ABANDONED
+     * Values: COMPLETED,ABANDONED,UNKNOWN_DEFAULT_OPEN_API
      */
     @Serializable
     enum class Status(val value: kotlin.String) {
         @SerialName(value = "COMPLETED") COMPLETED("COMPLETED"),
-        @SerialName(value = "ABANDONED") ABANDONED("ABANDONED");
+        @SerialName(value = "ABANDONED") ABANDONED("ABANDONED"),
+        @SerialName(value = "unknown_default_open_api") UNKNOWN_DEFAULT_OPEN_API("unknown_default_open_api");
     }
 
 }

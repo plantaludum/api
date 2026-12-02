@@ -54,14 +54,15 @@ data class CreateQuizDtoIn (
     /**
      * Who can see the quiz.
      *
-     * Values: GLOBAL,UNLISTED,FRIEND,PRIVATE
+     * Values: GLOBAL,UNLISTED,FRIEND,PRIVATE,UNKNOWN_DEFAULT_OPEN_API
      */
     @Serializable
     enum class Visibility(val value: kotlin.String) {
         @SerialName(value = "GLOBAL") GLOBAL("GLOBAL"),
         @SerialName(value = "UNLISTED") UNLISTED("UNLISTED"),
         @SerialName(value = "FRIEND") FRIEND("FRIEND"),
-        @SerialName(value = "PRIVATE") PRIVATE("PRIVATE");
+        @SerialName(value = "PRIVATE") PRIVATE("PRIVATE"),
+        @SerialName(value = "unknown_default_open_api") UNKNOWN_DEFAULT_OPEN_API("unknown_default_open_api");
     }
 
 }

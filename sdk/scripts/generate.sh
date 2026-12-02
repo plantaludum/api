@@ -70,7 +70,7 @@ npx --yes @openapitools/openapi-generator-cli generate \
   --library multiplatform \
   --skip-validate-spec \
   --global-property=apiTests=false,modelTests=false,apiDocs=false,modelDocs=false \
-  --additional-properties="dateLibrary=string,enumPropertyNaming=UPPERCASE,packageName=$PKG_BASE,apiPackage=$PKG_BASE.api,modelPackage=$PKG_BASE.model" \
+  --additional-properties="dateLibrary=string,enumPropertyNaming=UPPERCASE,enumUnknownDefaultCase=true,packageName=$PKG_BASE,apiPackage=$PKG_BASE.api,modelPackage=$PKG_BASE.model" \
   >/dev/null
 
 # ── 5. Copy generated sources into the source tree ───────────────────────────

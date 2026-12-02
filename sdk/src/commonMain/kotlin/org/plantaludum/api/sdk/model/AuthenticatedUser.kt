@@ -69,13 +69,14 @@ data class AuthenticatedUser (
     /**
      * Roles granted to the user.
      *
-     * Values: USER,ADMIN,MODERATOR
+     * Values: USER,ADMIN,MODERATOR,UNKNOWN_DEFAULT_OPEN_API
      */
     @Serializable
     enum class Roles(val value: kotlin.String) {
         @SerialName(value = "USER") USER("USER"),
         @SerialName(value = "ADMIN") ADMIN("ADMIN"),
-        @SerialName(value = "MODERATOR") MODERATOR("MODERATOR");
+        @SerialName(value = "MODERATOR") MODERATOR("MODERATOR"),
+        @SerialName(value = "unknown_default_open_api") UNKNOWN_DEFAULT_OPEN_API("unknown_default_open_api");
     }
 
 }

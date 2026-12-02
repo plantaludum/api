@@ -70,12 +70,13 @@ data class RecordUserQuizGameDtoIn (
     /**
      * The terminal state a recorded quiz game ended in.
      *
-     * Values: COMPLETED,ABANDONED
+     * Values: COMPLETED,ABANDONED,UNKNOWN_DEFAULT_OPEN_API
      */
     @Serializable
     enum class Status(val value: kotlin.String) {
         @SerialName(value = "COMPLETED") COMPLETED("COMPLETED"),
-        @SerialName(value = "ABANDONED") ABANDONED("ABANDONED");
+        @SerialName(value = "ABANDONED") ABANDONED("ABANDONED"),
+        @SerialName(value = "unknown_default_open_api") UNKNOWN_DEFAULT_OPEN_API("unknown_default_open_api");
     }
 
 }
