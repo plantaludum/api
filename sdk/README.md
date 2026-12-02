@@ -15,13 +15,29 @@ the API's [OpenAPI specification](http://localhost:8080/v3/api-docs) with
 - **Bearer auth built in** — supply a token provider and the client attaches the
   Keycloak-issued `Authorization` header automatically.
 
-Coordinates: `org.plantaludum:plantaludum-api-kotlin-sdk:0.1.0`
+Coordinates: `org.plantaludum:plantaludum-api-kotlin-sdk:0.3.0`
 (published to the [`plantaludum/api`](https://github.com/plantaludum/api) GitHub
 Packages registry).
 
 Everything related to the SDK lives in this `sdk/` directory — it is a standalone
 Gradle build nested inside the (Maven-based) `api` repository and does not interact
 with the application's `pom.xml`.
+
+## Version 0.3.0 — coordinated upgrade (EXP-02B)
+
+0.3.0 follows the EXP-02B API change and is **not wire-compatible with 0.2.0
+clients** in one direction:
+
+- `QuizType` gains **`EDITORIAL`** (official Plantaludum quizzes, always `GLOBAL`).
+  A 0.2.0 client fails to deserialize any page containing such a quiz, because
+  `QuizDtoOut.type` is a required enum without a fallback value.
+- `QuizSortField` gains **`POPULARITY`** and **`PLANT_COUNT`**, and the `sort`
+  query parameter no longer has a default (`CREATED_AT`): omitting it keeps
+  relevance for a `name` search, and `CREATED_AT DESC` otherwise.
+
+Upgrade the API and this SDK together (and the consuming app in the same release).
+The artifact is published by `sdk/scripts/release.sh minor` from `main` after the
+API merge, which tags `sdk-v0.3.0` and triggers the publish workflow.
 
 ## Consuming the SDK
 
@@ -68,7 +84,7 @@ dependencyResolutionManagement {
 ```toml
 # gradle/libs.versions.toml
 [versions]
-plantaludum-sdk = "0.1.0"
+plantaludum-sdk = "0.3.0"
 
 [libraries]
 plantaludum-sdk = { module = "org.plantaludum:plantaludum-api-kotlin-sdk", version.ref = "plantaludum-sdk" }
@@ -88,8 +104,8 @@ kotlin {
 
 > If your Android Gradle setup reports `no matching variant … required
 > androidJvm, found jvm`, add the JVM artifact explicitly in
-> `androidMain.dependencies { implementation("org.plantaludum:plantaludum-api-kotlin-sdk-jvm:0.1.0") }`
-> and keep the native variant in `iosMain.dependencies { implementation("org.plantaludum:plantaludum-api-kotlin-sdk:0.1.0") }`.
+> `androidMain.dependencies { implementation("org.plantaludum:plantaludum-api-kotlin-sdk-jvm:0.3.0") }`
+> and keep the native variant in `iosMain.dependencies { implementation("org.plantaludum:plantaludum-api-kotlin-sdk:0.3.0") }`.
 
 ### Plain JVM (Gradle)
 
@@ -106,7 +122,7 @@ repositories {
 }
 
 dependencies {
-    implementation("org.plantaludum:plantaludum-api-kotlin-sdk:0.1.0")
+    implementation("org.plantaludum:plantaludum-api-kotlin-sdk:0.3.0")
 }
 ```
 
@@ -118,7 +134,7 @@ Maven does not read Gradle module metadata, so depend on the **`-jvm`** artifact
 <dependency>
     <groupId>org.plantaludum</groupId>
     <artifactId>plantaludum-api-kotlin-sdk-jvm</artifactId>
-    <version>0.1.0</version>
+    <version>0.3.0</version>
 </dependency>
 ```
 
@@ -156,8 +172,8 @@ dependencyResolutionManagement {
 ```
 
 > Tip: to make local builds unmistakable and avoid clashing with a real release,
-> override the version when publishing — `./gradlew publishToMavenLocal -PreleaseVersion=0.1.0-LOCAL`
-> — and point the consumer at `0.1.0-LOCAL`. Re-run after each regeneration; the
+> override the version when publishing — `./gradlew publishToMavenLocal -PreleaseVersion=0.3.0-LOCAL`
+> — and point the consumer at `0.3.0-LOCAL`. Re-run after each regeneration; the
 > consumer picks up the new jar on its next build.
 
 ### Option B — Gradle composite build (`includeBuild`) — recommended while iterating
@@ -179,7 +195,7 @@ Keep declaring the dependency exactly as in production:
 
 ```kotlin
 commonMain.dependencies {
-    implementation("org.plantaludum:plantaludum-api-kotlin-sdk:0.1.0")
+    implementation("org.plantaludum:plantaludum-api-kotlin-sdk:0.3.0")
     // or implementation(libs.plantaludum.sdk)
 }
 ```
@@ -303,9 +319,9 @@ for this; it is a reviewed, documented step.
 `.github/workflows/sdk-publish.yml` workflow to publish to GitHub Packages:
 
 ```bash
-./scripts/release.sh patch   # 0.1.0 -> 0.1.1
-./scripts/release.sh minor   # 0.1.0 -> 0.2.0
-./scripts/release.sh major   # 0.1.0 -> 1.0.0
+./scripts/release.sh patch   # 0.3.0 -> 0.1.1
+./scripts/release.sh minor   # 0.3.0 -> 0.2.0
+./scripts/release.sh major   # 0.3.0 -> 1.0.0
 ```
 
 The `sdk-v` tag prefix keeps SDK releases distinct from any application tags in

@@ -133,6 +133,9 @@ open class QuizzesApi : ApiClient {
         @SerialName(value = "USER_REGISTERED")
         USER_REGISTERED("USER_REGISTERED"),
         
+        @SerialName(value = "EDITORIAL")
+        EDITORIAL("EDITORIAL"),
+        
         @SerialName(value = "SYSTEM_GENERATED")
         SYSTEM_GENERATED("SYSTEM_GENERATED")
         
@@ -149,7 +152,13 @@ open class QuizzesApi : ApiClient {
         NAME("NAME"),
         
         @SerialName(value = "CREATED_AT")
-        CREATED_AT("CREATED_AT")
+        CREATED_AT("CREATED_AT"),
+        
+        @SerialName(value = "POPULARITY")
+        POPULARITY("POPULARITY"),
+        
+        @SerialName(value = "PLANT_COUNT")
+        PLANT_COUNT("PLANT_COUNT")
         
     }
 
@@ -170,16 +179,16 @@ open class QuizzesApi : ApiClient {
 
     /**
      * Search quizzes
-     * Filters quizzes by name, visibility, type, author, species and creation date, with whitelisted sorting and offset pagination. Results are bounded by visibility: GLOBAL to anyone, plus the caller&#39;s own quizzes and FRIEND-visible quizzes of the caller&#39;s friends.
-     * @param name Case-insensitive substring match on the quiz name. (optional)
+     * Filters quizzes by name (word-based full-text search), visibility, type (USER_REGISTERED/EDITORIAL/SYSTEM_GENERATED), author, species and creation date, with whitelisted sorting (including POPULARITY and PLANT_COUNT) and offset pagination. Results are bounded by visibility: GLOBAL to anyone, plus the caller&#39;s own quizzes and FRIEND-visible quizzes of the caller&#39;s friends. Without &#x60;sort&#x60;, a name search is ranked by relevance and any other search uses CREATED_AT DESC.
+     * @param name Word-based full-text match on the quiz name (prefixes, accent- and case-insensitive); ranked by relevance unless &#x60;sort&#x60; is given. (optional)
      * @param visibility Exact visibility filter (GLOBAL/UNLISTED/FRIEND/PRIVATE); still authz-bounded. (optional)
-     * @param type Quiz type filter (USER_REGISTERED/SYSTEM_GENERATED). (optional)
+     * @param type Quiz type filter. USER_REGISTERED: created by a player (community). EDITORIAL: official Plantaludum quiz, always GLOBAL. SYSTEM_GENERATED: personal quiz generated for one user, never listed. (optional)
      * @param author Filter by author user id. (optional)
      * @param taxonId Only quizzes containing this taxon id. (optional)
      * @param createdAfter Only quizzes created at or after this timestamp. (optional)
      * @param createdBefore Only quizzes created at or before this timestamp. (optional)
-     * @param sort Sort field. (optional, default to Sort.CREATED_AT)
-     * @param direction Sort direction. (optional, default to Direction.DESC)
+     * @param sort Sort field. Absent: relevance when &#x60;name&#x60; is given, otherwise CREATED_AT. POPULARITY &#x3D; completed games; PLANT_COUNT &#x3D; distinct species. Ties: created_at in the same direction, then id ascending. (optional)
+     * @param direction Sort direction, applied to an explicit &#x60;sort&#x60; only; normalized to DESC when &#x60;sort&#x60; is absent (the default order is fixed). (optional, default to Direction.DESC)
      * @param page Zero-based page index. (optional, default to 0)
      * @param size Page size (clamped to 100). (optional, default to 20)
      * @param includeTaxonPreview Attach one cached preview image per taxon (cache-only, best-effort, no GBIF fetch). (optional, default to false)
@@ -187,7 +196,7 @@ open class QuizzesApi : ApiClient {
      * @return QuizSearchPageDtoOut
      */
     @Suppress("UNCHECKED_CAST")
-    open suspend fun searchQuizzes(name: kotlin.String? = null, visibility: kotlin.String? = null, type: TypeSearchQuizzes? = null, author: kotlin.String? = null, taxonId: kotlin.Long? = null, createdAfter: kotlin.String? = null, createdBefore: kotlin.String? = null, sort: SortSearchQuizzes? = SortSearchQuizzes.CREATED_AT, direction: DirectionSearchQuizzes? = DirectionSearchQuizzes.DESC, page: kotlin.Int? = 0, size: kotlin.Int? = 20, includeTaxonPreview: kotlin.Boolean? = false, includeTaxon: kotlin.Boolean? = false): HttpResponse<QuizSearchPageDtoOut> {
+    open suspend fun searchQuizzes(name: kotlin.String? = null, visibility: kotlin.String? = null, type: TypeSearchQuizzes? = null, author: kotlin.String? = null, taxonId: kotlin.Long? = null, createdAfter: kotlin.String? = null, createdBefore: kotlin.String? = null, sort: SortSearchQuizzes? = null, direction: DirectionSearchQuizzes? = DirectionSearchQuizzes.DESC, page: kotlin.Int? = 0, size: kotlin.Int? = 20, includeTaxonPreview: kotlin.Boolean? = false, includeTaxon: kotlin.Boolean? = false): HttpResponse<QuizSearchPageDtoOut> {
 
         val localVariableAuthNames = listOf<String>()
 
