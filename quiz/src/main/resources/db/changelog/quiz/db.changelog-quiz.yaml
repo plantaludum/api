@@ -133,30 +133,25 @@ databaseChangeLog:
               - column:
                   name: taxon_id
   - changeSet:
-      id: quiz-3-search-extensions
+      id: quiz-3-unaccent-extension
       author: celestin.besson
       changes:
         # Raw SQL: the community Liquibase distribution has no createExtension change type.
-        # Both are trusted extensions since PostgreSQL 13 (the database owner may install them).
-        # pg_trgm backs the trigram index; unaccent backs the accent-folding wrapper below.
-        - sql:
-            sql: CREATE EXTENSION IF NOT EXISTS pg_trgm;
+        # unaccent is a trusted extension since PostgreSQL 13 (the database owner may install it).
+        # It backs the accent-folding wrapper used by the generated full-text column below.
         - sql:
             sql: CREATE EXTENSION IF NOT EXISTS unaccent;
       rollback:
-        # Reverse order of creation. Nothing depends on either extension at this point: the index
-        # and the wrapper changesets roll back first, so no DROP ... CASCADE is ever needed.
         - sql:
             sql: DROP EXTENSION IF EXISTS unaccent;
-        - sql:
-            sql: DROP EXTENSION IF EXISTS pg_trgm;
   - changeSet:
       id: quiz-4-quiz-name-unaccent-function
       author: celestin.besson
       changes:
-        # unaccent() is STABLE, so it cannot back an index. This wrapper pins the search path and
-        # qualifies both the function and the dictionary, then declares IMMUTABLE: the dictionary
-        # is frozen from here on (changing it requires rebuilding the index).
+        # unaccent() is STABLE, so it cannot back a generated column or an index. This wrapper
+        # pins the search path and qualifies both the function and the dictionary, then declares
+        # IMMUTABLE: the dictionary is frozen from here on (changing it requires rebuilding the
+        # generated column, i.e. dropping and re-adding it).
         - sql:
             sql: |
               CREATE OR REPLACE FUNCTION plantaludum_unaccent(value text)
@@ -171,15 +166,23 @@ databaseChangeLog:
         - sql:
             sql: DROP FUNCTION IF EXISTS plantaludum_unaccent(text);
   - changeSet:
-      id: quiz-5-quiz-name-trgm-index
+      id: quiz-5-quiz-name-search-fts
       author: celestin.besson
       changes:
-        # Raw SQL: the index is on an expression plus an opclass (gin_trgm_ops), which the
-        # createIndex XML descriptor cannot express faithfully. The expression is exactly the one
-        # the name filter emits: plantaludum_unaccent(upper(name)) LIKE '%' || ... || '%'.
+        # Native PostgreSQL full text search on the title. The vector is a STORED generated column
+        # so it is always in sync with name and the predicate stays trivial (name_search @@ query);
+        # adding it rewrites the table once. Config 'simple' (no language): no stemming, no stop
+        # words, so short words like "de" stay searchable. unaccent keeps "pres" matching "pres".
         - sql:
-            sql: CREATE INDEX IF NOT EXISTS idx_quiz_name_trgm ON quiz USING gin (plantaludum_unaccent(upper(name)) gin_trgm_ops);
+            sql: |
+              ALTER TABLE quiz ADD COLUMN name_search tsvector
+                GENERATED ALWAYS AS (to_tsvector('simple', plantaludum_unaccent(name))) STORED;
+        - sql:
+            sql: CREATE INDEX idx_quiz_name_search ON quiz USING gin (name_search);
       rollback:
-        # Rollback runs index, then function, then extensions (reverse changeset order).
+        # GIN index first, then the column; rollbacks run this changeset, then the function, then
+        # the extension, so no DROP ... CASCADE is ever needed.
         - sql:
-            sql: DROP INDEX IF EXISTS idx_quiz_name_trgm;
+            sql: DROP INDEX IF EXISTS idx_quiz_name_search;
+        - sql:
+            sql: ALTER TABLE quiz DROP COLUMN IF EXISTS name_search;

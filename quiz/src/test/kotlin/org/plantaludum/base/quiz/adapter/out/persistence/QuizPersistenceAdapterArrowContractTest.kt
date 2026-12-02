@@ -3,6 +3,7 @@ package org.plantaludum.base.quiz.adapter.out.persistence
 import arrow.core.Either
 import assertk.assertThat
 import assertk.assertions.containsExactly
+import assertk.assertions.containsExactlyInAnyOrder
 import assertk.assertions.hasSize
 import assertk.assertions.isEmpty
 import assertk.assertions.isEqualTo
@@ -152,6 +153,7 @@ class QuizPersistenceAdapterArrowContractTest {
     // A quiz must cover at least MIN_SPECIES (4) species (see Quiz.kt); default covers that floor.
     taxonIds: List<Long> = listOf(1L, 2L, 3L, 4L),
     id: String = UUID.randomUUID().toString(),
+    createdAt: LocalDateTime = LocalDateTime.now(),
   ): String {
     runBlocking {
       quizPersistenceAdapter.handle(
@@ -160,7 +162,7 @@ class QuizPersistenceAdapterArrowContractTest {
             id = id, name = name, type = QuizType.USER_REGISTERED,
             visibility = visibility, author = author, assignedTo = null,
             species = taxonIds.map { QuizSpeciesDtoOut(taxonId = it, observationIds = emptyList()) },
-            createdAt = LocalDateTime.now(), updatedAt = LocalDateTime.now(),
+            createdAt = createdAt, updatedAt = createdAt,
           ),
         ),
       )
@@ -228,41 +230,45 @@ class QuizPersistenceAdapterArrowContractTest {
   }
 
   @Test
-  fun `search treats a percent sign in the name filter as literal text`() {
+  fun `search matches every word of the term as a prefix`() {
     runBlocking {
-      persist(name = "100% fleurs", visibility = "GLOBAL", author = "author-a")
-      persist(name = "100 fleurs", visibility = "GLOBAL", author = "author-a")
-      persist(name = "1000 fleurs", visibility = "GLOBAL", author = "author-a")
+      persist(name = "Les fleurs des prés", visibility = "GLOBAL", author = "author-a")
+      persist(name = "Fleurs du jardin", visibility = "GLOBAL", author = "author-a")
 
-      // The full term matches only the quiz whose title really contains "100% fleurs".
-      val fullTerm = (quizPersistenceAdapter.search(criteria(name = "100% fleurs")) as Either.Right).value
-      assertThat(fullTerm.items.map { it.name.value }).containsExactly("100% fleurs")
+      // User acceptance criterion: two words across the title, out of order, both prefixes.
+      val combined = (quizPersistenceAdapter.search(criteria(name = "pres fleur")) as Either.Right).value
+      assertThat(combined.items.map { it.name.value }).containsExactly("Les fleurs des prés")
+      assertThat(combined.totalElements).isEqualTo(1L)
 
-      // A bare "%" must not behave like "match everything": it stays a literal character.
-      val barePercent = (quizPersistenceAdapter.search(criteria(name = "100%")) as Either.Right).value
-      assertThat(barePercent.items.map { it.name.value }).containsExactly("100% fleurs")
+      val single = (quizPersistenceAdapter.search(criteria(name = "pres")) as Either.Right).value
+      assertThat(single.items.map { it.name.value }).containsExactly("Les fleurs des prés")
     }
   }
 
   @Test
-  fun `search treats an underscore in the name filter as literal text`() {
+  fun `search requires every word of the term`() {
     runBlocking {
-      persist(name = "Flegere_des pres", visibility = "GLOBAL", author = "author-a")
-      persist(name = "FlegereXdes pres", visibility = "GLOBAL", author = "author-a")
+      persist(name = "Les fleurs des prés", visibility = "GLOBAL", author = "author-a")
+      persist(name = "Fleurs du jardin", visibility = "GLOBAL", author = "author-a") // fleur, no pres
+      persist(name = "Prés sauvages", visibility = "GLOBAL", author = "author-a") // pres, no fleur
 
-      val result = (quizPersistenceAdapter.search(criteria(name = "_des")) as Either.Right).value
-      assertThat(result.items.map { it.name.value }).containsExactly("Flegere_des pres")
+      val result = (quizPersistenceAdapter.search(criteria(name = "pres fleur")) as Either.Right).value
+      assertThat(result.items.map { it.name.value }).containsExactly("Les fleurs des prés")
     }
   }
 
   @Test
-  fun `search treats a backslash in the name filter as literal text without a SQL error`() {
+  fun `search matches word prefixes including short words`() {
     runBlocking {
-      persist(name = """Chemin\foret""", visibility = "GLOBAL", author = "author-a")
-      persist(name = "Chemin foret", visibility = "GLOBAL", author = "author-a")
+      persist(name = "Les fleurs des prés", visibility = "GLOBAL", author = "author-a")
+      persist(name = "Oiseaux", visibility = "GLOBAL", author = "author-a")
 
-      val result = (quizPersistenceAdapter.search(criteria(name = "\\")) as Either.Right).value
-      assertThat(result.items.map { it.name.value }).containsExactly("""Chemin\foret""")
+      // "fleur" -> "fleurs", "de" -> "des": both are prefixes, not whole words.
+      val fleur = (quizPersistenceAdapter.search(criteria(name = "fleur")) as Either.Right).value
+      assertThat(fleur.items.map { it.name.value }).containsExactly("Les fleurs des prés")
+
+      val de = (quizPersistenceAdapter.search(criteria(name = "de")) as Either.Right).value
+      assertThat(de.items.map { it.name.value }).containsExactly("Les fleurs des prés")
     }
   }
 
@@ -288,49 +294,168 @@ class QuizPersistenceAdapterArrowContractTest {
   }
 
   @Test
-  fun `search keeps wildcard escaping when the term is accented`() {
+  fun `search treats punctuation and wildcards as inert`() {
     runBlocking {
-      persist(name = "100% espèces rares", visibility = "GLOBAL", author = "author-a")
-      persist(name = "100 especes rares", visibility = "GLOBAL", author = "author-a")
+      persist(name = "100% fleurs", visibility = "GLOBAL", author = "author-a")
+      persist(name = "100 fleurs", visibility = "GLOBAL", author = "author-a")
 
-      val literalPercent = (quizPersistenceAdapter.search(criteria(name = "100% especes")) as Either.Right).value
-      assertThat(literalPercent.items.map { it.name.value }).containsExactly("100% espèces rares")
+      // Both the plain and the punctuated term tokenize to "100" + "fleur", so both titles match.
+      val plain = (quizPersistenceAdapter.search(criteria(name = "100 fleurs")) as Either.Right).value
+      assertThat(plain.items.map { it.name.value })
+        .containsExactlyInAnyOrder("100% fleurs", "100 fleurs")
+
+      val punctuated = (quizPersistenceAdapter.search(criteria(name = "100% fleurs")) as Either.Right).value
+      assertThat(punctuated.items.map { it.name.value })
+        .containsExactlyInAnyOrder("100% fleurs", "100 fleurs")
+
+      // No alphanumeric token at all: documented empty page, never a SQL error.
+      val inert = (quizPersistenceAdapter.search(criteria(name = "%_!")) as Either.Right).value
+      assertThat(inert.items).isEmpty()
+      assertThat(inert.totalElements).isEqualTo(0L)
     }
   }
 
   @Test
-  fun `search returns an empty page when the name filter matches nothing`() {
+  fun `search orders by relevance then recency then id`() {
     runBlocking {
-      persist(name = "Flore des Alpes", visibility = "GLOBAL", author = "author-a")
+      val now = LocalDateTime.now()
+      persist(
+        name = "fleur fleur fleur", visibility = "GLOBAL", author = "author-a",
+        id = "aaaaaaaa-0000-0000-0000-000000000001", createdAt = now.minusDays(10),
+      ) // densest, oldest: relevance still wins
+      persist(
+        name = "fleur du jardin", visibility = "GLOBAL", author = "author-a",
+        id = "bbbbbbbb-0000-0000-0000-000000000002", createdAt = now.minusDays(1),
+      )
+      persist(
+        name = "fleur alpha", visibility = "GLOBAL", author = "author-a",
+        id = "cccccccc-0000-0000-0000-000000000003", createdAt = now.minusDays(3),
+      )
+      persist(
+        name = "fleur beta", visibility = "GLOBAL", author = "author-a",
+        id = "dddddddd-0000-0000-0000-000000000004", createdAt = now.minusDays(2),
+      )
+      // Same rank and same created_at: the id breaks the tie ascending.
+      persist(
+        name = "fleur gamma", visibility = "GLOBAL", author = "author-a",
+        id = "00000000-0000-0000-0000-000000000002", createdAt = now.minusDays(5),
+      )
+      persist(
+        name = "fleur delta", visibility = "GLOBAL", author = "author-a",
+        id = "00000000-0000-0000-0000-000000000001", createdAt = now.minusDays(5),
+      )
 
-      val result = (quizPersistenceAdapter.search(criteria(name = "champignon")) as Either.Right).value
-      assertThat(result.items).isEmpty()
-      assertThat(result.totalElements).isEqualTo(0L)
+      val result = (quizPersistenceAdapter.search(criteria(name = "fleur")) as Either.Right).value
+      assertThat(result.items.map { it.name.value }).containsExactly(
+        "fleur fleur fleur",
+        "fleur du jardin",
+        "fleur beta",
+        "fleur alpha",
+        "fleur delta",
+        "fleur gamma",
+      )
+      assertThat(result.totalElements).isEqualTo(6L)
     }
   }
 
   @Test
-  fun `migrations install pg_trgm and the trigram index on the quiz name`() {
+  fun `search paginates stably on the relevance order`() {
+    runBlocking {
+      val now = LocalDateTime.now()
+      listOf("fleur un", "fleur deux", "fleur trois", "fleur quatre", "fleur cinq").forEachIndexed { index, name ->
+        persist(name = name, visibility = "GLOBAL", author = "author-a", createdAt = now.minusMinutes(index.toLong()))
+      }
+
+      val page0 = (quizPersistenceAdapter.search(
+        criteria(name = "fleur", page = PageQuery(page = 0, size = 2)),
+      ) as Either.Right).value
+      val page1 = (quizPersistenceAdapter.search(
+        criteria(name = "fleur", page = PageQuery(page = 1, size = 2)),
+      ) as Either.Right).value
+      val page2 = (quizPersistenceAdapter.search(
+        criteria(name = "fleur", page = PageQuery(page = 2, size = 2)),
+      ) as Either.Right).value
+
+      assertThat(page0.totalElements).isEqualTo(5L)
+      assertThat(page0.totalPages).isEqualTo(3)
+      val names = (page0.items + page1.items + page2.items).map { it.name.value }
+      assertThat(names).hasSize(5)
+      assertThat(names.toSet()).hasSize(5) // no duplicate and no loss across pages
+    }
+  }
+
+  @Test
+  fun `name search keeps the visibility guard`() {
+    runBlocking {
+      val caller = "caller-1"
+      val friend = "friend-1"
+      persist(name = "fleur public", visibility = "GLOBAL", author = "author-a")
+      persist(name = "fleur prive", visibility = "PRIVATE", author = caller)
+      persist(name = "fleur ami", visibility = "FRIEND", author = friend)
+      persist(name = "fleur etranger", visibility = "PRIVATE", author = "stranger")
+
+      val anonymous = (quizPersistenceAdapter.search(criteria(name = "fleur")) as Either.Right).value
+      assertThat(anonymous.items.map { it.name.value }).containsExactly("fleur public")
+      assertThat(anonymous.totalElements).isEqualTo(1L)
+
+      val connected = (quizPersistenceAdapter.search(
+        criteria(callerId = caller, friendIds = setOf(friend), name = "fleur"),
+      ) as Either.Right).value
+      assertThat(connected.items.map { it.name.value }.toSet())
+        .isEqualTo(setOf("fleur public", "fleur prive", "fleur ami"))
+      assertThat(connected.totalElements).isEqualTo(3L)
+    }
+  }
+
+  @Test
+  fun `name search combines with the taxon filter`() {
+    runBlocking {
+      persist(name = "fleur rose", visibility = "GLOBAL", author = "author-a", taxonIds = listOf(42L, 7L, 100L, 101L))
+      persist(name = "fleur tulipe", visibility = "GLOBAL", author = "author-a", taxonIds = listOf(7L, 102L, 103L, 104L))
+
+      val result = (quizPersistenceAdapter.search(
+        criteria(name = "fleur", taxonId = 42L),
+      ) as Either.Right).value
+      assertThat(result.items.map { it.name.value }).containsExactly("fleur rose")
+      assertThat(result.totalElements).isEqualTo(1L)
+    }
+  }
+
+  @Test
+  fun `migrations install unaccent and the generated full-text column`() {
     val extensions = namedParameterJdbcTemplate.jdbcTemplate.queryForList(
       "SELECT extname FROM pg_extension WHERE extname IN ('pg_trgm', 'unaccent') ORDER BY extname",
       String::class.java,
     )
-    assertThat(extensions).containsExactly("pg_trgm", "unaccent")
+    assertThat(extensions).containsExactly("unaccent") // pg_trgm left the changelog
 
     val functionVolatility = namedParameterJdbcTemplate.jdbcTemplate.queryForList(
       "SELECT provolatile FROM pg_proc WHERE proname = 'plantaludum_unaccent'",
       String::class.java,
     )
-    assertThat(functionVolatility).containsExactly("i") // IMMUTABLE, required to back the index
+    assertThat(functionVolatility).containsExactly("i") // IMMUTABLE, required by the generated column
+
+    val generated = namedParameterJdbcTemplate.jdbcTemplate.queryForList(
+      "SELECT is_generated FROM information_schema.columns " +
+        "WHERE table_name = 'quiz' AND column_name = 'name_search'",
+      String::class.java,
+    )
+    assertThat(generated).containsExactly("ALWAYS")
 
     val indexDefs = namedParameterJdbcTemplate.jdbcTemplate.queryForList(
-      "SELECT indexdef FROM pg_indexes WHERE tablename = 'quiz' AND indexname = 'idx_quiz_name_trgm'",
+      "SELECT indexdef FROM pg_indexes WHERE tablename = 'quiz' AND indexname = 'idx_quiz_name_search'",
       String::class.java,
     )
     assertThat(indexDefs).hasSize(1)
     val indexDef = requireNotNull(indexDefs.first()).lowercase()
     assertThat(indexDef.contains("using gin")).isTrue()
-    assertThat(indexDef.contains("plantaludum_unaccent(upper(name))")).isTrue()
+    assertThat(indexDef.contains("name_search")).isTrue()
+
+    val trigramIndex = namedParameterJdbcTemplate.jdbcTemplate.queryForObject(
+      "SELECT count(*) FROM pg_indexes WHERE indexname = 'idx_quiz_name_trgm'",
+      Long::class.java,
+    )
+    assertThat(trigramIndex).isEqualTo(0L)
   }
 
   @Test

@@ -51,9 +51,13 @@ internal class QuizPersistenceAdapter(
     override suspend fun search(criteria: QuizSearchCriteria): Either<WorkflowError, PagedResult<Quiz>> =
         withContextIO {
             either {
-                // taxonId lives in quiz_species and the name filter needs an accent-folding function
-                // call, so the Criteria API can express neither: resolve matching quiz ids first.
-                // No match -> empty page without touching the main query.
+                // A name search is word-based and ranked (ts_rank), which neither the Criteria API
+                // nor a Sort can express: it runs as raw SQL over the generated name_search column.
+                // Everything else keeps the existing Criteria path untouched.
+                criteria.name?.let { term -> return@either searchByFullText(criteria, term).bind() }
+
+                // taxonId lives in quiz_species; the Criteria API can't join, so resolve matching
+                // quiz ids first. No match -> empty page without touching the main query.
                 // ponytail: id-list pre-query then id IN(...); swap for one EXISTS subquery (raw SQL)
                 // only if the matched-id set gets large.
                 val taxonQuizIds: Set<String>? = criteria.taxonId?.let { taxonId ->
@@ -65,27 +69,11 @@ internal class QuizPersistenceAdapter(
                         ).filterNotNull().toSet()
                     }
                 }
-                val nameQuizIds: Set<String>? = criteria.name?.let { term ->
-                    workflowBoundary {
-                        namedParameterJdbcTemplate.queryForList(
-                            // Both sides are unaccented in SQL so the column and the term share a
-                            // single definition of "accent-insensitive". escapeLike keeps % / _
-                            // literal; the outer wildcards added by the concatenation stay wildcards.
-                            "SELECT id FROM quiz " +
-                                "WHERE plantaludum_unaccent(upper(name)) " +
-                                "LIKE '%' || plantaludum_unaccent(upper(:pattern)) || '%'",
-                            mapOf("pattern" to escapeLike(term)),
-                            String::class.java,
-                        ).filterNotNull().toSet()
-                    }
-                }
-                if ((criteria.taxonId != null && taxonQuizIds!!.isEmpty()) ||
-                    (criteria.name != null && nameQuizIds!!.isEmpty())
-                ) {
+                if (criteria.taxonId != null && taxonQuizIds!!.isEmpty()) {
                     return@either PagedResult.of(emptyList<Quiz>(), criteria.page, 0L)
                 }
 
-                val query = Query.query(buildCriteria(criteria, taxonQuizIds, nameQuizIds))
+                val query = Query.query(buildCriteria(criteria, taxonQuizIds))
                 val total = workflowBoundary { jdbcAggregateOperations.count(query, QuizEntity::class.java) }
 
                 val sort = Sort
@@ -103,10 +91,98 @@ internal class QuizPersistenceAdapter(
             }
         }
 
+    /**
+     * Word-based search: every alphanumeric token of the term must be present in the title
+     * (prefix match), ranked by relevance then recency. The tsquery is built in SQL from
+     * [regexp_matches] over the sanitized term, so only plain alphanumeric tokens can reach
+     * [to_tsquery] — punctuation and LIKE wildcards are inert by construction.
+     */
+    private suspend fun searchByFullText(
+        criteria: QuizSearchCriteria,
+        term: String,
+    ): Either<WorkflowError, PagedResult<Quiz>> = either {
+        val tsQuery = workflowBoundary {
+            namedParameterJdbcTemplate.queryForObject(
+                "SELECT COALESCE(string_agg(m[1] || ':*', ' & '), '') " +
+                    "FROM regexp_matches(lower(plantaludum_unaccent(:term)), '[[:alnum:]]+', 'g') AS m",
+                mapOf("term" to term),
+                String::class.java,
+            )
+        } ?: ""
+        // No usable word (%_!, punctuation, blank): documented empty page, nothing else runs.
+        if (tsQuery.isEmpty()) return@either PagedResult.of(emptyList<Quiz>(), criteria.page, 0L)
+
+        val filter = nameSqlFilter(criteria, tsQuery)
+        val total = workflowBoundary {
+            namedParameterJdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM quiz WHERE ${filter.where}",
+                filter.params,
+                Long::class.java,
+            )
+        } ?: 0L
+        if (total == 0L) return@either PagedResult.of(emptyList<Quiz>(), criteria.page, 0L)
+
+        val pageIds = workflowBoundary {
+            namedParameterJdbcTemplate.queryForList(
+                // Relevance first, then recency, then id: a total order keeps pages stable.
+                // sort/direction are intentionally ignored for a name search.
+                "SELECT id FROM quiz WHERE ${filter.where} " +
+                    "ORDER BY ts_rank(name_search, to_tsquery('simple', :tsQuery)) DESC, " +
+                    "created_at DESC, id ASC LIMIT :limit OFFSET :offset",
+                filter.params + mapOf("limit" to criteria.page.safeSize, "offset" to criteria.page.offset),
+                String::class.java,
+            ).filterNotNull()
+        }
+        if (pageIds.isEmpty()) return@either PagedResult.of(emptyList<Quiz>(), criteria.page, total)
+
+        // Re-load through the aggregate machinery with the visibility guard re-applied (defence
+        // in depth: the native WHERE already filters), then restore the ranked id order in memory.
+        val entities = workflowBoundary {
+            jdbcAggregateOperations.findAll(
+                Query.query(
+                    where("id").`in`(pageIds)
+                        .and(authorizationCriteria(criteria.callerId, criteria.friendIds)),
+                ),
+                QuizEntity::class.java,
+            ).toList()
+        }
+        val byId = entities.associateBy { it.id }
+        val quizzes = pageIds.mapNotNull { byId[it] }.map { it.toRegisteredQuiz().bind() }
+        PagedResult.of(quizzes, criteria.page, total)
+    }
+
+    private data class NameSqlFilter(val where: String, val params: Map<String, Any>)
+
+    /** Mirrors [buildCriteria] and [authorizationCriteria] for the native full-text branch. */
+    private fun nameSqlFilter(criteria: QuizSearchCriteria, tsQuery: String): NameSqlFilter {
+        val clauses = mutableListOf("name_search @@ to_tsquery('simple', :tsQuery)")
+        val params = mutableMapOf<String, Any>("tsQuery" to tsQuery)
+        criteria.visibility?.let { clauses += "visibility = :visibility"; params["visibility"] = it }
+        criteria.type?.let { clauses += "type = :type"; params["type"] = it.name }
+        criteria.authorId?.let { clauses += "author = :authorId"; params["authorId"] = it }
+        criteria.createdAfter?.let { clauses += "created_at >= :createdAfter"; params["createdAfter"] = it }
+        criteria.createdBefore?.let { clauses += "created_at <= :createdBefore"; params["createdBefore"] = it }
+        criteria.taxonId?.let {
+            clauses += "id IN (SELECT quiz_id FROM quiz_species WHERE taxon_id = :taxonId)"
+            params["taxonId"] = it
+        }
+
+        var authorization = "visibility = 'GLOBAL'"
+        if (criteria.callerId != null) {
+            authorization += " OR author = :callerAuthor"
+            params["callerAuthor"] = criteria.callerId
+            if (criteria.friendIds.isNotEmpty()) {
+                authorization += " OR (visibility = 'FRIEND' AND author IN (:friendAuthors))"
+                params["friendAuthors"] = criteria.friendIds
+            }
+        }
+        clauses += "($authorization)"
+        return NameSqlFilter(clauses.joinToString(" AND "), params)
+    }
+
     private fun buildCriteria(
         criteria: QuizSearchCriteria,
         taxonQuizIds: Set<String>?,
-        nameQuizIds: Set<String>?,
     ): Criteria {
         val predicates = mutableListOf<Criteria>()
         criteria.visibility?.let { predicates += where("visibility").`is`(it) }
@@ -115,18 +191,9 @@ internal class QuizPersistenceAdapter(
         criteria.createdAfter?.let { predicates += where("createdAt").greaterThanOrEquals(it) }
         criteria.createdBefore?.let { predicates += where("createdAt").lessThanOrEquals(it) }
         taxonQuizIds?.let { predicates += where("id").`in`(it) }
-        nameQuizIds?.let { predicates += where("id").`in`(it) }
         predicates += authorizationCriteria(criteria.callerId, criteria.friendIds)
         return predicates.reduce { acc, next -> acc.and(next) }
     }
-
-    /**
-     * Escapes the LIKE metacharacters so a user term matches literally. PostgreSQL's LIKE uses
-     * backslash as its default escape character, so no custom `ESCAPE` clause is needed; the
-     * backslash itself must be escaped first or it would double-escape the wildcards added after.
-     */
-    private fun escapeLike(term: String): String =
-        term.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
     /**
      * Mandatory visibility guard, ANDed onto every search: GLOBAL to anyone, plus the caller's own
