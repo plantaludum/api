@@ -2,7 +2,7 @@
 
 **Purpose**: Validate specification completeness and quality before proceeding to tasks
 **Created**: 2026-12-02
-**Updated**: 2026-12-02 (phase `speckit-tasks` — **écarts A résolus selon décisions lead 2026-12-02** : retouches chirurgicales de `spec.md`/`plan.md` ; `tasks.md` (T160–T178) écrit ; mirroir mobile corrigé pour A5) ; **même jour, raffinement round 2 sur l'analyze** (`analysis.md`, écarts A1–A9) : `tasks.md`/`plan.md` ajustés selon décisions lead — traçabilité §6 ; **C-A1/A6 (question magasin) reste ouvert**
+**Updated**: 2026-12-02 (phase `speckit-tasks` — **écarts A résolus selon décisions lead 2026-12-02** : retouches chirurgicales de `spec.md`/`plan.md` ; `tasks.md` (T160–T178) écrit ; mirroir mobile corrigé pour A5) ; **même jour, raffinement round 2 sur l'analyze** (`analysis.md`, écarts A1–A9) : `tasks.md`/`plan.md` ajustés selon décisions lead — traçabilité §6 ; **C-A1/A6 (question magasin) clos le 2026-12-02 : confirmé user, aucune version publiée**
 **Feature**: [spec.md](../spec.md)
 **Statut**: **Approved** ; `data-model.md` et `plan.md` écrits ; **`tasks.md` écrit en phase tasks puis raffiné sur l'analyze (round 2, 2026-12-02)** ; `analysis.md` ajouté en phase analyze ; aucun code, aucun commit, aucune branche, aucune migration appliquée.
 
@@ -30,7 +30,7 @@
 - [x] Acceptance scenarios defined (US1..US4 : 7 + 6 + 4 + 5 scénarios)
 - [x] Edge cases identified (ancienne API sur base migrée, client 0.2.0, `SYSTEM_GENERATED`, re-seed, égalités, quiz sans espèce/partie, enum invalide, `taxonId` + `PLANT_COUNT`)
 - [x] Scope clearly bounded (Out of Scope : `origin`, extension du feed, champs DTO, favoris, instantané de pagination, index sans mesure)
-- [x] Dependencies and assumptions identified (montée coordonnée 0.3.0, ordre API avant migration, « aucun client 0.2.0 publié » **à confirmer au go user** — décision lead A6)
+- [x] Dependencies and assumptions identified (montée coordonnée 0.3.0, ordre API avant migration, « aucun client 0.2.0 publié » **confirmé user 2026-12-02 : aucune version publiée** — décision lead A6)
 
 ## Feature Readiness
 
@@ -38,7 +38,7 @@
 - [x] User scenarios cover primary flows (type officiel, tris + départage, tri explicite en FTS, contrat/versionnement)
 - [x] Feature meets measurable outcomes defined in Success Criteria
 - [x] No implementation details leak into the product specification (détails SQL/changeSet/SDK isolés dans `data-model.md`/`plan.md`, sauf artefacts de livraison nommés — **A8**)
-- [x] Dependencies resolved (Q2/Q4/Q6/Q8/Q9) — **restent ouverts** : « l'application 0.2.0 est-elle publiée en magasin ? » (**au go user**, décision lead A6 — C-A1 non marqué validé, tâche flow-back T196 mobile) ; publication sortante du SDK (accord utilisateur, tasks T178)
+- [x] Dependencies resolved (Q2/Q4/Q6/Q8/Q9) — **C-A1/A6 clos** : « l'application 0.2.0 est-elle publiée en magasin ? » → **confirmé user 2026-12-02 : aucune version publiée** (décision lead A6, tâche flow-back T196 mobile) ; reste la publication sortante du SDK (accord utilisateur, tasks T178)
 
 ## Phase checklist — vérification des exigences (2026-12-02)
 
@@ -112,7 +112,7 @@
 - [x] **Documentation / flow-back** : EXP-02A (tri explicite, libellés EXP-03/EXP-02B), `QuizController`/OpenAPI/SDK, `docs/liquibase-notes.md`, `./seed`, `docs/seeders.md`, `specs/EXP-02B` (résultats/`EXPLAIN`, assertions modifiées) ; KDoc du seeder éditorial mise à jour (plan §B.3) et nouveaux seeders documentés
 - [x] **Aucun secret / configuration locale** dans `specs/` ; aucun code mobile ni `mobile/shared/build.gradle.kts` touché
 - [x] **Zéro code / commit / branche / migration** en phase checklist + tasks + raffinement round 2 (seuls les dossiers `specs/` sont édités ; `tasks.md` T160–T178 écrit puis ajusté sur l'analyze)
-- [ ] **C-A1** : **statut mis à jour (décision lead 2026-12-02 — A6)** : versionnement 0.3.0 coordonnée **acté** dans `plan.md` §Constitution Check/§Versionnement, mais C-A1 **n'est pas marqué validé** — reste pendante côté user la question « l'application 0.2.0 est-elle publiée en magasin ? », à trancher **au go user** avant `sdk-v0.3.0` (tâche flow-back T196 du `tasks.md` mobile). **Inchangé après le raffinement round 2 (2026-12-02)** : la publication passe désormais par `release.sh minor` depuis `main` (analyze A3), la question magasin reste l'étape préalable bloquante — **C-A1/A6 RESTE OUVERT**.
+- [x] **C-A1** : **CLOS (confirmé user 2026-12-02 : aucune version publiée)** — l'application mobile 0.2.0 n'est publiée en magasin dans aucune version : la montée coordonnée 0.3.0 ne casse donc aucun client publié. Le versionnement 0.3.0 reste **acté** dans `plan.md` §Constitution Check/§Versionnement et la publication passe par `release.sh minor` depuis `main` (analyze A3) ; seul subsiste l'accord explicite de publication (T178). Tâche flow-back T196 mobile : plus de blocage magasin.
 
 ### 5. Écarts (gravité + où corriger)
 
@@ -121,7 +121,7 @@
 - [x] **A3 — Faible — FR-014 sans scénario d'acceptance** — **résolu (décision lead 2026-12-02)** : mini story technique interne **US-T** ajoutée (3 scénarios, Independent Test), FR-014 rattaché explicitement à SC-007 et US-T. Appliqué : `spec.md` §User Story T + FR-014.
 - [x] **A4 — Faible — FR-013 et FR-015 sans test** — **porté par tasks (décision lead 2026-12-02)** : `EXPLAIN` = tâche T171, commentaire `./seed` = tâche T174, docs = T175 ; vérification manuelle assumée.
 - [x] **A5 — Faible — ordre NAME/CREATED_AT sans `name`** — **résolu (décision lead 2026-12-02)** : `mobile/contracts/api-contract.md` §Ordre corrigé — sans `name`, `NAME`/`CREATED_AT` restent `<col> <dir>, id ASC` (pas de `created_at` intermédiaire) ; le départage `created_at <dir>, id ASC` ne vaut que pour les tris d'agrégat et le chemin FTS avec tri explicite. FR-007 côté api était déjà correct.
-- [x] **A6 — Faible — statut de versionnement périmé** — **mis à jour (décision lead 2026-12-02)** : `plan.md` §Constitution Check et §Versionnement portent « versionnement acté, **C-A1 non marqué validé** ; question “app publiée en magasin ?” à trancher au go user » ; tâche flow-back T196 (mobile) garde le point ouvert.
+- [x] **A6 — Faible — statut de versionnement périmé** — **mis à jour (décision lead 2026-12-02)** : `plan.md` §Constitution Check et §Versionnement portent « versionnement acté, **C-A1 non marqué validé** ; question “app publiée en magasin ?” à trancher au go user » ; tâche flow-back T196 (mobile) — point depuis **clos** : confirmé user 2026-12-02, aucune version publiée.
 - [x] **A7 — Faible — points de plan non tranchés** — **résolu (décision lead 2026-12-02)** : `down` de `DemoQuizGamesSeeder` = suppression des **rows seedées** (`quiz_game`), **progression non compensée** (outil dev, `./seed replay` régénère) — clôture le « à confirmer avec le schéma » ; `demo-quiz-likes` = **sous-tâche optionnelle** (coupable sans impact sur SC-007). Appliqué : `plan.md` §F.2/§F.3 ; `spec.md` FR-014 + US-T #2.
 - [x] **A8 — Faible — détails de livraison dans les FR** — **exception assumée et consignée (décision lead 2026-12-02)** : FR-002/FR-009/FR-011 nomment des artefacts de livraison (tranche contractuelle) ; déjà tracée §Content Quality ; aucune modification supplémentaire.
 - [x] **A9 — Faible — `direction` sans `sort`** — **résolu (décision lead 2026-12-02)** : FR-006 précise que `direction` est **ignoré quand `sort` est absent**. Appliqué : `spec.md` FR-006 ; test prévu T170.
@@ -147,7 +147,7 @@ Lecture préalable : `analysis.md` (écarts A1–A9 + items jaunes §9). Traçab
 | — | Lecture préalable obligatoire de `analysis.md` (items jaunes §9) avant toute tâche | Préalable de tranche (`tasks.md`) |
 | — | Mobile M1-b : « publié » = tag `sdk-v0.3.0` consommé via l'`includeBuild` existant (miroir mobile, question magasin commune) | T178/couplage mobile ; `plan.md` §E.5 |
 
-**C-A1/A6 (question magasin) RESTE OUVERT** — aucune décision ci-dessus ne le clôt.
+**C-A1/A6 (question magasin) : CLOS** — confirmé user 2026-12-02 : aucune version publiée ; aucune décision ci-dessus ne le rouvre.
 
 ## À cocher en phase implement (2026-12-02)
 
