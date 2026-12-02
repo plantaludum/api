@@ -176,7 +176,7 @@ Un développeur vérifie sur un jeu réaliste que le filtrage par titre peut uti
 - **Expression d'index** : le prédicat réellement rendu par Spring Data JDBC avec `ignoreCase` a été **tracé** à l'implémentation : `UPPER("quiz"."name") LIKE UPPER(?)`. L'index est donc créé sur `upper(name)`, pas `lower(name)` — la supposition initiale du plan (`LOWER`) était fausse et l'exigence FR-004 (« vérifié, pas supposé ») a évité un index jamais candidat.
 - **Plans génériques** : un motif `LIKE` paramétré ne permet pas toujours l'extraction des trigrammes au moment de la planification. Mesure faite sur 200 000 lignes : un terme sélectif utilise `Bitmap Index Scan on idx_quiz_name_trgm` **même en plan générique forcé** (`plan_cache_mode = force_generic_plan`), et un terme non sélectif choisit légitimement un `Seq Scan`. **Décision : acceptation au volume MVP**, pas de `force_custom_plan` local (coût d'une transaction explicite pour aucun gain mesuré).
 - **Aucune migration de données** : changeSets additifs uniquement ; aucune ligne modifiée ; compatible avec la version déployée.
-- **Aucun index taxon/vernaculaire** : Q1=B limite la recherche au titre ; les index sur `taxon.scientific_name_full`/`taxon_vernacular_name.name` attendront EXP-02B.
+- **Aucun index taxon/vernaculaire** : Q1=B limite la recherche au titre ; les index sur `taxon.scientific_name_full`/`taxon_vernacular_name.name` attendront une tranche non planifiée.
 - **Échappement = changement de comportement assumé** : avant la tranche, `%`/`_` agissaient comme des jokers ; c'était un défaut, pas un contrat. Le correctif est documenté ici (FR-002) pour éviter toute divergence silencieuse spec↔code (flow-back).
 - **Accents = changement de comportement ordonné par l'utilisateur** (post-revue) : avant le correctif, « espece » ne trouvait pas « espèce » (limitation documentée, sémantique héritée d'EXP-01) ; après, c'est un **comportement attendu** (FR-012). Flow-back consigné dans les deux specs (mobile + api) et dans le contrat mobile.
 - **`unaccent` STABLE → wrapper IMMUTABLE** : le contournement standard est retenu (fonction wrapper avec `search_path` épinglé et dictionnaire qualifié) ; il suppose que le dictionnaire `unaccent` **n'est plus modifié** après la création de l'index (sinon l'index doit être revu) — documenté dans `docs/liquibase-notes.md`.
@@ -217,8 +217,8 @@ Un développeur vérifie sur un jeu réaliste que le filtrage par titre peut uti
 ## Out of Scope
 
 - Nouveau paramètre de contrat (`query`), recherche multi-champs (titre + espèces) : **rejetés par Q1=B** (l'ancien draft est obsolète).
-- Recherche de taxon / endpoint public d'espèce (EXP-02B) ; index/vecteurs sur les tables `taxon`.
-- Filtres et tri contrôlables (EXP-03) ; détail de quiz et contrôle de visibilité de `GET /api/v1/quizzes/{id}` (dette EXP-04) ; favoris (EXP-05).
+- Recherche de taxon / endpoint public d'espèce (non planifiée) ; index/vecteurs sur les tables `taxon`.
+- Filtres et tri contrôlables (EXP-02B / 041) ; détail de quiz et contrôle de visibilité de `GET /api/v1/quizzes/{id}` (dette EXP-04) ; favoris (EXP-05).
 - **Tolérance aux fautes / fuzzy** (trigram, Levenshtein, `pg_trgm`) : rejetée par décision user du 2026-12-02 — `pg_trgm` et l'index trigram quittent le changelog.
 - Stemming, mots vides, langue (`french`/`english`) : rejetés par décision user (config `simple`).
 - Autocomplétion, surlignage (`ts_headline`), suggestions.

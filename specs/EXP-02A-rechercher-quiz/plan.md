@@ -128,7 +128,7 @@ sdk/                                                                      # INTA
    - terme sélectif (`%123457%`, une correspondance) : `Bitmap Index Scan on idx_quiz_name_trgm`, **en plan custom et en plan générique forcé** (`plan_cache_mode = force_generic_plan`) ;
    - terme non sélectif (`%flore%`, 40 000 correspondances) : `Parallel Seq Scan` pour le `COUNT`, `Index Scan Backward using idx_quiz_created_at` pour la page triée — choix légitime du planner (l'index trigram ne paierait pas).
    **Décision : (a) accepter** au volume MVP — pas de `SET LOCAL plan_cache_mode = force_custom_plan` : aucune dégradation mesurée, et le coût d'une transaction explicite autour de la recherche n'est pas justifié. La décision est consignée (flow-back) et pourra être réévaluée si un plan réellement dégradé apparaît en production.
-3. Aucune indexation de `taxon.scientific_name_full` / `taxon_vernacular_name.name` : Q1=B limite la recherche au titre ; ces index attendront EXP-02B (et une décision de contrat).
+3. Aucune indexation de `taxon.scientific_name_full` / `taxon_vernacular_name.name` : Q1=B limite la recherche au titre ; ces index attendront une tranche non planifiée (et une décision de contrat).
 
 ### D. Non-régression de contrat (preuve)
 

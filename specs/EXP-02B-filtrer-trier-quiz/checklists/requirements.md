@@ -153,24 +153,24 @@ Lecture préalable : `analysis.md` (écarts A1–A9 + items jaunes §9). Traçab
 
 Suivi d'exécution des tâches (source normative : `tasks.md` T160–T178). Cocher au fur et à mesure ; toute case non cochée en fin de tranche doit être justifiée dans le rapport.
 
-- [ ] T160 — `QuizType.EDITORIAL`, `EditorialQuiz` (GLOBAL forcé), `when` exhaustifs (`QuizMappers`)
-- [ ] T161 — réhydratation `EDITORIAL` + invariant non-GLOBAL levé dans l'adaptateur via `ValidationErrors` (pas de `requireNotNull`) + test `handle(QuizCreatedEvent(EDITORIAL+PRIVATE))`
-- [ ] T162 — changeSet `quiz-6-editorial-quiz-type` (UPDATE + rollback) + `docs/liquibase-notes.md`
-- [ ] T163 — `EditorialQuizzesSeeder` en `EDITORIAL`, constante `EDITORIAL_AUTHOR_ID` hors `seeders`
-- [ ] T164 — `EditorialAuthorDriftTest` (littéral UUID ↔ constante ↔ `nameUUIDFromBytes`) ; `QuizContractDriftTest` **déplacé en T177**
-- [ ] T165 — test de migration (classe dédiée, conteneur propre, `rollbackCount(1)` module-local, « re-run = 0 » JDBC)
-- [ ] T166 — `QuizPopularityMetric` + `CompletedGamesPopularity` + bean + injection 4 params (`TestPersistenceConfig`) + test de substituabilité (`length(name)`)
-- [ ] T167 — `QuizSortField` `POPULARITY`/`PLANT_COUNT` ; `sort` nullable ; `sortProperty` exhaustif ; fixture `criteria()` → `sort = null`
-- [ ] T168 — `QuizController` : `sort` sans défaut ; descriptions `name`/`type`/`sort`/`direction` ; commentaire « ignored » supprimé
-- [ ] T169 — routage + branche native unifiée `searchNative`/`sqlFilter`/`orderBy` ; `direction` normalisée à `DESC` avant routage
-- [ ] T170 — tests adapter/contrôleur (agrégats, FTS × 4 tris, pagination exhaustive, authz croisée × type × deux chemins, `direction` sans `sort` sur les deux chemins)
-- [ ] T171 — `EXPLAIN (ANALYZE, BUFFERS)` des deux tris d'agrégat consigné dans `tasks.md` §Implémentation (+ `docs/liquibase-notes.md`)
-- [ ] T172 — `DemoQuizGamesSeeder` (via `UserQuizGameApi`, idempotence games **+** progression, comptage dans la base du test)
-- [ ] T173 — `DemoQuizzesSeeder` enrichi : 30 quiz, dates distinctes, `4 + (i * 5) % 7`, ids 1..10 stables ; likes optionnels
-- [ ] T174 — tests seeders + commentaire `./seed` (`mvn -N liquibase:update`)
-- [ ] T175 — docs `docs/seeders.md` + `docs/liquibase-notes.md` (quiz-6, fenêtre transitoire, `EXPLAIN`)
-- [ ] T176 — gates `mvn -pl quiz -am test`, `mvn -pl feed -am test`, `mvn clean test` ; relance locale + curls scratch
-- [ ] T177 — baseline OpenAPI `main` (diff vide), régénération branche (diff restreint), README SDK, `QuizContractDriftTest`, `./gradlew build`
+- [x] T160 — `QuizType.EDITORIAL`, `EditorialQuiz` (GLOBAL forcé), `when` exhaustifs (`QuizMappers`)
+- [x] T161 — réhydratation `EDITORIAL` + invariant non-GLOBAL levé dans l'adaptateur via `ValidationErrors` (pas de `requireNotNull`) + test `handle(QuizCreatedEvent(EDITORIAL+PRIVATE))`
+- [x] T162 — changeSet `quiz-6-editorial-quiz-type` (UPDATE + rollback) + `docs/liquibase-notes.md`
+- [x] T163 — `EditorialQuizzesSeeder` en `EDITORIAL`, constante `EDITORIAL_AUTHOR_ID` hors `seeders`
+- [x] T164 — `EditorialAuthorDriftTest` (littéral UUID ↔ constante ↔ `nameUUIDFromBytes`) ; `QuizContractDriftTest` **déplacé en T177**
+- [x] T165 — test de migration (classe dédiée, conteneur propre, `rollbackCount(1)` module-local, « re-run = 0 » JDBC)
+- [x] T166 — `QuizPopularityMetric` + `CompletedGamesPopularity` + bean + injection 4 params (`TestPersistenceConfig`) + test de substituabilité (`length(name)`)
+- [x] T167 — `QuizSortField` `POPULARITY`/`PLANT_COUNT` ; `sort` nullable ; `sortProperty` exhaustif ; fixture `criteria()` → `sort = null`
+- [x] T168 — `QuizController` : `sort` sans défaut ; descriptions `name`/`type`/`sort`/`direction` ; commentaire « ignored » supprimé
+- [x] T169 — routage + branche native unifiée `searchNative`/`sqlFilter`/`orderBy` ; `direction` normalisée à `DESC` avant routage
+- [x] T170 — tests adapter/contrôleur (agrégats, FTS × 4 tris, pagination exhaustive, authz croisée × type × deux chemins, `direction` sans `sort` sur les deux chemins)
+- [x] T171 — `EXPLAIN (ANALYZE, BUFFERS)` des deux tris d'agrégat consigné dans `tasks.md` §Implémentation (+ `docs/liquibase-notes.md`)
+- [x] T172 — `DemoQuizGamesSeeder` (via `UserQuizGameApi`, idempotence games **+** progression, comptage dans la base du test)
+- [x] T173 — `DemoQuizzesSeeder` enrichi : 30 quiz, dates distinctes, `4 + (i * 5) % 7`, ids 1..10 stables ; likes optionnels
+- [x] T174 — tests seeders + commentaire `./seed` (`mvn -N liquibase:update`)
+- [x] T175 — docs `docs/seeders.md` + `docs/liquibase-notes.md` (quiz-6, fenêtre transitoire, `EXPLAIN`)
+- [x] T176 — gates `mvn -pl quiz -am test`, `mvn -pl feed -am test`, `mvn clean test` ; relance locale + curls scratch
+- [x] T177 — baseline OpenAPI `main` (diff vide), régénération branche (diff restreint), README SDK, `QuizContractDriftTest`, `./gradlew build`
 - [ ] T178 — publication `release.sh minor` **préparée, non exécutée** ; mode opératoire consigné dans `tasks.md`
 
 ## Notes

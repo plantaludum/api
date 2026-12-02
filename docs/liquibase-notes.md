@@ -309,3 +309,43 @@ monitor except the expected empty result.
 
 Rollback is the reverse: `rollbackCount 1` first, then redeploy the previous
 API. Never run a migration at application boot (see the top of this document).
+
+### Aggregate sorts: measured `EXPLAIN` (T171)
+
+`EXPLAIN (ANALYZE, BUFFERS)` on the enriched dev database: 33 quizzes
+(30 demo + 3 editorial), 224 `quiz_species` rows, 138 `quiz_game` rows
+(120 `COMPLETED` + 18 `ABANDONED`).
+
+`POPULARITY` (page of 20):
+
+```
+Limit (actual time=0.744..0.748 rows=20)
+  -> Sort Key: COALESCE(count(*),0) DESC, q.created_at DESC, q.id
+       Sort Method: quicksort  Memory: 29kB
+       -> Nested Loop Left Join (rows=33)
+            Join Filter: quiz_game.quiz_id = q.id  (375 removed)
+            -> Seq Scan on quiz q (33 rows, visibility = 'GLOBAL')
+            -> GroupAggregate (quiz_game, 120 COMPLETED rows, 18 filtered)
+Buffers: shared hit=15   Execution Time: 0.857 ms
+```
+
+`PLANT_COUNT` (page of 20):
+
+```
+Limit (actual time=0.382..0.386 rows=20)
+  -> Sort Key: COALESCE(count(DISTINCT quiz_species.taxon_id),0) DESC,
+               q.created_at DESC, q.id
+       Sort Method: quicksort  Memory: 29kB
+       -> Merge Left Join (rows=33)
+            -> Sort (q.id) -> Seq Scan on quiz q (33 rows)
+            -> GroupAggregate (quiz_species, 224 rows)
+Buffers: shared hit=6   Execution Time: 0.456 ms
+```
+
+**Decision (FR-013): no index added.** At this volume both plans are sequential
+scans with an in-memory quicksort, under 1 ms, and the sort is a page-level
+`LIMIT 20` after the join. The candidate indexes — `quiz_game (quiz_id) WHERE
+status = 'COMPLETED'` and `quiz_species (quiz_id)` — should be measured again
+when the catalogue or game history grows (the current row estimates are 1, so
+the planner cannot yet choose an index path that would matter). Adding an index
+without that measurement is explicitly out of scope for v1.
