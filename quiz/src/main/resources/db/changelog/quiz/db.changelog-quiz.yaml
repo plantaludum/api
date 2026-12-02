@@ -25,7 +25,8 @@ databaseChangeLog:
                   constraints:
                     nullable: false
               - column:
-                  # Discriminates the sealed domain Quiz variant (USER_REGISTERED / SYSTEM_GENERATED).
+                  # Discriminates the sealed domain Quiz variant
+                  # (USER_REGISTERED / EDITORIAL / SYSTEM_GENERATED).
                   name: type
                   type: VARCHAR(20)
                   constraints:
@@ -186,3 +187,20 @@ databaseChangeLog:
             sql: DROP INDEX IF EXISTS idx_quiz_name_search;
         - sql:
             sql: ALTER TABLE quiz DROP COLUMN IF EXISTS name_search;
+  - changeSet:
+      id: quiz-6-editorial-quiz-type
+      author: celestin.besson
+      comment: >
+        EXP-02B: official Plantaludum quizzes get their own QuizType. The literal is
+        UUID.nameUUIDFromBytes("plantaludum:editorial-author") (EditorialQuizzesSeeder),
+        pinned by EditorialAuthorDriftTest.
+      changes:
+        - sql:
+            sql: >
+              UPDATE quiz SET type = 'EDITORIAL'
+              WHERE type = 'USER_REGISTERED'
+                AND author = '438bc830-df5e-3c75-baad-be64b1f08d1e'
+                AND visibility = 'GLOBAL';
+      rollback:
+        - sql:
+            sql: UPDATE quiz SET type = 'USER_REGISTERED' WHERE type = 'EDITORIAL';

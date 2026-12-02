@@ -51,7 +51,7 @@ class EditorialQuizzesSeederTest : SeederTestSupport() {
     }
 
     @Test
-    fun `up seeds three global user-registered quizzes of at least MIN_SPECIES species`() {
+    fun `up seeds three global editorial quizzes of at least MIN_SPECIES species`() {
         runner.up(SeederType.PROD, only = seederId)
 
         assertThat(quizCount()).isEqualTo(3)
@@ -59,7 +59,7 @@ class EditorialQuizzesSeederTest : SeederTestSupport() {
 
         assertThat(
             jdbcTemplate.queryForObject(
-                "select count(*) from quiz where visibility = 'GLOBAL' and type = 'USER_REGISTERED' " +
+                "select count(*) from quiz where visibility = 'GLOBAL' and type = 'EDITORIAL' " +
                     "and id in (${idsInSql()})",
                 Int::class.java,
             )!!,

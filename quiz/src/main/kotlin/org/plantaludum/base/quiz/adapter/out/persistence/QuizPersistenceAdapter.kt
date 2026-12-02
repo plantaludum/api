@@ -1,7 +1,10 @@
 package org.plantaludum.base.quiz.adapter.out.persistence
 
 import arrow.core.Either
+import arrow.core.nonEmptyListOf
 import arrow.core.raise.either
+import arrow.core.raise.ensure
+import arrow.core.raise.ensureNotNull
 import org.plantaludum.base.quiz.QuizId
 import org.plantaludum.base.quiz.application.port.`in`.QuizCreatedEvent
 import org.plantaludum.base.quiz.application.port.`in`.QuizDtoOut
@@ -13,6 +16,7 @@ import org.plantaludum.base.quiz.application.port.`in`.QuizzesSearchedEvent
 import org.plantaludum.base.quiz.application.port.out.FindQuizPort
 import org.plantaludum.base.quiz.application.port.out.QuizEventPort
 import org.plantaludum.base.quiz.application.port.out.QuizSearchCriteria
+import org.plantaludum.base.quiz.domain.EditorialQuiz
 import org.plantaludum.base.quiz.domain.Quiz
 import org.plantaludum.base.quiz.domain.QuizSpecies
 import org.plantaludum.base.quiz.domain.QuizVisibility
@@ -23,6 +27,7 @@ import org.plantaludum.common.application.pagination.PagedResult
 import org.plantaludum.common.application.pagination.SortDirection
 import org.plantaludum.common.ext.withContextIO
 import org.plantaludum.common.ext.workflowBoundary
+import org.plantaludum.common.types.ValidationError
 import org.plantaludum.common.types.ValidationErrors
 import org.plantaludum.common.types.toNonEmptyString
 import org.plantaludum.common.workflow.ServerError
@@ -252,6 +257,26 @@ internal class QuizPersistenceAdapter(
                     createdAt = createdAt,
                     updatedAt = updatedAt,
                 )
+                // EditorialQuiz.of always builds GLOBAL, so a non-GLOBAL stored row is a corruption:
+                // report it as a validation error instead of silently coercing the column. The check
+                // must run before `of` (no visibility parameter) and inside the Raise — never as a
+                // require/requireNotNull, which would escape as a 500.
+                QuizType.EDITORIAL -> {
+                    ensure(visibility == QuizVisibility.GLOBAL.name) {
+                        nonEmptyListOf(ValidationError("EDITORIAL quiz $id must be GLOBAL"))
+                    }
+                    val quizAuthor = ensureNotNull(author) {
+                        nonEmptyListOf(ValidationError("EDITORIAL quiz $id has no author"))
+                    }
+                    EditorialQuiz.of(
+                        id = quizId,
+                        name = quizName,
+                        author = UserId.of(quizAuthor),
+                        species = quizSpecies,
+                        createdAt = createdAt,
+                        updatedAt = updatedAt,
+                    )
+                }
                 QuizType.SYSTEM_GENERATED -> SystemGeneratedQuiz.of(
                     id = quizId,
                     name = quizName,

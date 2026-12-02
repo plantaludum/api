@@ -259,3 +259,53 @@ full text machinery itself is PostgreSQL core and needs no extension. If
 
 Do not replace the extension with a divergent application-level definition of
 “unaccented”; one definition, in SQL, keeps the column and the term in sync.
+
+## Editorial quiz type: `quiz-6-editorial-quiz-type` (EXP-02B)
+
+A **data-only** changeset: no DDL. The official Plantaludum quizzes already exist
+as `USER_REGISTERED` / `GLOBAL` rows authored by the synthetic editorial author;
+the backfill tags them.
+
+```sql
+UPDATE quiz SET type = 'EDITORIAL'
+WHERE type = 'USER_REGISTERED'
+  AND author = '438bc830-df5e-3c75-baad-be64b1f08d1e'
+  AND visibility = 'GLOBAL';
+```
+
+- The UUID literal is `UUID.nameUUIDFromBytes("plantaludum:editorial-author")`.
+  It is shared by the backfill, `EditorialQuizzesSeeder` and the anti-drift test
+  (`EditorialAuthorDriftTest`); change all three together or the guard fails.
+- `EDITORIAL` is 9 characters: it fits `quiz.type VARCHAR(20)`, which has no
+  `CHECK` constraint.
+- Idempotent: the predicate only matches `USER_REGISTERED` rows, so replaying
+  it updates nothing. On an empty database it updates 0 rows and the editorial
+  seeder then writes `EDITORIAL` directly.
+- Rollback (`rollbackCount 1` on the module-local changelog, or the equivalent
+  on the master changelog):
+
+  ```sql
+  UPDATE quiz SET type = 'USER_REGISTERED' WHERE type = 'EDITORIAL';
+  ```
+
+  Correct by construction as long as only the seeder creates `EDITORIAL` rows:
+  the API never does. After a rollback, redeploy the pre-EXP-02B API **after**
+  the rollback, not before.
+
+### Deployment order and the transient window
+
+The currently deployed API (`main@eda69bd`) does **not** know `EDITORIAL`:
+`QuizType.valueOf("EDITORIAL")` throws and every read of such a row (search,
+feed, get by id, game recording) fails with a 500. The order is therefore
+imposed:
+
+1. deploy the EXP-02B API (it reads both the old and the new rows),
+2. then `mvn -N liquibase:update`.
+
+Between the two steps (new API online, migration not yet applied), the database
+has no `EDITORIAL` row: `GET /api/v1/quizzes/search?type=EDITORIAL` returns an
+**empty page**, not an error. That is a silent, transient state — nothing to
+monitor except the expected empty result.
+
+Rollback is the reverse: `rollbackCount 1` first, then redeploy the previous
+API. Never run a migration at application boot (see the top of this document).

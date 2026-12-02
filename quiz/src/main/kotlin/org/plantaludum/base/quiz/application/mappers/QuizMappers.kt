@@ -9,6 +9,7 @@ import org.plantaludum.base.quiz.application.port.`in`.QuizSpeciesDtoOut
 import org.plantaludum.base.quiz.application.port.`in`.QuizTaxonDtoOut
 import org.plantaludum.base.quiz.application.port.`in`.QuizType
 import org.plantaludum.base.taxon.application.port.`in`.TaxonDtoOut
+import org.plantaludum.base.quiz.domain.EditorialQuiz
 import org.plantaludum.base.quiz.domain.Quiz
 import org.plantaludum.base.quiz.domain.SystemGeneratedQuiz
 import org.plantaludum.base.quiz.domain.UserRegisteredQuiz
@@ -24,16 +25,19 @@ internal fun Quiz.toDtoOut(
   name = name.value,
   type = when (this) {
     is UserRegisteredQuiz -> QuizType.USER_REGISTERED
+    is EditorialQuiz -> QuizType.EDITORIAL
     is SystemGeneratedQuiz -> QuizType.SYSTEM_GENERATED
   },
   visibility = visibility.name,
   author = when (this) {
     is UserRegisteredQuiz -> author.value
+    is EditorialQuiz -> author.value
     is SystemGeneratedQuiz -> null
   },
   assignedTo = when (this) {
     is SystemGeneratedQuiz -> assignedTo.value
     is UserRegisteredQuiz -> null
+    is EditorialQuiz -> null
   },
   species = species.map { s ->
     QuizSpeciesDtoOut(

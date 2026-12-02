@@ -7,6 +7,7 @@ import assertk.assertions.containsExactlyInAnyOrder
 import assertk.assertions.hasSize
 import assertk.assertions.isEmpty
 import assertk.assertions.isEqualTo
+import assertk.assertions.isInstanceOf
 import assertk.assertions.isNotNull
 import assertk.assertions.isTrue
 import kotlinx.coroutines.runBlocking
@@ -24,8 +25,10 @@ import org.plantaludum.base.quiz.application.port.`in`.QuizSortField
 import org.plantaludum.base.quiz.application.port.`in`.QuizSpeciesDtoOut
 import org.plantaludum.base.quiz.application.port.`in`.QuizType
 import org.plantaludum.base.quiz.application.port.out.QuizSearchCriteria
+import org.plantaludum.base.quiz.domain.EditorialQuiz
 import org.plantaludum.common.application.pagination.PageQuery
 import org.plantaludum.common.application.pagination.SortDirection
+import org.plantaludum.common.workflow.WorkflowValidationError
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.autoconfigure.EnableAutoConfiguration
 import org.springframework.boot.test.context.SpringBootTest
@@ -138,6 +141,37 @@ class QuizPersistenceAdapterArrowContractTest {
   }
 
   @Test
+  fun `an EDITORIAL quiz is rehydrated as EditorialQuiz`() {
+    runBlocking {
+      val id = persist(
+        name = "Les fleurs des prés", visibility = "GLOBAL", author = "editorial-author",
+        type = QuizType.EDITORIAL,
+      )
+
+      val quiz = requireNotNull((quizPersistenceAdapter.findById(id) as Either.Right).value)
+      assertThat(quiz.name.value).isEqualTo("Les fleurs des prés")
+      assertThat(quiz as Any).isInstanceOf(EditorialQuiz::class)
+    }
+  }
+
+  @Test
+  fun `an EDITORIAL quiz stored with a non-GLOBAL visibility is rejected by rehydration`() {
+    runBlocking {
+      // The DTO is persisted as-is (no domain validation on the write path), which is exactly the
+      // corruption this invariant guards against. No raw SQL needed to plant it.
+      val id = persist(
+        name = "Corrupted editorial", visibility = "PRIVATE", author = "editorial-author",
+        type = QuizType.EDITORIAL,
+      )
+
+      val byId = quizPersistenceAdapter.findById(id)
+      assertThat(byId.isLeft()).isTrue()
+      val error: Any = requireNotNull(byId.leftOrNull())
+      assertThat(error).isInstanceOf(WorkflowValidationError::class)
+    }
+  }
+
+  @Test
   fun `findById returns null for an unknown id`() {
     runBlocking {
       val result = quizPersistenceAdapter.findById(UUID.randomUUID().toString())
@@ -154,13 +188,15 @@ class QuizPersistenceAdapterArrowContractTest {
     taxonIds: List<Long> = listOf(1L, 2L, 3L, 4L),
     id: String = UUID.randomUUID().toString(),
     createdAt: LocalDateTime = LocalDateTime.now(),
+    type: QuizType = QuizType.USER_REGISTERED,
+    assignedTo: String? = null,
   ): String {
     runBlocking {
       quizPersistenceAdapter.handle(
         QuizCreatedEvent(
           QuizDtoOut(
-            id = id, name = name, type = QuizType.USER_REGISTERED,
-            visibility = visibility, author = author, assignedTo = null,
+            id = id, name = name, type = type,
+            visibility = visibility, author = author, assignedTo = assignedTo,
             species = taxonIds.map { QuizSpeciesDtoOut(taxonId = it, observationIds = emptyList()) },
             createdAt = createdAt, updatedAt = createdAt,
           ),

@@ -1,6 +1,7 @@
 package org.plantaludum.base.quiz.adapter.out.persistence.seeders
 
 import kotlinx.coroutines.runBlocking
+import org.plantaludum.base.quiz.adapter.out.persistence.EDITORIAL_AUTHOR_ID
 import org.plantaludum.base.quiz.adapter.out.persistence.QuizEntity
 import org.plantaludum.base.quiz.adapter.out.persistence.QuizRepository
 import org.plantaludum.base.quiz.adapter.out.persistence.QuizSpeciesRecord
@@ -24,10 +25,11 @@ import java.util.UUID
 /**
  * PROD seeder: the editorial catalogue a brand-new, anonymous visitor sees on day one.
  *
- * Three `USER_REGISTERED`, `GLOBAL` quizzes of four real GBIF plant taxa each, so
- * `GET /api/v1/quizzes/search` is never empty for a caller without an account. Everything is
- * fixed and deterministic: the quiz ids derive from [NAME], the author is a synthetic
- * [EDITORIAL_AUTHOR] (the `quiz.author` column has no foreign key, so no user row is created), and
+ * Three `EDITORIAL`, `GLOBAL` quizzes of four real GBIF plant taxa each, so
+ * `GET /api/v1/quizzes/search` is never empty for a caller without an account and
+ * `type=EDITORIAL` returns them. Everything is fixed and deterministic: the quiz ids derive from
+ * [NAME], the author is [EDITORIAL_AUTHOR_ID] (the `quiz.author` column has no foreign key, so no
+ * user row is created), and
  * `createdAt` is a fixed past date plus one minute per quiz — so ordering by `createdAt DESC` is
  * reproducible on any environment and editorial quizzes stay older than real ones.
  *
@@ -57,10 +59,6 @@ internal class EditorialQuizzesSeeder(
 
     /** Seeder identity reused to derive the deterministic quiz ids. */
     private val seedName = "quiz:editorial-quizzes"
-
-    /** Stable synthetic editor id; the column carries no FK, so no user row is created. */
-    private val editorialAuthor: String =
-        UUID.nameUUIDFromBytes("plantaludum:editorial-author".toByteArray()).toString()
 
     /** First editorial `createdAt`; each later quiz is one minute after the previous one. */
     private val baseCreatedAt: LocalDateTime = LocalDateTime.of(2026, 1, 1, 12, 0)
@@ -158,10 +156,10 @@ internal class EditorialQuizzesSeeder(
                 QuizEntity(
                     id = id,
                     name = titles[index],
-                    type = QuizType.USER_REGISTERED.name,
+                    type = QuizType.EDITORIAL.name,
                     visibility = QuizVisibility.GLOBAL.name,
                     // Synthetic editorial author: the column carries no FK, so this needs no user.
-                    author = editorialAuthor,
+                    author = EDITORIAL_AUTHOR_ID,
                     assignedTo = null,
                     createdAt = createdAt,
                     updatedAt = createdAt,
