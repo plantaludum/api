@@ -41,7 +41,7 @@ Un client envoie `name=100% fleurs` et reçoit les quiz dont le titre contient l
 2. **Given** un quiz titré « 100% fleurs » et un quiz titré « 100 fleurs », **When** `name=100% fleurs` est appelé, **Then** seul « 100% fleurs » revient ; le `%` est littéral.
 3. **Given** un quiz titré « Flegère_des prés », **When** `name=_des` est appelé, **Then** le résultat correspond au texte littéral « _des », pas à « …des » sur un seul caractère quelconque.
 4. **Given** un terme contenant une barre oblique inverse (`\`), **When** la recherche aboutit, **Then** elle ne provoque ni erreur SQL ni correspondance élargie (échappement cohérent).
-5. **Given** `name` vide ou blanc, **When** la recherche aboutit, **Then** aucun filtrage n'est appliqué (comportement inchangé).
+5. **Given** `name` sans aucun mot utile (vide, blanc, ponctuation seule), **When** la recherche aboutit, **Then** la réponse est une **page vide** (`items` vide, `totalElements = 0`) — comportement FTS documenté (FR-025, supersède « aucun filtrage » de l'ère sous-chaîne).
 6. **Given** la réponse de `search`, **When** le contrat est inspecté, **Then** les paramètres, la forme de réponse, le tri, la pagination et les permissions sont **strictement inchangés** par rapport à EXP-01.
 7. **Given** (correctif post-revue) un quiz titré « Espèces du jardin », **When** `name=espece` ou `name=ESPECES` est appelé, **Then** le quiz revient (insensible aux accents, combinée à la casse) ; « espèce » accentué le trouve aussi.
 
@@ -85,7 +85,7 @@ Un développeur vérifie sur un jeu réaliste que le filtrage par titre peut uti
 
 ### Edge Cases
 
-- **`name` vide/blanc** : ignoré, comportement inchangé (aucun filtrage).
+- **`name` vide/blanc/ponctuation seule** : aucun mot après tokenisation → **page vide documentée** (`totalElements = 0`), jamais une erreur SQL et jamais « tout le catalogue » (comportement FTS, FR-025).
 - **`name` = `%` seul ou `_` seul** : motif littéral, pas de « match everything » ; renvoie les quiz dont le titre contient réellement ce caractère (ou aucun).
 - **Échappement** : `\` est doublé puis `%`/`_` préfixés — l'échappement `LIKE` par défaut de PostgreSQL (barre oblique inverse) s'applique ; aucune clause `ESCAPE` custom à maintenir.
 - **Sémantique préservée** : un terme sans caractère spécial donne exactement les mêmes résultats qu'avant la tranche (0 régression attendue, testée).

@@ -8,7 +8,7 @@
 
 **Correctifs post-revue (2026-12-01, implémentés — T100+)** : l'utilisateur a demandé « Utiliser unaccent dans la recherche ». Détail au **§Design E** (extension `unaccent` + wrapper IMMUTABLE + réalignement index/prédicat sur `plantaludum_unaccent(upper(name))` + pré-requête SQL brute ; changeSets additifs consolidés `quiz-3..5`, contrat HTTP inchangé). Les §A–D ci-dessous décrivent l'état **implémenté** (échappement, `pg_trgm`, index `upper(name)`, EXPLAIN 200k, preuves) — ils ne sont pas à rejouer.
 
-**Remplacement par le FTS natif (2026-12-02, décision user — T140+, À IMPLÉMENTER)** : « Utilise le FTS natif de PostgreSQL… on aura de meilleurs résultats… Ne pas choisir de langue. » → recherche **par mots** (ET strict, préfixes, config `simple`), ordre **pertinence**, `unaccent` conservé, **`pg_trgm`/trigram quittent le changelog**. Détail au **§Design F** (changelog reconsolidé, branche SQL native, tests, EXPLAIN). Critère d'acceptation user : **« pres fleur » DOIT retourner « Les fleurs des prés »**. Contrat HTTP toujours inchangé.
+**Remplacement par le FTS natif (2026-12-02, décision user — T140+, IMPLÉMENTÉ)** : « Utilise le FTS natif de PostgreSQL… on aura de meilleurs résultats… Ne pas choisir de langue. » → recherche **par mots** (ET strict, préfixes, config `simple`), ordre **pertinence**, `unaccent` conservé, **`pg_trgm`/trigram quittent le changelog**. Détail au **§Design F** (changelog reconsolidé, branche SQL native, tests, EXPLAIN). Critère d'acceptation user : **« pres fleur » DOIT retourner « Les fleurs des prés »**. Contrat HTTP toujours inchangé.
 
 ## Summary
 
@@ -252,7 +252,7 @@ sdk/                                                                      # INTA
   - **Décision** : acceptation au volume MVP, pas de `force_custom_plan` (terme sélectif indexé, plans custom par défaut tant que pgjdbc n'a pas atteint son `prepareThreshold`) ; à réévaluer à l'échelle.
 - **Gate** : `mvn clean test` vert (302 tests + 3 ajoutés = 305, 0 échec) ; `sdk/` byte-identique.
 
-## Design F — Remplacement par le FTS natif PostgreSQL (2026-12-02, décision user — T140+, **à implémenter**)
+## Design F — Remplacement par le FTS natif PostgreSQL (2026-12-02, décision user — T140+, **implémenté**)
 
 > **REVENu de décision user** : « Utilise le FTS natif de PostgreSQL pour effectuer la recherche, on aura de meilleurs résultats, même si c'est que sur le champ titre, la recherche sera plus précise. Actuellement, si je recherche "pres fleur" le quiz "Les fleurs des prés" ne ressort pas. Ne pas choisir de langue (ex : 'french', 'english') dans la création des vecteurs. » Critère d'acceptation : **« pres fleur » DOIT retourner « Les fleurs des prés »**. Décisions user fixées : **ET** tous les mots + **préfixe par mot** ; ordre **pertinence** (`ts_rank` DESC) puis `created_at` DESC ; **pas de tolérance aux fautes** (`pg_trgm`/index trigram quittent le changelog) ; **`unaccent` conservé** (V12 acquis). Contrat HTTP **inchangé** (`sdk/` byte-identique). Décisions de plan ci-dessous, **contestables à la relecture**.
 
@@ -296,3 +296,11 @@ sdk/                                                                      # INTA
 - `EXPLAIN` sur le chemin FTS : `name_search @@ to_tsquery(...)` → `Bitmap Index Scan on idx_quiz_name_search` attendu sur un jeu réaliste ; le plan est consigné (tâche T145) — le cas « plans génériques » de l'ère trigram ne se pose plus de la même façon (`to_tsquery` avec paramètre lié reste planifiable, le GIN sert l'opérateur `@@`).
 - Gates : `mvn -pl quiz -am test` puis **`mvn clean test`** complet (piège `kotlin-ic` : `clean` exigé si une gate paraît trop rapide — faux vert déjà rencontré) ; `git status --porcelain sdk/` vide (contrat inchangé).
 - **Relance 8081 en validation** (leçon du diagnostic V12) : l'instance périmée servait un jar `~/.m2` du 29 novembre → procédure `mvn -DskipTests install` puis relance, vérification curl health avant tout scénario (rappel consigné dans le quickstart mobile).
+
+### Résultats d'implémentation FTS (2026-12-02)
+
+- **Changelog** : `quiz-3-unaccent-extension` (unaccent seul, `pg_trgm` retiré), `quiz-4-quiz-name-unaccent-function` (inchangé), `quiz-5-quiz-name-search-fts` (colonne générée `name_search` + index GIN `idx_quiz_name_search`). Dev réconciliée : rollback des 3 changeSets précédents puis update ; `pg_extension` = `unaccent` seul, 13/13 lignes avec vecteur, `idx_quiz_name_search` présent, `idx_quiz_name_trgm`/`pg_trgm` absents ; re-run de `liquibase:update` = 0 changeSet rejoué.
+- **Critère user sur dev** : `name_search @@ to_tsquery('simple','pres:* & fleur:*')` → « Les fleurs des prés » ; « pres » seul → idem.
+- **EXPLAIN (base jetable 200 000 lignes, supprimée après)** : terme sélectif (`123457:*`) et terme large (`fleur:*`, 40 000 lignes) → `Bitmap Index Scan on idx_quiz_name_search`, en plan literal, custom et générique forcé. Aucun plan dégradé.
+- **Code** : branche SQL native quand `name` est présent (tsquery construite en SQL, COUNT + page `LIMIT/OFFSET` ordonnés `ts_rank DESC, created_at DESC, id ASC`, entités rechargées avec authz en défense en profondeur puis réordonnées) ; chemin sans `name` inchangé ; `escapeLike` supprimé.
+- **Gates** : `mvn -pl quiz -am test` vert (quiz 61) ; `mvn clean test` vert (voir rapport).

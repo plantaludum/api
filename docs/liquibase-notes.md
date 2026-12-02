@@ -136,61 +136,46 @@ with `Cannot load driver class: org.h2.Driver`. This block has been removed.
 If it resurfaces (e.g. via a careless merge from the old template), delete it
 again rather than trying to make H2 work — the project is Postgres-only.
 
-## Search extensions and the trigram index on `quiz.name` (EXP-02A)
+## Quiz title search: `unaccent` + native full text (EXP-02A)
 
 The search slice adds three changesets, all additive and applied only by
 `mvn -N liquibase:update` — never at boot (see above):
 
 | ChangeSet | Content |
 |---|---|
-| `quiz-3-search-extensions` | `CREATE EXTENSION IF NOT EXISTS pg_trgm` and `CREATE EXTENSION IF NOT EXISTS unaccent` |
+| `quiz-3-unaccent-extension` | `CREATE EXTENSION IF NOT EXISTS unaccent` |
 | `quiz-4-quiz-name-unaccent-function` | the `plantaludum_unaccent(text)` wrapper (below) |
-| `quiz-5-quiz-name-trgm-index` | `idx_quiz_name_trgm ON quiz USING gin (plantaludum_unaccent(upper(name)) gin_trgm_ops)` |
+| `quiz-5-quiz-name-search-fts` | generated column `quiz.name_search` + GIN index `idx_quiz_name_search` |
 
-Rollback runs index, then function, then extensions (reverse changeset order),
-and never uses `CASCADE`: nothing depends on an extension by the time it is
-dropped, and if a future object starts depending on one, the rollback must be
-revisited instead of dropping it out from under that object.
+Rollback runs in reverse changeset order: the index and the column, then the
+function, then the extension. No `CASCADE` is ever used, and nothing depends on
+the extension by the time it is dropped.
 
-The index expression is `plantaludum_unaccent(upper(name))`, exactly the left
-side of the filter. This matters: tracing the prepared statement Spring Data
-emitted before the post-review change showed `UPPER("quiz"."name") LIKE
-UPPER(?)` — not `LOWER` — so an index on `lower(name)` would never have been a
-candidate. With the raw pre-query the predicate is
-`plantaludum_unaccent(upper(name)) LIKE ...`, and the index mirrors it.
+**`pg_trgm` is gone.** On 2026-12-02 the user replaced substring matching with
+native PostgreSQL full text search: word-based (every word required, AND),
+per-word prefix matching, config `simple` (no language: no stemming, no stop
+words, so short words like "de" are indexed), relevance ordering. Fuzzy
+matching was explicitly rejected, so the trigram extension and index left the
+changelog; that branch history existed between 2026-12-01 and 2026-12-02 and is
+superseded. `unaccent` stays: "pres" must still find "prés".
 
-### If `CREATE EXTENSION` is refused on the target environment
+The vector is a **stored generated column**:
 
-Both `pg_trgm` and `unaccent` are trusted extensions since PostgreSQL 13, so
-the database owner can usually install them; some managed platforms still
-restrict extensions. When installation is refused:
+```sql
+ALTER TABLE quiz ADD COLUMN name_search tsvector
+  GENERATED ALWAYS AS (to_tsvector('simple', plantaludum_unaccent(name))) STORED;
+CREATE INDEX idx_quiz_name_search ON quiz USING gin (name_search);
+```
 
-- the extension changeset fails and stays unapplied, and the later changesets
-  of the same changelog (function, index) do not run either;
-- **the search endpoint then fails** (`plantaludum_unaccent` does not exist and
-  the raw pre-query calls it). This is not a silent degradation: the schema and
-  the deployed code must agree, so a refused extension is a deployment decision,
-  not something to skip quietly;
-- to keep search working **without accent folding**, create the wrapper as an
-  identity function instead of installing `unaccent`:
+Two consequences worth knowing before changing this:
 
-  ```sql
-  CREATE OR REPLACE FUNCTION plantaludum_unaccent(value text)
-  RETURNS text LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE
-  AS $$ SELECT value $$;
-  ```
+- **The `ALTER TABLE … ADD COLUMN … GENERATED … STORED` rewrites the table
+  once.** Fine at the current catalogue size; on a large table it is a planned
+  maintenance window, not a hot migration.
+- **The generated column can only use IMMUTABLE functions.** `unaccent()` is
+  STABLE, hence the wrapper below.
 
-  and keep the index on `plantaludum_unaccent(upper(name))` (it then behaves
-  like the earlier `upper(name)` index). Search matches on case and text but
-  not accents, and no deployment is blocked on an extension;
-- the alternative — dropping the accent-aware filter and going back to the
-  Criteria `LIKE` — is a code change, not a migration-only fallback.
-
-Do not replace the extensions with a divergent application-level definition of
-“unaccented”; one definition, in SQL, keeps the column and the term in sync.
-
-`unaccent()` is **STABLE**, so PostgreSQL refuses it in an index expression.
-The wrapper is the standard workaround:
+### The `plantaludum_unaccent` wrapper
 
 ```sql
 CREATE OR REPLACE FUNCTION plantaludum_unaccent(value text)
@@ -210,27 +195,67 @@ depending on the caller's `search_path`.
 **The dictionary is frozen from here on.** Declaring the wrapper `IMMUTABLE`
 tells PostgreSQL the result only depends on the input; that is true only while
 `public.unaccent` (the text search dictionary) stays unchanged. Editing that
-dictionary — adding or changing mappings — silently invalidates the trigram
-index built on the wrapper. Any dictionary change must be paired with a
-`REINDEX` of `idx_quiz_name_trgm` (or a drop/recreate), in the same migration,
-and the index expression must stay in sync with the predicate in
-`QuizPersistenceAdapter`.
+dictionary — adding or changing mappings — invalidates the stored vectors
+without PostgreSQL noticing. Any dictionary change must be paired, in the same
+migration, with dropping and re-adding the generated column (or a full
+`UPDATE` of `name` so the vectors are recomputed) and a `REINDEX` of
+`idx_quiz_name_search`.
 
-The filter itself is a raw pre-query, because Spring Data Criteria cannot call
-a function:
+### The query
+
+The term never reaches `to_tsquery` as text. It is tokenized in SQL, and only
+plain alphanumeric tokens are joined into the query string:
 
 ```sql
-SELECT id FROM quiz
-WHERE plantaludum_unaccent(upper(name))
-      LIKE '%' || plantaludum_unaccent(upper(:pattern)) || '%'
+SELECT COALESCE(string_agg(m[1] || ':*', ' & '), '')
+FROM regexp_matches(lower(plantaludum_unaccent(:term)), '[[:alnum:]]+', 'g') AS m
 ```
 
-`escapeLike` still runs on the term before binding, so `%`, `_` and `\` stay
-literal; the `%` characters added by the concatenation stay wildcards.
+"pres fleur" becomes `pres:* & fleur:*`, so both words must be present as
+prefixes, anywhere in the title. Punctuation and `%`/`_` are simply dropped by
+the tokenizer; they are inert, not literal (the old `escapeLike` existed only
+for the `LIKE` predicate and is gone). A term with no usable word (blank,
+`%_!`) yields an empty result on purpose, documented in the spec.
 
-Migration privileges are the same as for `pg_trgm`: `unaccent` is trusted since
-PostgreSQL 13. If it cannot be installed, use the identity-wrapper fallback
-described above: the schema must still provide `plantaludum_unaccent`, because
-the search pre-query calls it unconditionally.
+The predicate and ordering are:
 
+```sql
+WHERE name_search @@ to_tsquery('simple', :tsQuery)
+ORDER BY ts_rank(name_search, to_tsquery('simple', :tsQuery)) DESC,
+         created_at DESC, id ASC
+```
 
+The native branch mirrors the Criteria visibility guard and the other filters;
+the page entities are then reloaded through the aggregate machinery with the
+guard re-applied (defence in depth) and reordered in memory.
+
+`EXPLAIN` on a 200k-row measurement set: the GIN index serves the predicate
+(`Bitmap Index Scan on idx_quiz_name_search`), for selective and broad terms
+alike, in custom and forced-generic plans.
+
+### If `CREATE EXTENSION` is refused on the target environment
+
+`unaccent` is a trusted extension since PostgreSQL 13, so the database owner
+can usually install it; some managed platforms still restrict extensions. The
+full text machinery itself is PostgreSQL core and needs no extension. If
+`unaccent` cannot be installed:
+
+- the changeset fails and stays unapplied, and the function/column changesets
+  after it do not run either — **the search endpoint then fails**, because the
+  generated column calls `plantaludum_unaccent`. A refused extension is a
+  deployment decision, not something to skip quietly;
+- to keep search working **without accent folding**, create the wrapper as an
+  identity function instead:
+
+  ```sql
+  CREATE OR REPLACE FUNCTION plantaludum_unaccent(value text)
+  RETURNS text LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE
+  AS $$ SELECT value $$;
+  ```
+
+  The generated column and index are then created normally: word search stays
+  functional and case-insensitive, only accents are no longer ignored on that
+  environment. No deployment is blocked on the extension.
+
+Do not replace the extension with a divergent application-level definition of
+“unaccented”; one definition, in SQL, keeps the column and the term in sync.
