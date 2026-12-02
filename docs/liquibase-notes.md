@@ -136,51 +136,58 @@ with `Cannot load driver class: org.h2.Driver`. This block has been removed.
 If it resurfaces (e.g. via a careless merge from the old template), delete it
 again rather than trying to make H2 work — the project is Postgres-only.
 
-## `pg_trgm` and the trigram index on `quiz.name` (EXP-02A)
+## Search extensions and the trigram index on `quiz.name` (EXP-02A)
 
-`quiz-3-pg-trgm-extension` runs `CREATE EXTENSION IF NOT EXISTS pg_trgm` and
-`quiz-4-quiz-name-trgm-index` builds
-`idx_quiz_name_trgm ON quiz USING gin (upper(name) gin_trgm_ops)`. Both are
-additive, idempotent, and applied only by `mvn -N liquibase:update` — never at
-boot (see above). Rollback drops the index first, then the extension, and never
-uses `CASCADE`: if another object starts depending on `pg_trgm`, the rollback
-must be revisited instead of dropping it out from under that object.
+The search slice adds three changesets, all additive and applied only by
+`mvn -N liquibase:update` — never at boot (see above):
 
-The index expression was **`upper(name)`**, not `lower(name)`: tracing the
-prepared statement Spring Data emitted for the case-insensitive filter showed
-`UPPER("quiz"."name") LIKE UPPER(?)`. An index on `lower(name)` would never have
-been a candidate. The post-review changeset `quiz-7` has since moved the index
-onto `plantaludum_unaccent(upper(name))` (next section), and `quiz-4` is no
-longer modified.
+| ChangeSet | Content |
+|---|---|
+| `quiz-3-search-extensions` | `CREATE EXTENSION IF NOT EXISTS pg_trgm` and `CREATE EXTENSION IF NOT EXISTS unaccent` |
+| `quiz-4-quiz-name-unaccent-function` | the `plantaludum_unaccent(text)` wrapper (below) |
+| `quiz-5-quiz-name-trgm-index` | `idx_quiz_name_trgm ON quiz USING gin (plantaludum_unaccent(upper(name)) gin_trgm_ops)` |
+
+Rollback runs index, then function, then extensions (reverse changeset order),
+and never uses `CASCADE`: nothing depends on an extension by the time it is
+dropped, and if a future object starts depending on one, the rollback must be
+revisited instead of dropping it out from under that object.
+
+The index expression is `plantaludum_unaccent(upper(name))`, exactly the left
+side of the filter. This matters: tracing the prepared statement Spring Data
+emitted before the post-review change showed `UPPER("quiz"."name") LIKE
+UPPER(?)` — not `LOWER` — so an index on `lower(name)` would never have been a
+candidate. With the raw pre-query the predicate is
+`plantaludum_unaccent(upper(name)) LIKE ...`, and the index mirrors it.
 
 ### If `CREATE EXTENSION` is refused on the target environment
 
-`pg_trgm` is a trusted extension since PostgreSQL 13, so the database owner can
-usually install it; some managed platforms still restrict extensions. When it
-is refused:
+Both `pg_trgm` and `unaccent` are trusted extensions since PostgreSQL 13, so
+the database owner can usually install them; some managed platforms still
+restrict extensions. When installation is refused:
 
-- the extension/index changesets fail and stay unapplied (Liquibase records
-  nothing for them; the rest of the changelog is unaffected);
-- the `name` filter keeps working correctly — the wildcard escaping lives in
-  `QuizPersistenceAdapter` and does not depend on the extension;
-- search falls back to a sequential scan, which is an accepted cost at the
-  current catalogue size (the index is an investment for growth, not a fix for
-  an existing latency problem);
-- no deployment should be blocked on an index: mark the two changesets
-  `context`-scoped out or remove them for that environment, and record why.
+- the extension changeset fails and stays unapplied, and the later changesets
+  of the same changelog (function, index) do not run either;
+- **the search endpoint then fails** (`plantaludum_unaccent` does not exist and
+  the raw pre-query calls it). This is not a silent degradation: the schema and
+  the deployed code must agree, so a refused extension is a deployment decision,
+  not something to skip quietly;
+- to keep search working **without accent folding**, create the wrapper as an
+  identity function instead of installing `unaccent`:
 
-Do not replace the extension with an application-level workaround; the filter
-semantics must stay identical with or without the index.
+  ```sql
+  CREATE OR REPLACE FUNCTION plantaludum_unaccent(value text)
+  RETURNS text LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE
+  AS $$ SELECT value $$;
+  ```
 
-## `unaccent` and the `plantaludum_unaccent` wrapper (EXP-02A post-review)
+  and keep the index on `plantaludum_unaccent(upper(name))` (it then behaves
+  like the earlier `upper(name)` index). Search matches on case and text but
+  not accents, and no deployment is blocked on an extension;
+- the alternative — dropping the accent-aware filter and going back to the
+  Criteria `LIKE` — is a code change, not a migration-only fallback.
 
-`quiz-5-unaccent-extension` installs `unaccent`,
-`quiz-6-unaccent-dictionary-function` creates `plantaludum_unaccent(text)`, and
-`quiz-7-quiz-name-trgm-unaccent-index` moves `idx_quiz_name_trgm` onto
-`plantaludum_unaccent(upper(name)) gin_trgm_ops`. `quiz-3`/`quiz-4` are already
-executed in dev and stay untouched; the move happens in the new changeset,
-which drops and recreates the index. Rollback order is index, then function,
-then extension — never `CASCADE`.
+Do not replace the extensions with a divergent application-level definition of
+“unaccented”; one definition, in SQL, keeps the column and the term in sync.
 
 `unaccent()` is **STABLE**, so PostgreSQL refuses it in an index expression.
 The wrapper is the standard workaround:
@@ -222,8 +229,8 @@ WHERE plantaludum_unaccent(upper(name))
 literal; the `%` characters added by the concatenation stay wildcards.
 
 Migration privileges are the same as for `pg_trgm`: `unaccent` is trusted since
-PostgreSQL 13. If the extension or the wrapper cannot be created, the same
-fallback applies — the filter keeps working without accent folding (a soft
-degradation), and no deployment is blocked on it.
+PostgreSQL 13. If it cannot be installed, use the identity-wrapper fallback
+described above: the schema must still provide `plantaludum_unaccent`, because
+the search pre-query calls it unconditionally.
 
 

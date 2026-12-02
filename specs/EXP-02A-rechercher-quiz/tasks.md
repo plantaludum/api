@@ -113,6 +113,8 @@
 
 ## Phase 6: Correctifs post-revue utilisateur — filtre `name` insensible aux accents (T100+, à implémenter)
 
+> Les IDs de changeSets cités dans T100–T102 sont ceux de la première implémentation ; le mapping vers les changeSets consolidés (`quiz-3-search-extensions`, `quiz-4-quiz-name-unaccent-function`, `quiz-5-quiz-name-trgm-index`) figure dans « Nettoyage 2026-12-02 » en fin de fichier.
+
 **Contexte** : l'utilisateur a revu l'implémentation et demandé « Utiliser unaccent dans la recherche » (2026-12-01). Contraintes : `quiz-3`/`quiz-4` sont **exécutés en dev** et interdits de modification ; changeSets **additifs** uniquement (nouveaux IDs `quiz-5+`) ; rollbacks **index → fonction → extension**, jamais `CASCADE` ; contrat HTTP **inchangé** (aucune régénération SDK) ; échappement des jokers **conservé** ; même politique de repli prod que `pg_trgm` (jamais bloquer un déploiement). Détail du plan : `plan.md` §Design E.
 
 - [x] T100 [US-api4] [api] Ajouter le changeSet `quiz-5-unaccent-extension` dans `quiz/src/main/resources/db/changelog/quiz/db.changelog-quiz.yaml` : `sql: CREATE EXTENSION IF NOT EXISTS unaccent;` — rollback `DROP EXTENSION IF EXISTS unaccent;` (extension de confiance ≥ PG13, idempotent, appliqué par `mvn -N liquibase:update`, jamais au boot).
@@ -136,10 +138,29 @@
 
 ## Implémentation des correctifs post-revue (2026-12-01)
 
-- **T100–T102** : changeSets `quiz-5-unaccent-extension`, `quiz-6-unaccent-dictionary-function` (wrapper `plantaludum_unaccent`, `IMMUTABLE STRICT PARALLEL SAFE`, `SET search_path = pg_catalog, public`, dictionnaire qualifié `public.unaccent`), `quiz-7-quiz-name-trgm-unaccent-index` (drop puis recréation sur `plantaludum_unaccent(upper(name)) gin_trgm_ops`, rollback restaurant `upper(name)`). `quiz-3`/`quiz-4` non modifiés. Dictionnaire gelé documenté dans `docs/liquibase-notes.md`. **Rollback rejoué sur la base dev** (`rollbackCount=3`) : quiz-7 restaure l'index `upper(name)`, puis quiz-6 supprime la fonction, puis quiz-5 supprime l'extension — ordre index → fonction → extension, sans `CASCADE` ; `liquibase:update` les rétablit.
+- **T100–T102 (IDs consolidés le 2026-12-02, voir plus bas)** : changeSets `quiz-5-unaccent-extension` → `quiz-3-search-extensions`, `quiz-6-unaccent-dictionary-function` → `quiz-4-quiz-name-unaccent-function` (wrapper `plantaludum_unaccent`, `IMMUTABLE STRICT PARALLEL SAFE`, `SET search_path = pg_catalog, public`, dictionnaire qualifié `public.unaccent`), `quiz-7-quiz-name-trgm-unaccent-index` → `quiz-5-quiz-name-trgm-index` (index sur `plantaludum_unaccent(upper(name)) gin_trgm_ops`). Dictionnaire gelé documenté dans `docs/liquibase-notes.md`. **Rollback rejoué sur la base dev** (`rollbackCount=3`) : quiz-7 restaure l'index `upper(name)`, puis quiz-6 supprime la fonction, puis quiz-5 supprime l'extension — ordre index → fonction → extension, sans `CASCADE` ; `liquibase:update` les rétablit.
 - **T103** : le filtre `name` passe en pré-requête SQL brute (`plantaludum_unaccent(upper(name)) LIKE '%' || plantaludum_unaccent(upper(:pattern)) || '%'`) avec `pattern = escapeLike(term)` ; ensemble vide → page vide sans requête principale ; sinon `where("id").in(nameQuizIds)`. Le prédicat Criteria `where("name").like(...)` a disparu ; authz, tri, pagination et autres filtres inchangés.
 - **T104** : tests ajoutés — « espece »/« ESPECES » → « Espèces du jardin », « espèce » accentué → trouvé, « pres » → « Flore des prés », joker littéral `100%` conservé avec accents, absence de correspondance → page vide + `totalElements = 0`. Test de migration étendu : `pg_trgm` **et** `unaccent` présentes, `plantaludum_unaccent` `provolatile = 'i'`, index sur `plantaludum_unaccent(upper(name))`. Assertions d'échappement existantes inchangées.
 - **T105 (EXPLAIN refait, base jetable 200 000 lignes, supprimée après)** : terme sélectif `%123457%` → `Bitmap Index Scan on idx_quiz_name_trgm` en plan custom **et** en plan générique forcé. Terme large `%e%` (100 % des lignes) → `Parallel Seq Scan` en plan literal, mais `Bitmap Index Scan` en plan générique forcé (724 ms contre 179 ms) : dégradation connue des plans génériques sur terme pathologique. **Décision maintenue : acceptation au volume MVP**, pas de `force_custom_plan` (le terme sélectif — cas réel — utilise l'index ; pgjdbc reste en plans custom jusqu'au `prepareThreshold`). À réévaluer si le catalogue grossit ou si des termes très larges deviennent fréquents.
-- **T106** : `mvn -N liquibase:update` sur dev → `quiz-5/6/7` EXECUTED ; vérifié : `unaccent 1.1`, fonction `IMMUTABLE` avec `search_path=pg_catalog, public`, index `plantaludum_unaccent(upper(name)) gin_trgm_ops`, `plantaludum_unaccent(upper('Espèces des prés')) = 'ESPECES DES PRES'`. Base dev toujours à 13 quiz. `git status --porcelain sdk/` vide.
+- **T106** : `mvn -N liquibase:update` sur dev → changeSets appliqués ; vérifié : `unaccent 1.1`, fonction `IMMUTABLE` avec `search_path=pg_catalog, public`, index `plantaludum_unaccent(upper(name)) gin_trgm_ops`, `plantaludum_unaccent(upper('Espèces des prés')) = 'ESPECES DES PRES'`. Base dev toujours à 13 quiz. `git status --porcelain sdk/` vide.
 - **T107** : `mvn -pl quiz -am test` vert (quiz **58 tests**) ; `mvn clean test` complet vert (voir rapport).
 - **T110** : case cochée, checklist mise à jour, découvertes consignées (rendu SQL, EXPLAIN, dictionnaire gelé, repli privilèges).
+
+---
+
+## Nettoyage 2026-12-02 — changeSets consolidés
+
+- **Autorisation user** : branche non mergée → les cinq changeSets intermédiaires (`quiz-3-pg-trgm-extension`, `quiz-4-quiz-name-trgm-index`, `quiz-5-unaccent-extension`, `quiz-6-unaccent-dictionary-function`, `quiz-7-quiz-name-trgm-unaccent-index`) sont fusionnés en trois :
+  - `quiz-3-search-extensions` : `pg_trgm` + `unaccent`, rollback des deux extensions ;
+  - `quiz-4-quiz-name-unaccent-function` : wrapper `plantaludum_unaccent` (`IMMUTABLE`, `search_path` épinglé, dictionnaire qualifié), rollback `DROP FUNCTION` ;
+  - `quiz-5-quiz-name-trgm-index` : index GIN sur `plantaludum_unaccent(upper(name))`, rollback `DROP INDEX`.
+- **Base dev réconciliée** : rollback des 5 changeSets EXP-02A (ordre index → fonction → extensions, sans `CASCADE`), puis `mvn -N liquibase:update` du changelog consolidé ; vérifié : `pg_trgm` + `unaccent`, fonction `IMMUTABLE`, index sur `plantaludum_unaccent(upper(name))`, et la requête `pres` retourne « Les fleurs des prés ».
+- **Tests de présence** : inchangés (ils assertent les objets, pas les IDs) ; `docs/liquibase-notes.md` aligné sur les nouveaux IDs.
+
+---
+
+## Diagnostic V12 (2026-12-02)
+
+- **Retour user** : « Quand je tape "pres", le quiz "Les fleurs des prés" ne ressort pas. »
+- **Verdict** : le code de la branche fonctionne (`name=pres` → « Les fleurs des prés » sur le port scratch 8082, SQL dev OK, trace JDBC `plantaludum_unaccent(upper(name)) LIKE ...`). L'instance 8081 exécute un **jar quiz du 29 novembre** depuis `~/.m2` et a démarré sans sa configuration de sécurité (401 sur les routes `permitAll`, `server/target/classes` vide). Aucun correctif de code.
+- **Preuves et procédure de relance** : `specs/EXP-02A-rechercher-quiz/diagnostic-v12-unaccent.md` (procédure : `liquibase:update`, `mvn -DskipTests install`, puis `SERVER_PORT=8081 mvn -pl server spring-boot:run`).

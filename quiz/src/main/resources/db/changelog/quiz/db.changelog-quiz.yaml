@@ -133,42 +133,25 @@ databaseChangeLog:
               - column:
                   name: taxon_id
   - changeSet:
-      id: quiz-3-pg-trgm-extension
+      id: quiz-3-search-extensions
       author: celestin.besson
       changes:
         # Raw SQL: the community Liquibase distribution has no createExtension change type.
-        # Trusted extension since PostgreSQL 13: the database owner may install it.
+        # Both are trusted extensions since PostgreSQL 13 (the database owner may install them).
+        # pg_trgm backs the trigram index; unaccent backs the accent-folding wrapper below.
         - sql:
             sql: CREATE EXTENSION IF NOT EXISTS pg_trgm;
-      rollback:
-        - sql:
-            sql: DROP EXTENSION IF EXISTS pg_trgm;
-  - changeSet:
-      id: quiz-4-quiz-name-trgm-index
-      author: celestin.besson
-      changes:
-        # Raw SQL: the index is on an expression plus an opclass (gin_trgm_ops), which the
-        # createIndex XML descriptor cannot express faithfully. The expression mirrors the
-        # predicate Spring Data actually emits for the case-insensitive name filter, verified
-        # by tracing the prepared statement: UPPER("quiz"."name") LIKE UPPER(?).
-        - sql:
-            sql: CREATE INDEX IF NOT EXISTS idx_quiz_name_trgm ON quiz USING gin (upper(name) gin_trgm_ops);
-      rollback:
-        - sql:
-            sql: DROP INDEX IF EXISTS idx_quiz_name_trgm;
-  - changeSet:
-      id: quiz-5-unaccent-extension
-      author: celestin.besson
-      changes:
-        # Raw SQL: no createExtension change type in the community distribution.
-        # unaccent is a trusted extension since PostgreSQL 13: the database owner may install it.
         - sql:
             sql: CREATE EXTENSION IF NOT EXISTS unaccent;
       rollback:
+        # Reverse order of creation. Nothing depends on either extension at this point: the index
+        # and the wrapper changesets roll back first, so no DROP ... CASCADE is ever needed.
         - sql:
             sql: DROP EXTENSION IF EXISTS unaccent;
+        - sql:
+            sql: DROP EXTENSION IF EXISTS pg_trgm;
   - changeSet:
-      id: quiz-6-unaccent-dictionary-function
+      id: quiz-4-quiz-name-unaccent-function
       author: celestin.besson
       changes:
         # unaccent() is STABLE, so it cannot back an index. This wrapper pins the search path and
@@ -188,19 +171,15 @@ databaseChangeLog:
         - sql:
             sql: DROP FUNCTION IF EXISTS plantaludum_unaccent(text);
   - changeSet:
-      id: quiz-7-quiz-name-trgm-unaccent-index
+      id: quiz-5-quiz-name-trgm-index
       author: celestin.besson
       changes:
-        # Move the trigram index onto the same expression the name filter now uses. quiz-4 stays
-        # untouched (already executed): its index is replaced by this changeset.
+        # Raw SQL: the index is on an expression plus an opclass (gin_trgm_ops), which the
+        # createIndex XML descriptor cannot express faithfully. The expression is exactly the one
+        # the name filter emits: plantaludum_unaccent(upper(name)) LIKE '%' || ... || '%'.
         - sql:
-            sql: DROP INDEX IF EXISTS idx_quiz_name_trgm;
-        - sql:
-            sql: CREATE INDEX idx_quiz_name_trgm ON quiz USING gin (plantaludum_unaccent(upper(name)) gin_trgm_ops);
+            sql: CREATE INDEX IF NOT EXISTS idx_quiz_name_trgm ON quiz USING gin (plantaludum_unaccent(upper(name)) gin_trgm_ops);
       rollback:
-        # Restore the pre-fix index expression (upper(name)); rollbacks run index, function,
-        # extension in that order, so no DROP ... CASCADE is ever needed.
+        # Rollback runs index, then function, then extensions (reverse changeset order).
         - sql:
             sql: DROP INDEX IF EXISTS idx_quiz_name_trgm;
-        - sql:
-            sql: CREATE INDEX idx_quiz_name_trgm ON quiz USING gin (upper(name) gin_trgm_ops);

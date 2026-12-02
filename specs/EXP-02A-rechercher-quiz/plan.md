@@ -6,7 +6,7 @@
 
 **Note**: tranche `api` de la feature EXP-02A, **sans changement de contrat** (Q1=B côté mobile). Le mobile consomme le paramètre `name` déjà exposé par le SDK **0.2.0** ; **aucune** régénération/publication SDK n'est requise. Cette tranche est **indépendante du mobile** et le remplace le draft obsolète du kickoff (« paramètre `query` + taxon-api + SDK 0.3.0 », annulé par Q1=B).
 
-**Correctifs post-revue (2026-12-01, implémentés — T100+)** : l'utilisateur a demandé « Utiliser unaccent dans la recherche ». Détail au **§Design E** (extension `unaccent` + wrapper IMMUTABLE + réalignement index/prédicat sur `plantaludum_unaccent(upper(name))` + pré-requête SQL brute ; changeSets additifs `quiz-5+`, contrat HTTP inchangé). Les §A–D ci-dessous décrivent l'état **implémenté** (échappement, `pg_trgm`, index `upper(name)`, EXPLAIN 200k, preuves) — ils ne sont pas à rejouer.
+**Correctifs post-revue (2026-12-01, implémentés — T100+)** : l'utilisateur a demandé « Utiliser unaccent dans la recherche ». Détail au **§Design E** (extension `unaccent` + wrapper IMMUTABLE + réalignement index/prédicat sur `plantaludum_unaccent(upper(name))` + pré-requête SQL brute ; changeSets additifs consolidés `quiz-3..5`, contrat HTTP inchangé). Les §A–D ci-dessous décrivent l'état **implémenté** (échappement, `pg_trgm`, index `upper(name)`, EXPLAIN 200k, preuves) — ils ne sont pas à rejouer.
 
 ## Summary
 
@@ -67,7 +67,7 @@ specs/EXP-02A-rechercher-quiz/
 ### Source Code (repository root)
 
 ```text
-quiz/src/main/resources/db/changelog/quiz/db.changelog-quiz.yaml          # quiz-3 (pg_trgm) + quiz-4 (index trigram)
+quiz/src/main/resources/db/changelog/quiz/db.changelog-quiz.yaml          # quiz-3..5 (extensions, wrapper, index)
 quiz/src/main/kotlin/org/plantaludum/base/quiz/adapter/out/persistence/QuizPersistenceAdapter.kt   # escapeLike
 quiz/src/test/kotlin/org/plantaludum/base/quiz/adapter/out/persistence/QuizPersistenceAdapterArrowContractTest.kt
 
@@ -138,9 +138,9 @@ sdk/                                                                      # INTA
 
 > Décision utilisateur du 2026-12-01 : « Utiliser unaccent dans la recherche » — « espece » DOIT trouver « espèce ». Décisions de plan ci-dessous, **contestables à la relecture** ; chaque tranche garde le contrat HTTP inchangé.
 
-1. **Extension `unaccent`** — changeSet **`quiz-5-unaccent-extension`** (nouvel ID ; `quiz-3`/`quiz-4` sont déjà exécutés en dev et interdits de modification) :
-   `sql: CREATE EXTENSION IF NOT EXISTS unaccent;` — rollback `DROP EXTENSION IF EXISTS unaccent;`. Extension **de confiance** (≥ PG13) : le propriétaire de base suffit ; même politique de repli prod que `pg_trgm` (FR-010 : jamais bloquer un déploiement, échappement conservé, parcours séquentiel assumé).
-2. **Wrapper IMMUTABLE** — changeSet **`quiz-6-unaccent-dictionary-function`** : `unaccent` est **STABLE**, donc non indexable tel quel ; contournement standard :
+1. **Extensions** — changeSet consolidé **`quiz-3-search-extensions`** :
+   `sql: CREATE EXTENSION IF NOT EXISTS pg_trgm;` et `CREATE EXTENSION IF NOT EXISTS unaccent;` — rollback `DROP EXTENSION IF EXISTS unaccent;` puis `DROP EXTENSION IF EXISTS pg_trgm;`. Extension **de confiance** (≥ PG13) : le propriétaire de base suffit ; même politique de repli prod que `pg_trgm` (FR-010 : jamais bloquer un déploiement, échappement conservé, parcours séquentiel assumé).
+2. **Wrapper IMMUTABLE** — changeSet **`quiz-4-quiz-name-unaccent-function`** : `unaccent` est **STABLE**, donc non indexable tel quel ; contournement standard :
    ```sql
    CREATE OR REPLACE FUNCTION plantaludum_unaccent(value text)
    RETURNS text
@@ -164,12 +164,11 @@ sdk/                                                                      # INTA
    }
    ```
    puis, comme pour `taxonId` : ensemble vide → `PagedResult.of(emptyList(), …)` sans toucher la requête principale ; sinon `predicates += where("id").in(nameQuizIds)` dans `buildCriteria` (le prédicat Criteria `where("name").like(...)` **disparaît**). L'**échappement des jokers est conservé** (`escapeLike` avant liaison ; les `%`/`_` ajoutés autour par concaténation SQL restent des jokers). Le terme est désaccentué **du même côté que la colonne** (les deux dans le SQL) — une seule définition de « désaccentué ». `totalElements` reste exact (comptage principal avec `id IN` + authz inchangée). Alternative rejetée : réécriture native complète de la requête de recherche (refactor large, mélange avec l'authz Criteria).
-4. **Index réaligné** — changeSet **`quiz-7-quiz-name-trgm-unaccent-index`** (l'index `upper(name)` de `quiz-4` reste en place mais ne sert plus le nouveau prédicat) :
+4. **Index** — changeSet consolidé **`quiz-5-quiz-name-trgm-index`** :
    ```sql
-   DROP INDEX IF EXISTS idx_quiz_name_trgm;
-   CREATE INDEX idx_quiz_name_trgm ON quiz USING gin (plantaludum_unaccent(upper(name)) gin_trgm_ops);
+   CREATE INDEX IF NOT EXISTS idx_quiz_name_trgm ON quiz USING gin (plantaludum_unaccent(upper(name)) gin_trgm_ops);
    ```
-   rollback : `DROP INDEX IF EXISTS idx_quiz_name_trgm;` puis recréation sur `upper(name)` (restaure l'état d'avant correctif) ; ordre global des rollbacks : **index → fonction → extension**, jamais `CASCADE`.
+   rollback : `DROP INDEX IF EXISTS idx_quiz_name_trgm;` ; ordre global des rollbacks : **index → fonction → extensions**, jamais `CASCADE`.
 5. **Tests** (`QuizPersistenceAdapterArrowContractTest`) : fixture « Espèces du jardin » ; `name=espece`/`ESPECES` → trouvé, `name=pres` → « Flore des prés » trouvé ; terme accentué « espèce » → trouvé aussi ; jokers littéraux **conservés avec accents** (ex. terme « 100% espèces ») ; absence de correspondance → page vide et `totalElements = 0` ; test de migration mis à jour : `pg_extension` contient `pg_trgm` **et** `unaccent`, la fonction wrapper existe, l'index porte sur `plantaludum_unaccent(upper(name))` (les assertions d'échappement restent inchangées).
 6. **EXPLAIN refait sur la nouvelle expression** (jeu de mesure 200 000 lignes jetable, comme la première passe) : terme sélectif → index trigram attendu ; terme non sélectif → seq scan légitime ; reconsigner la décision plans génériques. **Piège connu** : `mvn clean` exigé avant de croire une gate trop rapide (caches `kotlin-ic`).
 7. **Preuve de contrat intact (identique à D)** : `git status --porcelain sdk/` vide ; tests web/use case verts sans modification d'assertions ; documentation du wrapper et du dictionnaire gelé dans `docs/liquibase-notes.md`.
@@ -183,7 +182,7 @@ sdk/                                                                      # INTA
 | Expression d'index désalignée du prédicat rendu | Le SQL émis est **vérifié** (trace dev) avant de figer l'expression ; ajustement documenté (FR-004) |
 | `DROP EXTENSION` avec dépendances | Ordre des changeSets : rollback index **avant** extension ; pas de `CASCADE` ; note « extension partagée ? » à re-vérifier au rollback |
 | Correctif `unaccent` : dictionnaire modifié après création de l'index | Le wrapper IMMUTABLE suppose un dictionnaire gelé : consigné dans `docs/liquibase-notes.md` ; toute modification du dictionnaire exige de revoir l'index |
-| Correctif `unaccent` : fonction wrapper non créée (privilèges) | Même repli que `pg_trgm` : échappement conservé, changeSets `quiz-5..7` non appliqués, correspondance sans désaccentuation (dégradation douce documentée) ; jamais bloquer un déploiement |
+| Correctif `unaccent` : fonction wrapper non créée (privilèges) | Les changeSets `quiz-3..5` échouent et la pré-requête casse (elle appelle la fonction) : le repli documenté consiste à créer `plantaludum_unaccent` en **fonction identité** (sans extension) pour conserver la recherche sans désaccentuation (voir `docs/liquibase-notes.md`) ; jamais bloquer un déploiement sans ce choix explicite |
 | Correctif `unaccent` : grand ensemble de correspondances (pré-requête `id IN`) | Compromis déjà documenté pour `taxonId` dans l'adapter (« swap pour EXISTS si l'ensemble grandit ») ; à réévaluer à l'échelle, pas au volume MVP |
 | Échappement perçu comme un changement de contrat | Le contrat public ne change pas (paramètre, réponse, permissions identiques) ; seul un **défaut** (jokers SQL) est corrigé ; consigné en spec + tests |
 | Régression de sémantique | Les tests existants restent verts **sans modification d'assertion** ; nouveaux tests ne font qu'ajouter des cas |
@@ -220,8 +219,8 @@ sdk/                                                                      # INTA
 
 **Correctifs post-revue (T100+, implémentés)** :
 
-5. **E.1** — changeSets `quiz-5` (extension `unaccent`) puis `quiz-6` (wrapper IMMUTABLE).
-6. **E.2** — changeSet `quiz-7` (réalignement de l'index sur `plantaludum_unaccent(upper(name))`).
+5. **E.1** — changeSet `quiz-3-search-extensions` (`pg_trgm` + `unaccent`) puis `quiz-4-quiz-name-unaccent-function` (wrapper IMMUTABLE).
+6. **E.2** — changeSet `quiz-5-quiz-name-trgm-index` (index sur `plantaludum_unaccent(upper(name))`).
 7. **E.3** — prédicat `name` en pré-requête SQL brute (escapeLike conservé) + tests accents/jokers.
 8. **E.4** — `EXPLAIN` refait + reconsignation ; preuve de contrat intact ; `mvn clean test`.
 9. `mobile` consomme `name` via le SDK 0.2.0 (hors de cette spec, aucun couplage).
@@ -235,7 +234,7 @@ sdk/                                                                      # INTA
 
 ### Résultats d'implémentation du correctif E (2026-12-01)
 
-- **Migrations dev** : `quiz-5`, `quiz-6`, `quiz-7` EXECUTED via `mvn -N liquibase:update`. Vérifié : `unaccent 1.1`, `plantaludum_unaccent` `provolatile = 'i'` avec `proconfig = {search_path=pg_catalog, public}`, index `idx_quiz_name_trgm` sur `plantaludum_unaccent(upper(name)) gin_trgm_ops`. `plantaludum_unaccent(upper('Espèces des prés')) = 'ESPECES DES PRES'`.
+- **Migrations dev** : `quiz-3-search-extensions`, `quiz-4-quiz-name-unaccent-function`, `quiz-5-quiz-name-trgm-index` EXECUTED via `mvn -N liquibase:update` (changeSets consolidés le 2026-12-02 après rollback des cinq changeSets intermédiaires). Vérifié : `unaccent 1.1`, `plantaludum_unaccent` `provolatile = 'i'` avec `proconfig = {search_path=pg_catalog, public}`, index `idx_quiz_name_trgm` sur `plantaludum_unaccent(upper(name)) gin_trgm_ops`. `plantaludum_unaccent(upper('Espèces des prés')) = 'ESPECES DES PRES'`.
 - **EXPLAIN (base jetable 200 000 lignes, supprimée après)** :
   - terme sélectif `%123457%` → `Bitmap Index Scan on idx_quiz_name_trgm` (plan literal **et** plan générique forcé) ;
   - terme large `%e%` (100 % des lignes) → `Parallel Seq Scan` en plan literal ; en plan générique forcé, `Bitmap Index Scan` à 724 ms contre 179 ms. Dégradation des plans génériques sur terme pathologique.
