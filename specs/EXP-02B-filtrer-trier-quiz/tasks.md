@@ -81,6 +81,34 @@
 - `QuizController`/OpenAPI/SDK : description `name` FTS (corrigée par la régénération T177).
 - Résultats de tranche consignés dans `specs/EXP-02B-filtrer-trier-quiz/` : `EXPLAIN` (T171), diff SDK (T177), assertions modifiées volontairement (`EditorialQuizzesSeederTest`, `DemoQuizzesSeederTest`).
 
+## Implémentation (branche `feat/exp-02b-filtrer-trier-quiz`, 2026-12-02)
+
+Section créée en phase implement (absente des phases précédentes, cf. analyze §7 T171).
+
+### Commits
+
+| Sha | Message | Contenu |
+|---|---|---|
+| `c5e4abb` | `docs(quiz): add EXP-02B spec, plan, tasks and analysis` | dossier `specs/EXP-02B-filtrer-trier-quiz/` seul (premier commit) |
+| `5580cec` | `feat(quiz): add EDITORIAL quiz type with backfill` | T160–T165 : type + invariant + `quiz-6` + seeder + anti-dérive UUID + test migration |
+| `ae16f80` | `feat(quiz): sort quizzes by popularity and plant count` | T166–T170 : métrique, enums, `sort` nullable, branche native unifiée, tests |
+
+### Gates
+
+_(renseignées en fin de tranche : commandes et chiffres réels)_
+
+### EXPLAIN des tris d'agrégat (T171)
+
+_(plan `EXPLAIN (ANALYZE, BUFFERS)` sur la base dev enrichie, consigné ci-dessous et dans `docs/liquibase-notes.md`)_
+
+### OpenAPI / SDK (T177)
+
+_(baseline `main` à diff vide, puis diff restreint de la branche)_
+
+### Publication SDK (T178 — PRÉPARÉE, NON EXÉCUTÉE)
+
+_(mode opératoire exact, au go user)_
+
 ## Dependencies & Execution Order
 
 - **Phase 1** (T160–T165) immédiate ; T160 → T161 séquentiels (même fichier domaine/adapter) ; T162/T163/T164 parallélisables après T160 (fichiers distincts) ; T165 après T162.

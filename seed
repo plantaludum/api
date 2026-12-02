@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Thin wrapper around the seeder CLI: `./seed up|down|replay|status ...`.
 # Prerequisites: the target Postgres is up and its schema is migrated
-# (`mvn -pl server liquibase:update` / the dev docker-compose stack).
+# (`mvn -N liquibase:update` / the dev docker-compose stack).
 set -euo pipefail
 
 jar() { ls server/target/server-*.jar 2>/dev/null | grep -v -- '-sources' | head -n1; }

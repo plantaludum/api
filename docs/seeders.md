@@ -45,9 +45,42 @@ for `replay` — the available seeder ids. `exit` or Ctrl-D leaves the shell.
 
 ```
 ./seed shell
-seed> replay <TAB>        # completes: quiz:demo-quizzes
+seed> replay <TAB>        # completes: quiz:demo-quiz-games, quiz:demo-quizzes, ...
 seed> status
 seed> exit
+```
+
+## Current quiz dataset (DEV)
+
+The quiz module ships three demo seeders that together demonstrate the EXP-02B
+screens (pagination > 20, `sort=POPULARITY`, `sort=PLANT_COUNT`):
+
+| Id | Type | Order | What it creates |
+|---|---|---|---|
+| `quiz:demo-quizzes` | DEV | 30 | 30 `GLOBAL` user-registered quizzes, distinct `created_at` (one per hour), 4..10 species each |
+| `quiz:demo-quiz-games` | DEV | 35 | ~135 games over the first 15 demo quizzes, 5 synthetic players, non-uniform `COMPLETED`/`ABANDONED` distribution, written through `UserQuizGameApi` |
+| `quiz:editorial-quizzes` | PROD | 40 | 3 `EDITORIAL` official quizzes (also visible as soon as `./seed up --type prod` ran) |
+
+`quiz:demo-quiz-games` writes through the same use case as
+`POST /api/v1/quiz-games`, so `quiz_progression` stays coherent. Its `up` and
+`down` both delete the games **and** the progression rows of its synthetic
+players before (re)creating data, so `./seed replay quiz:demo-quiz-games` is a
+regeneration, not an accumulation (an interrupted run writes on its own
+connection, outside the runner's transaction).
+
+Editorial quizzes receive games only when the PROD seed already ran in that
+database; SC-007 does not depend on it.
+
+### Changing the demo volume
+
+`demo-quizzes` ids are deterministic (`quiz:demo-quizzes:1`..`30`). The ten
+historical ids (1..10) are unchanged by the EXP-02B enlargement, so games
+already attached to them remain valid. On an already-seeded dev database, the
+ledger skips `up`; use:
+
+```
+./seed replay quiz:demo-quizzes     # ids 1..10 stable, 11..30 added
+./seed replay quiz:demo-quiz-games  # regenerate games and progression
 ```
 
 ## Adding a seeder

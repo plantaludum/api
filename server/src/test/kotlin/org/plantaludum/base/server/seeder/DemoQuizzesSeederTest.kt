@@ -25,12 +25,41 @@ class DemoQuizzesSeederTest : SeederTestSupport() {
     @Test
     fun `up seeds quizzes, down removes them, replay restores them`() {
         runner.up(SeederType.DEV, only = "quiz:demo-quizzes")
-        assertThat(quizCount()).isEqualTo(10)
+        assertThat(quizCount()).isEqualTo(30)
 
         runner.down(SeederType.DEV, only = "quiz:demo-quizzes")
         assertThat(quizCount()).isEqualTo(0)
 
         runner.replay("quiz:demo-quizzes")
-        assertThat(quizCount()).isEqualTo(10)
+        assertThat(quizCount()).isEqualTo(30)
+    }
+
+    @Test
+    fun `up seeds 30 GLOBAL quizzes with distinct dates and 4 to 10 species`() {
+        runner.up(SeederType.DEV, only = "quiz:demo-quizzes")
+
+        assertThat(
+            jdbcTemplate.queryForObject(
+                "select count(*) from quiz where visibility = 'GLOBAL' and type = 'USER_REGISTERED'",
+                Int::class.java,
+            )!!,
+        ).isEqualTo(30)
+
+        assertThat(
+            jdbcTemplate.queryForObject("select count(distinct created_at) from quiz", Int::class.java)!!,
+        ).isEqualTo(30)
+
+        val minSpecies = jdbcTemplate.queryForObject(
+            "select min(species_per_quiz) from (select quiz_id, count(*) as species_per_quiz " +
+                "from quiz_species group by quiz_id) per_quiz",
+            Int::class.java,
+        )!!
+        val maxSpecies = jdbcTemplate.queryForObject(
+            "select max(species_per_quiz) from (select quiz_id, count(*) as species_per_quiz " +
+                "from quiz_species group by quiz_id) per_quiz",
+            Int::class.java,
+        )!!
+        assertThat(minSpecies).isEqualTo(4)
+        assertThat(maxSpecies).isEqualTo(10)
     }
 }

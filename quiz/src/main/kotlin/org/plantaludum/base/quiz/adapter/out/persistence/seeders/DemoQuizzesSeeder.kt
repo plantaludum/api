@@ -21,14 +21,17 @@ import org.springframework.beans.factory.ObjectProvider
 import org.springframework.data.jdbc.core.JdbcAggregateOperations
 import org.springframework.stereotype.Component
 import java.time.LocalDateTime
+import java.time.temporal.ChronoUnit
 import java.util.UUID
 
 /**
- * DEV seeder: a handful of public user-registered quizzes with faked names, each linking to five
- * real GBIF plant taxa drawn from [taxa]. [up] first registers that pool through [TaxonApi] (so the
- * taxa the quizzes reference actually exist and their observations get pre-warmed), tolerating any
- * already-registered — then inserts the quizzes. Quiz ids are deterministic (derived from the seeder
- * id + index) so [down] removes exactly the quizzes [up] inserted without a lookup.
+ * DEV seeder: 30 public user-registered quizzes with faked names, each linking to 4..10 real GBIF
+ * plant taxa drawn from [taxa], with distinct creation dates — so pagination (> 20) and both
+ * aggregate sorts are demonstrable (SC-007). [up] first registers that pool through [TaxonApi] (so
+ * the taxa the quizzes reference actually exist and their observations get pre-warmed), tolerating
+ * any already-registered — then inserts the quizzes. Quiz ids are deterministic (derived from the
+ * seeder id + index) so [down] removes exactly the quizzes [up] inserted without a lookup; ids
+ * 1..10 are the historical ones and stay stable across the enrichment.
  *
  * [down] leaves the taxa in place: they are shared reference data this seeder does not own and has no
  * API to delete, and re-running [up] simply re-registers over them.
@@ -52,8 +55,17 @@ internal class DemoQuizzesSeeder(
     // ponytail: plain instance members, not a companion object / helper class — a nested or
     // top-level type in this package trips the seederClassesFollowConvention ArchUnit rule, which
     // requires classes here to implement Seeder. `demoTaxon` is a member fn used only from `taxa`.
-    private val count = 10
-    private val speciesPerQuiz = 5
+    private val count = 30
+
+    /** SC-007 range: 4..10 species per quiz; the deterministic formula below covers all of it. */
+    private val minSpeciesPerQuiz = 4
+    private val maxSpeciesPerQuiz = 10
+
+    /**
+     * `4 + (i * 5) % 7` with gcd(5, 7) = 1 cycles through 4..10 for i = 1..7 and repeats; the
+     * original `(i * 7) % 7` was always 0, so every quiz had exactly 4 species.
+     */
+    private fun speciesPerQuiz(index: Int): Int = minSpeciesPerQuiz + ((index + 1) * 5) % 7
 
     /** Real GBIF plant taxa (id = usage key) the demo quizzes link to. */
     private val taxa: List<TaxonDtoIn> = listOf(
@@ -92,8 +104,11 @@ internal class DemoQuizzesSeeder(
     )
 
     init {
-        require(taxa.size >= speciesPerQuiz) {
-            "demo taxa pool (${taxa.size}) smaller than speciesPerQuiz ($speciesPerQuiz)"
+        require(taxa.size >= maxSpeciesPerQuiz) {
+            "demo taxa pool (${taxa.size}) smaller than maxSpeciesPerQuiz ($maxSpeciesPerQuiz)"
+        }
+        require((1..count).all { speciesPerQuiz(it - 1) in minSpeciesPerQuiz..maxSpeciesPerQuiz }) {
+            "demo species formula must stay within $minSpeciesPerQuiz..$maxSpeciesPerQuiz"
         }
     }
 
@@ -121,7 +136,8 @@ internal class DemoQuizzesSeeder(
 
     override fun up() {
         val faker = fakerProvider.getObject()
-        val now = LocalDateTime.now()
+        // Distinct created_at values (one per hour) keep ordering deterministic on any environment.
+        val base = LocalDateTime.now().truncatedTo(ChronoUnit.HOURS)
 
         // Register the taxa the quizzes reference so they actually exist; tolerate ones already
         // registered (a previous run, or another seeder), fail on anything else.
@@ -135,12 +151,13 @@ internal class DemoQuizzesSeeder(
             }
         }
 
-        demoQuizIds().forEach { id ->
+        demoQuizIds().forEachIndexed { index, id ->
             // ponytail: dev fixture built straight as a QuizEntity. A seeder needing domain
             // invariants enforced can instead build via UserRegisteredQuiz.of(...) first.
-            val species = taxa.shuffled().take(speciesPerQuiz)
+            val species = taxa.shuffled().take(speciesPerQuiz(index))
                 .map { QuizSpeciesRecord(taxonId = it.gbifReference.usageKey) }
                 .toSet()
+            val createdAt = base.minusHours((index + 1).toLong())
             jdbc.insert(
                 QuizEntity(
                     id = id,
@@ -149,8 +166,8 @@ internal class DemoQuizzesSeeder(
                     visibility = QuizVisibility.GLOBAL.name,
                     author = UuidGenerator.nextId(),
                     assignedTo = null,
-                    createdAt = now,
-                    updatedAt = now,
+                    createdAt = createdAt,
+                    updatedAt = createdAt,
                     species = species,
                 ),
             )
