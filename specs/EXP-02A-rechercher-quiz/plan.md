@@ -1,12 +1,14 @@
-# Implementation Plan: EXP-02A — Tranche API « Support d'optimisation du filtrage par titre (pg_trgm) »
+# Implementation Plan: EXP-02A — Tranche API « Recherche par titre : FTS natif PostgreSQL »
 
-**Branch**: `feat/exp-02a-rechercher-quiz` | **Date**: 2026-12-01 | **Spec**: [spec.md](./spec.md)
+**Branch**: `feat/exp-02a-rechercher-quiz` | **Date**: 2026-12-01 (amendé 2026-12-02 — remplacement FTS) | **Spec**: [spec.md](./spec.md)
 
 **Input**: Feature specification from `specs/EXP-02A-rechercher-quiz/spec.md`
 
 **Note**: tranche `api` de la feature EXP-02A, **sans changement de contrat** (Q1=B côté mobile). Le mobile consomme le paramètre `name` déjà exposé par le SDK **0.2.0** ; **aucune** régénération/publication SDK n'est requise. Cette tranche est **indépendante du mobile** et le remplace le draft obsolète du kickoff (« paramètre `query` + taxon-api + SDK 0.3.0 », annulé par Q1=B).
 
 **Correctifs post-revue (2026-12-01, implémentés — T100+)** : l'utilisateur a demandé « Utiliser unaccent dans la recherche ». Détail au **§Design E** (extension `unaccent` + wrapper IMMUTABLE + réalignement index/prédicat sur `plantaludum_unaccent(upper(name))` + pré-requête SQL brute ; changeSets additifs consolidés `quiz-3..5`, contrat HTTP inchangé). Les §A–D ci-dessous décrivent l'état **implémenté** (échappement, `pg_trgm`, index `upper(name)`, EXPLAIN 200k, preuves) — ils ne sont pas à rejouer.
+
+**Remplacement par le FTS natif (2026-12-02, décision user — T140+, À IMPLÉMENTER)** : « Utilise le FTS natif de PostgreSQL… on aura de meilleurs résultats… Ne pas choisir de langue. » → recherche **par mots** (ET strict, préfixes, config `simple`), ordre **pertinence**, `unaccent` conservé, **`pg_trgm`/trigram quittent le changelog**. Détail au **§Design F** (changelog reconsolidé, branche SQL native, tests, EXPLAIN). Critère d'acceptation user : **« pres fleur » DOIT retourner « Les fleurs des prés »**. Contrat HTTP toujours inchangé.
 
 ## Summary
 
@@ -204,8 +206,10 @@ sdk/                                                                      # INTA
 | Module quiz (échappement + changeSets + tests) | `mvn -pl quiz -am test` |
 | Correctif `unaccent` (T100+) | `mvn -pl quiz -am test` — **`mvn clean` exigé** si la gate paraît trop rapide (caches `kotlin-ic`) |
 | Migration dev (correctif) | `mvn -N liquibase:update` puis vérifs SQL (`pg_extension` : `pg_trgm` **et** `unaccent` ; fonction wrapper ; `pg_indexes` : expression `plantaludum_unaccent(upper(name))` ; `EXPLAIN` refait) |
+| **Remplacement FTS (T140+)** | `mvn -pl quiz -am test` puis **`mvn clean test`** complet (piège `kotlin-ic`) ; **réconciliation dev** : rollback des changeSets actuels (3) puis `mvn -N liquibase:update`, vérifs SQL (`pg_extension` = `unaccent` **seul** ; colonne `name_search` ; `idx_quiz_name_search` GIN ; **aucun** `idx_quiz_name_trgm`) |
 | Avant merge | `mvn clean test` depuis `api/` |
 | Contrat intact | `git status --porcelain sdk/` vide |
+| Relance 8081 (validation) | `mvn -DskipTests install` puis relance + curl health (leçon diagnostic V12 : jar `~/.m2` périmé) |
 | Cohérence | relecture manuelle spec ↔ plan ↔ tasks après les correctifs (pas de CLI ici) ; `/speckit.analyze` officiel à la discrétion du lead |
 
 ## Ordre d'exécution
@@ -223,13 +227,20 @@ sdk/                                                                      # INTA
 6. **E.2** — changeSet `quiz-5-quiz-name-trgm-index` (index sur `plantaludum_unaccent(upper(name))`).
 7. **E.3** — prédicat `name` en pré-requête SQL brute (escapeLike conservé) + tests accents/jokers.
 8. **E.4** — `EXPLAIN` refait + reconsignation ; preuve de contrat intact ; `mvn clean test`.
-9. `mobile` consomme `name` via le SDK 0.2.0 (hors de cette spec, aucun couplage).
 
-## Décisions produit (miroir mobile, 2026-12-01)
+**Remplacement FTS natif (T140+, à implémenter — décision user 2026-12-02)** :
+
+9. **F.1** — reconsolidation du changelog : `quiz-3-unaccent-extension` (`pg_trgm` quitte) → `quiz-4` (fonction, inchangée) → `quiz-5-quiz-name-search-fts` (colonne générée `name_search` + GIN) ; réconciliation dev (rollback 3 changeSets actuels puis update).
+10. **F.2** — branche SQL native quand `name` est présent : `tsquery` construite en SQL (tokenisation + préfixes + ET), authz/filtres répliqués, `COUNT` + page `LIMIT/OFFSET` ordonnée par `ts_rank DESC, created_at DESC, id ASC`, entités rechargées par ids de page et réordonnées ; `escapeLike` disparaît de ce chemin.
+11. **F.3** — tests (critère user « pres fleur », accents, ET, préfixes, aucun mot valide, ordre, authz×name, migration sans trigram) ; `EXPLAIN` FTS ; `mvn clean test` ; `sdk/` byte-identique ; quickstart mobile V12 réécrit (T150).
+12. `mobile` consomme `name` via le SDK 0.2.0 (hors de cette spec, aucun couplage).
+
+## Décisions produit (miroir mobile, 2026-12-01 puis 2026-12-02)
 
 - **Q1=B** : recherche **titre seul** via `name` → aucun changement de contrat ; le draft « `query` + taxon-api + SDK 0.3.0 » est **retiré**.
-- **Note utilisateur** (« Postgres FTS / pg_trgm / index optimisé ») : `pg_trgm` + index GIN trigram sur `quiz.name` + échappement des jokers ; **pas de `tsvector`** (une bascule FTS changerait la sémantique de correspondance du filtre publié) ; sémantique : sous-chaîne insensible à la casse.
-- **Correctif post-revue (2026-12-01)** : « Utiliser unaccent dans la recherche » → sémantique étendue : sous-chaîne insensible à la casse **et aux accents** (extension `unaccent` + wrapper IMMUTABLE + index/prédicat réalignés sur `plantaludum_unaccent(upper(name))`) ; contrat HTTP inchangé.
+- **Note utilisateur** (« Postgres FTS / pg_trgm / index optimisé », 2026-12-01) : `pg_trgm` + index GIN trigram sur `quiz.name` + échappement des jokers ; sémantique : sous-chaîne insensible à la casse.
+- **Correctif post-revue (2026-12-01)** : « Utiliser unaccent dans la recherche » → sémantique étendue : sous-chaîne insensible à la casse **et aux accents** ; contrat HTTP inchangé.
+- **REVENu de décision (2026-12-02)** : « Utilise le FTS natif de PostgreSQL… Ne pas choisir de langue » → recherche **par mots** (ET strict, préfixes, config `simple` sans stemming ni mots vides), ordre **pertinence** (`ts_rank` DESC, `created_at` DESC départage), **pas de tolérance aux fautes** (`pg_trgm` quitte le changelog), **`unaccent` conservé** dans le vecteur ; contrat HTTP inchangé. Critère d'acceptation : « pres fleur » DOIT retourner « Les fleurs des prés ».
 - Q3/Q5/Q6 (debounce, cache, filtres) : **portés par `mobile`**, aucun impact API.
 
 ### Résultats d'implémentation du correctif E (2026-12-01)
@@ -240,3 +251,48 @@ sdk/                                                                      # INTA
   - terme large `%e%` (100 % des lignes) → `Parallel Seq Scan` en plan literal ; en plan générique forcé, `Bitmap Index Scan` à 724 ms contre 179 ms. Dégradation des plans génériques sur terme pathologique.
   - **Décision** : acceptation au volume MVP, pas de `force_custom_plan` (terme sélectif indexé, plans custom par défaut tant que pgjdbc n'a pas atteint son `prepareThreshold`) ; à réévaluer à l'échelle.
 - **Gate** : `mvn clean test` vert (302 tests + 3 ajoutés = 305, 0 échec) ; `sdk/` byte-identique.
+
+## Design F — Remplacement par le FTS natif PostgreSQL (2026-12-02, décision user — T140+, **à implémenter**)
+
+> **REVENu de décision user** : « Utilise le FTS natif de PostgreSQL pour effectuer la recherche, on aura de meilleurs résultats, même si c'est que sur le champ titre, la recherche sera plus précise. Actuellement, si je recherche "pres fleur" le quiz "Les fleurs des prés" ne ressort pas. Ne pas choisir de langue (ex : 'french', 'english') dans la création des vecteurs. » Critère d'acceptation : **« pres fleur » DOIT retourner « Les fleurs des prés »**. Décisions user fixées : **ET** tous les mots + **préfixe par mot** ; ordre **pertinence** (`ts_rank` DESC) puis `created_at` DESC ; **pas de tolérance aux fautes** (`pg_trgm`/index trigram quittent le changelog) ; **`unaccent` conservé** (V12 acquis). Contrat HTTP **inchangé** (`sdk/` byte-identique). Décisions de plan ci-dessous, **contestables à la relecture**.
+
+### F.1 Changelog reconsolidé (reconsolidation autorisée par l'utilisateur, branche non mergée)
+
+1. **`quiz-3-unaccent-extension`** : `CREATE EXTENSION IF NOT EXISTS unaccent;` — rollback `DROP EXTENSION IF EXISTS unaccent;`. **`pg_trgm` quitte le changelog** (plus d'usage). Extension de confiance ≥ PG13 ; jamais au boot.
+2. **`quiz-4-quiz-name-unaccent-function`** : **inchangé** (wrapper IMMUTABLE `plantaludum_unaccent`, dictionnaire qualifié, `search_path` épinglé — dictionnaire **gelé**). Conservé tel quel car la colonne générée dépend de lui.
+3. **`quiz-5-quiz-name-search-fts`** (nouveau, remplace l'index trigram) :
+   ```sql
+   ALTER TABLE quiz ADD COLUMN name_search tsvector
+     GENERATED ALWAYS AS (to_tsvector('simple', plantaludum_unaccent(name))) STORED;
+   CREATE INDEX idx_quiz_name_search ON quiz USING gin (name_search);
+   ```
+   rollback : `DROP INDEX IF EXISTS idx_quiz_name_search;` puis `ALTER TABLE quiz DROP COLUMN IF EXISTS name_search;` (l'index tombe avec la colonne ; l'ordre explicite index-avant-colonne garde l'histoire de rollback lisible). **Jamais `CASCADE`** ; ordre global : `quiz-5` (index+colonne) → `quiz-4` (fonction) → `quiz-3` (extension).
+4. **Réconciliation dev** : `liquibase:rollback` des changeSets **actuels** (`quiz-5-quiz-name-trgm-index`, `quiz-4`, `quiz-3-search-extensions` — 3 changeSets) puis `mvn -N liquibase:update` sur le changelog reconsolidé ; vérifs : `pg_extension` = `unaccent` seul (plus `pg_trgm`), colonne `name_search` présente, `idx_quiz_name_search` présent, `idx_quiz_name_trgm` **absent**.
+5. **Pourquoi une colonne générée STOCKÉE et pas un index d'expression** (décision plan, contestable) : les deux fonctions sont IMMUTABLE (les deux formes sont légales), mais la colonne générée garde le vecteur **toujours synchronisé** avec `name`, rend le prédicat trivial (`name_search @@ tsquery`), lisible dans `EXPLAIN`, et évite de répéter l'expression dans chaque requête (dérive). Coût assumé : l'`ALTER TABLE` **réécrit la table** (catalogue MVP petit, branche non mergée, reconsolidation autorisée). `upper()` quitte la chaîne : le FTS normalise la casse ; `unaccent` reste (décision user).
+6. **Repli prod** : si `unaccent` est refusé, `plantaludum_unaccent` est créée comme **fonction identité** IMMUTABLE (repli documenté) → recherche par mots fonctionnelle, casse-insensible ; seuls les accents ne sont plus ignorés sur cet environnement. **Le FTS est un noyau PostgreSQL : aucune extension supplémentaire n'est requise.** `docs/liquibase-notes.md` à mettre à jour par l'implémentation (tâche T146) : dictionnaire gelé, repli identité, colonne générée (réécriture de table), retrait des notes `pg_trgm`.
+
+### F.2 Prédicat : branche SQL native quand `name` est présent
+
+1. **Construction de la `tsquery` en SQL depuis le terme brut** (anti-injection par construction — jamais de concaténation de texte utilisateur vers la syntaxe tsquery) :
+   ```sql
+   SELECT COALESCE(string_agg(m[1] || ':*', ' & '), '')
+   FROM regexp_matches(lower(plantaludum_unaccent(:term)), '[[:alnum:]]+', 'g') AS m
+   ```
+   → « pres fleur » donne `'pres:* & fleur:*'`. Tokens **purement alphanumériques** : aucun métacaractère tsquery ne peut provenir du terme ; `%`/`_`/ponctuation sont **éliminés par la tokenisation** (inerts — plus d'échappement, `escapeLike` **disparaît** de ce chemin, consigné). Résultat vide (aucun mot valide) → **page vide documentée** (`items` vide, `totalElements = 0`) sans toucher la requête principale.
+   *Alternative rejetée* : `plainto_tsquery` (ET mais **sans préfixe** `:*`) ; `websearch_to_tsquery` (autorise OR/négation, contraire à l'ET strict retenu) ; tokenisation applicative (exigerait une désaccentuation en Kotlin → seconde définition de « désaccentué »).
+2. **Match** : `to_tsquery('simple', :q)` avec **paramètre lié** — la config `'simple'` en **constante littérale** (forme deux arguments IMMUTABLE ; la forme un argument dépend de `default_text_search_config` et est STABLE). Prédicat : `name_search @@ to_tsquery('simple', :q)`.
+3. **Filtres + authz en SQL natif** (branche `name` uniquement — le chemin Criteria sans `name` reste inchangé) : `WHERE name_search @@ … AND (visibility = 'GLOBAL' OR author = :caller OR (visibility = 'FRIEND' AND author IN (:friends)))` plus les filtres annexes présents (`visibility`, `type`, `authorId`, `createdAfter`/`createdBefore`, `taxonId` via `id IN (SELECT quiz_id FROM quiz_species WHERE taxon_id = :taxonId)`). L'authz **duplique** `authorizationCriteria` (même fichier, même auteur de sens) — dérive couverte par tests croisés (T144) et par le rechargement défense-en-profondeur ci-dessous.
+4. **Deux instructions natives** (décision plan, contestable — vs fenêtre `COUNT(*) OVER()` qui ne donne plus le total quand la page est vide) :
+   - `SELECT COUNT(*) FROM quiz WHERE <where>` → `totalElements` exact (authz appliquée) ;
+   - `SELECT id FROM quiz WHERE <where> ORDER BY ts_rank(name_search, to_tsquery('simple', :q)) DESC, created_at DESC, id ASC LIMIT :limit OFFSET :offset` → ids de la page, **ordre total déterministe** (pages stables, aucun doublon/perte).
+5. **Chargement des entités de la page** : `jdbcAggregateOperations.findAll(where("id").in(pageIds) + authz)` (machinerie existante, authz re-appliquée en **défense en profondeur**, coût nul), puis **réordonnancement en mémoire** sur l'ordre des ids de la page (n ≤ 20).
+6. **Ordre vs paramètres `sort`/`direction`** (décision user : pertinence d'abord) : quand `name` est présent, l'ordre de pertinence **prime** et `sort`/`direction` sont ignorés ; sans `name`, le chemin Criteria actuel (et le feed) est inchangé. `ts_rank` avec poids par défaut (alternative rejetée : `ts_rank_cd`, densité de couverture sans besoin).
+7. **Alternative architecturale rejetée** : pré-requête ordonnée d'ids + requête Criteria **sans pagination** + tri/réordonnancement mémoire → chargerait **toutes** les entités correspondantes (le jeu de mesure du correctif E avait un terme à 40 000 correspondances) ; autre rejet : tri par pertinence dans le `Sort` Spring Data — le Criteria ne peut pas exprimer `ts_rank`.
+
+### F.3 Tests, EXPLAIN, gates
+
+- Tests (`QuizPersistenceAdapterArrowContractTest`) : **critère user** « pres fleur » → « Les fleurs des prés » ; « pres » seul → trouvé ; accents (« espece » → « Espèces ») ; casse ; **ET strict** (un titre avec un seul des mots n'est PAS retourné) ; **préfixe** (« fleur » → « fleurs », « de » → « des ») ; **aucun mot valide** (`%_!` → page vide, `totalElements = 0`) ; **ordre** (pertinence avant récence : fixture où un titre plus « dense » bat un titre plus récent ; départage `created_at` ; clé finale `id`) ; pagination stable sur l'ordre de pertinence (pages 0/1 sans doublon) ; authz × `name` (anonyme = GLOBAL uniquement ; connecté = GLOBAL + propres + FRIEND d'amis) ; `taxonId` + `name` combinés. Les tests de l'ère LIKE (jokers littéraux, index trigram) sont **remplacés** : « 100% fleurs » est trouvé par « 100 fleurs » **et** par « 100% fleurs » (la ponctuation du titre est aussi neutralisée par le FTS).
+- Migration (Testcontainers, le test applique déjà le changelog) : `pg_extension` = `unaccent` **seul** ; fonction `plantaludum_unaccent` présente ; colonne `name_search` générée ; `idx_quiz_name_search` (GIN) présent ; **aucun** `idx_quiz_name_trgm`, **aucun** `pg_trgm`.
+- `EXPLAIN` sur le chemin FTS : `name_search @@ to_tsquery(...)` → `Bitmap Index Scan on idx_quiz_name_search` attendu sur un jeu réaliste ; le plan est consigné (tâche T145) — le cas « plans génériques » de l'ère trigram ne se pose plus de la même façon (`to_tsquery` avec paramètre lié reste planifiable, le GIN sert l'opérateur `@@`).
+- Gates : `mvn -pl quiz -am test` puis **`mvn clean test`** complet (piège `kotlin-ic` : `clean` exigé si une gate paraît trop rapide — faux vert déjà rencontré) ; `git status --porcelain sdk/` vide (contrat inchangé).
+- **Relance 8081 en validation** (leçon du diagnostic V12) : l'instance périmée servait un jar `~/.m2` du 29 novembre → procédure `mvn -DskipTests install` puis relance, vérification curl health avant tout scénario (rappel consigné dans le quickstart mobile).
