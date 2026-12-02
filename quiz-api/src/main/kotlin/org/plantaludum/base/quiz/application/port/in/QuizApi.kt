@@ -1,6 +1,7 @@
 package org.plantaludum.base.quiz.application.port.`in`
 
 import arrow.core.Either
+import io.swagger.v3.oas.annotations.media.Schema
 import org.plantaludum.common.application.error.ApplicationError
 import org.plantaludum.common.application.error.NotFoundApplicationError
 import org.plantaludum.common.application.pagination.PageQuery
@@ -19,8 +20,18 @@ data class CreateQuizCommand(
     val quizDto: CreateQuizDtoIn,
 ) : Command
 
-/** Whitelisted sortable fields for quiz search (maps to a column in the adapter). */
-enum class QuizSortField { NAME, CREATED_AT }
+/**
+ * Whitelisted sortable fields for quiz search.
+ *
+ * `NAME` and `CREATED_AT` sort a column; `POPULARITY` (completed games) and `PLANT_COUNT`
+ * (distinct species) are aggregates computed by the native SQL branch.
+ */
+@Schema(
+    description = "Sort field. Absent: relevance when `name` is given, otherwise CREATED_AT. " +
+        "POPULARITY = completed games; PLANT_COUNT = distinct species. " +
+        "Ties: created_at in the same direction, then id ascending.",
+)
+enum class QuizSortField { NAME, CREATED_AT, POPULARITY, PLANT_COUNT }
 
 /**
  * Advanced quiz search. All filter fields are optional and combined with AND. Results are always
@@ -37,7 +48,12 @@ data class SearchQuizzesQuery(
     val taxonId: Long? = null,
     val createdAfter: LocalDateTime? = null,
     val createdBefore: LocalDateTime? = null,
-    val sort: QuizSortField = QuizSortField.CREATED_AT,
+    /**
+     * Explicit sort field, or null to keep the default order: relevance when [name] is given,
+     * otherwise `CREATED_AT DESC`. Nullable (no default value) so an explicit sort stays
+     * distinguishable from the historical behaviour.
+     */
+    val sort: QuizSortField? = null,
     val direction: SortDirection = SortDirection.DESC,
     val page: PageQuery = PageQuery(),
     /** When true, decorate each species with one cache-only preview image (best-effort, no GBIF). */

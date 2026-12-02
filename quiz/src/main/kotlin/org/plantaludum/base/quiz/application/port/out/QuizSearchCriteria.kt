@@ -21,7 +21,7 @@ internal data class QuizSearchCriteria(
     val taxonId: Long?,
     val createdAfter: LocalDateTime?,
     val createdBefore: LocalDateTime?,
-    val sort: QuizSortField,
+    val sort: QuizSortField?,
     val direction: SortDirection,
     val page: PageQuery,
 )

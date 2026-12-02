@@ -16,6 +16,7 @@ import org.plantaludum.base.quiz.application.port.`in`.QuizzesSearchedEvent
 import org.plantaludum.base.quiz.application.port.out.FindQuizPort
 import org.plantaludum.base.quiz.application.port.out.QuizEventPort
 import org.plantaludum.base.quiz.application.port.out.QuizSearchCriteria
+import org.plantaludum.base.quiz.adapter.out.persistence.ranking.QuizPopularityMetric
 import org.plantaludum.base.quiz.domain.EditorialQuiz
 import org.plantaludum.base.quiz.domain.Quiz
 import org.plantaludum.base.quiz.domain.QuizSpecies
@@ -44,6 +45,7 @@ internal class QuizPersistenceAdapter(
     private val quizRepository: QuizRepository,
     private val jdbcAggregateOperations: JdbcAggregateOperations,
     private val namedParameterJdbcTemplate: NamedParameterJdbcTemplate,
+    private val popularityMetric: QuizPopularityMetric,
 ) : FindQuizPort, QuizEventPort {
 
     override suspend fun findById(id: String): Either<WorkflowError, Quiz?> = withContextIO {
@@ -53,19 +55,35 @@ internal class QuizPersistenceAdapter(
         }
     }
 
+    /**
+     * Search routing:
+     * - when no explicit `sort` is given, `direction` is normalized to DESC first, so the default
+     *   order (relevance for a name search, CREATED_AT otherwise) is fixed on **both** paths;
+     * - no name and `sort` in {null, NAME, CREATED_AT} keeps the historical Criteria path untouched;
+     * - otherwise the unified native branch runs: full-text predicate and/or aggregate ordering.
+     *
+     * A name search is word-based and ranked (ts_rank), which neither the Criteria API nor a Sort
+     * can express; POPULARITY/PLANT_COUNT are aggregates, likewise out of reach. Both share the same
+     * filter builder, so their authorization and filters cannot drift apart.
+     */
     override suspend fun search(criteria: QuizSearchCriteria): Either<WorkflowError, PagedResult<Quiz>> =
         withContextIO {
             either {
-                // A name search is word-based and ranked (ts_rank), which neither the Criteria API
-                // nor a Sort can express: it runs as raw SQL over the generated name_search column.
-                // Everything else keeps the existing Criteria path untouched.
-                criteria.name?.let { term -> return@either searchByFullText(criteria, term).bind() }
+                val effective =
+                    if (criteria.sort == null) criteria.copy(direction = SortDirection.DESC) else criteria
+
+                if (effective.name != null ||
+                    effective.sort == QuizSortField.POPULARITY ||
+                    effective.sort == QuizSortField.PLANT_COUNT
+                ) {
+                    return@either searchNative(effective).bind()
+                }
 
                 // taxonId lives in quiz_species; the Criteria API can't join, so resolve matching
                 // quiz ids first. No match -> empty page without touching the main query.
                 // ponytail: id-list pre-query then id IN(...); swap for one EXISTS subquery (raw SQL)
                 // only if the matched-id set gets large.
-                val taxonQuizIds: Set<String>? = criteria.taxonId?.let { taxonId ->
+                val taxonQuizIds: Set<String>? = effective.taxonId?.let { taxonId ->
                     workflowBoundary {
                         namedParameterJdbcTemplate.queryForList(
                             "SELECT quiz_id FROM quiz_species WHERE taxon_id = :taxonId",
@@ -74,53 +92,61 @@ internal class QuizPersistenceAdapter(
                         ).filterNotNull().toSet()
                     }
                 }
-                if (criteria.taxonId != null && taxonQuizIds!!.isEmpty()) {
-                    return@either PagedResult.of(emptyList<Quiz>(), criteria.page, 0L)
+                if (effective.taxonId != null && taxonQuizIds!!.isEmpty()) {
+                    return@either PagedResult.of(emptyList<Quiz>(), effective.page, 0L)
                 }
 
-                val query = Query.query(buildCriteria(criteria, taxonQuizIds))
+                val query = Query.query(buildCriteria(effective, taxonQuizIds))
                 val total = workflowBoundary { jdbcAggregateOperations.count(query, QuizEntity::class.java) }
 
                 val sort = Sort
-                    .by(springDirection(criteria.direction), sortProperty(criteria.sort))
+                    .by(springDirection(effective.direction), sortProperty(effective.sort))
                     .and(Sort.by(Sort.Direction.ASC, "id")) // stable secondary key across pages
                 val entities = workflowBoundary {
                     jdbcAggregateOperations.findAll(
-                        query.sort(sort).limit(criteria.page.safeSize).offset(criteria.page.offset),
+                        query.sort(sort).limit(effective.page.safeSize).offset(effective.page.offset),
                         QuizEntity::class.java,
                     ).toList()
                 }
 
                 val quizzes = entities.map { it.toRegisteredQuiz().bind() }
-                PagedResult.of(quizzes, criteria.page, total)
+                PagedResult.of(quizzes, effective.page, total)
             }
         }
 
     /**
-     * Word-based search: every alphanumeric token of the term must be present in the title
-     * (prefix match), ranked by relevance then recency. The tsquery is built in SQL from
-     * [regexp_matches] over the sanitized term, so only plain alphanumeric tokens can reach
-     * [to_tsquery] — punctuation and LIKE wildcards are inert by construction.
+     * Unified native branch. [criteria] has already been normalized by [search].
+     *
+     * A name search is word-based: every alphanumeric token of the term must be present as a prefix
+     * in the title; with no explicit sort the results are ranked by relevance. The tsquery is built
+     * in SQL from [regexp_matches] over the sanitized term, so only plain alphanumeric tokens can
+     * reach [to_tsquery] — punctuation and LIKE wildcards are inert by construction.
+     *
+     * Aggregate sorts (`POPULARITY`, `PLANT_COUNT`) left-join a one-row-per-quiz derived table and
+     * order by `COALESCE(score, 0)`; a quiz with no game/species is never filtered out.
      */
-    private suspend fun searchByFullText(
-        criteria: QuizSearchCriteria,
-        term: String,
-    ): Either<WorkflowError, PagedResult<Quiz>> = either {
-        val tsQuery = workflowBoundary {
-            namedParameterJdbcTemplate.queryForObject(
-                "SELECT COALESCE(string_agg(m[1] || ':*', ' & '), '') " +
-                    "FROM regexp_matches(lower(plantaludum_unaccent(:term)), '[[:alnum:]]+', 'g') AS m",
-                mapOf("term" to term),
-                String::class.java,
-            )
-        } ?: ""
+    private suspend fun searchNative(criteria: QuizSearchCriteria): Either<WorkflowError, PagedResult<Quiz>> = either {
+        val tsQuery = if (criteria.name == null) {
+            null
+        } else {
+            workflowBoundary {
+                namedParameterJdbcTemplate.queryForObject(
+                    "SELECT COALESCE(string_agg(m[1] || ':*', ' & '), '') " +
+                        "FROM regexp_matches(lower(plantaludum_unaccent(:term)), '[[:alnum:]]+', 'g') AS m",
+                    mapOf("term" to criteria.name),
+                    String::class.java,
+                )
+            } ?: ""
+        }
         // No usable word (%_!, punctuation, blank): documented empty page, nothing else runs.
-        if (tsQuery.isEmpty()) return@either PagedResult.of(emptyList<Quiz>(), criteria.page, 0L)
+        if (criteria.name != null && tsQuery!!.isEmpty()) {
+            return@either PagedResult.of(emptyList<Quiz>(), criteria.page, 0L)
+        }
 
-        val filter = nameSqlFilter(criteria, tsQuery)
+        val filter = sqlFilter(criteria, tsQuery)
         val total = workflowBoundary {
             namedParameterJdbcTemplate.queryForObject(
-                "SELECT COUNT(*) FROM quiz WHERE ${filter.where}",
+                "SELECT COUNT(*) FROM quiz q WHERE ${filter.where}",
                 filter.params,
                 Long::class.java,
             )
@@ -129,11 +155,9 @@ internal class QuizPersistenceAdapter(
 
         val pageIds = workflowBoundary {
             namedParameterJdbcTemplate.queryForList(
-                // Relevance first, then recency, then id: a total order keeps pages stable.
-                // sort/direction are intentionally ignored for a name search.
-                "SELECT id FROM quiz WHERE ${filter.where} " +
-                    "ORDER BY ts_rank(name_search, to_tsquery('simple', :tsQuery)) DESC, " +
-                    "created_at DESC, id ASC LIMIT :limit OFFSET :offset",
+                // One total order per sort, so pages stay stable at fixed data.
+                "SELECT q.id FROM quiz q${metricJoin(criteria.sort)} WHERE ${filter.where} " +
+                    "ORDER BY ${orderBy(criteria, tsQuery)} LIMIT :limit OFFSET :offset",
                 filter.params + mapOf("limit" to criteria.page.safeSize, "offset" to criteria.page.offset),
                 String::class.java,
             ).filterNotNull()
@@ -141,7 +165,7 @@ internal class QuizPersistenceAdapter(
         if (pageIds.isEmpty()) return@either PagedResult.of(emptyList<Quiz>(), criteria.page, total)
 
         // Re-load through the aggregate machinery with the visibility guard re-applied (defence
-        // in depth: the native WHERE already filters), then restore the ranked id order in memory.
+        // in depth: the native WHERE already filters), then restore the ordered id order in memory.
         val entities = workflowBoundary {
             jdbcAggregateOperations.findAll(
                 Query.query(
@@ -156,34 +180,74 @@ internal class QuizPersistenceAdapter(
         PagedResult.of(quizzes, criteria.page, total)
     }
 
-    private data class NameSqlFilter(val where: String, val params: Map<String, Any>)
+    private data class SqlFilter(val where: String, val params: Map<String, Any>)
 
-    /** Mirrors [buildCriteria] and [authorizationCriteria] for the native full-text branch. */
-    private fun nameSqlFilter(criteria: QuizSearchCriteria, tsQuery: String): NameSqlFilter {
-        val clauses = mutableListOf("name_search @@ to_tsquery('simple', :tsQuery)")
-        val params = mutableMapOf<String, Any>("tsQuery" to tsQuery)
-        criteria.visibility?.let { clauses += "visibility = :visibility"; params["visibility"] = it }
-        criteria.type?.let { clauses += "type = :type"; params["type"] = it.name }
-        criteria.authorId?.let { clauses += "author = :authorId"; params["authorId"] = it }
-        criteria.createdAfter?.let { clauses += "created_at >= :createdAfter"; params["createdAfter"] = it }
-        criteria.createdBefore?.let { clauses += "created_at <= :createdBefore"; params["createdBefore"] = it }
+    /**
+     * The single source of native SQL filters: type, visibility, author, dates, taxon and the
+     * authorization group (mirrors [buildCriteria] + [authorizationCriteria]). Columns are qualified
+     * with `q.` because aggregate sorts add a derived table joined as `m`. The full-text clause is
+     * optional so the same builder serves plain aggregate sorts and FTS combined with a sort.
+     */
+    private fun sqlFilter(criteria: QuizSearchCriteria, tsQuery: String?): SqlFilter {
+        val clauses = mutableListOf<String>()
+        val params = mutableMapOf<String, Any>()
+        if (tsQuery != null) {
+            clauses += "q.name_search @@ to_tsquery('simple', :tsQuery)"
+            params["tsQuery"] = tsQuery
+        }
+        criteria.visibility?.let { clauses += "q.visibility = :visibility"; params["visibility"] = it }
+        criteria.type?.let { clauses += "q.type = :type"; params["type"] = it.name }
+        criteria.authorId?.let { clauses += "q.author = :authorId"; params["authorId"] = it }
+        criteria.createdAfter?.let { clauses += "q.created_at >= :createdAfter"; params["createdAfter"] = it }
+        criteria.createdBefore?.let { clauses += "q.created_at <= :createdBefore"; params["createdBefore"] = it }
         criteria.taxonId?.let {
-            clauses += "id IN (SELECT quiz_id FROM quiz_species WHERE taxon_id = :taxonId)"
+            clauses += "q.id IN (SELECT quiz_id FROM quiz_species WHERE taxon_id = :taxonId)"
             params["taxonId"] = it
         }
 
-        var authorization = "visibility = 'GLOBAL'"
+        var authorization = "q.visibility = 'GLOBAL'"
         if (criteria.callerId != null) {
-            authorization += " OR author = :callerAuthor"
+            authorization += " OR q.author = :callerAuthor"
             params["callerAuthor"] = criteria.callerId
             if (criteria.friendIds.isNotEmpty()) {
-                authorization += " OR (visibility = 'FRIEND' AND author IN (:friendAuthors))"
+                authorization += " OR (q.visibility = 'FRIEND' AND q.author IN (:friendAuthors))"
                 params["friendAuthors"] = criteria.friendIds
             }
         }
         clauses += "($authorization)"
-        return NameSqlFilter(clauses.joinToString(" AND "), params)
+        return SqlFilter(clauses.joinToString(" AND "), params)
     }
+
+    /** Only aggregate sorts join a metric table; the join is one row per quiz_id, so COUNT stays exact. */
+    private fun metricJoin(sort: QuizSortField?): String = when (sort) {
+        QuizSortField.POPULARITY ->
+            " LEFT JOIN (${popularityMetric.scoreSql()}) m ON m.quiz_id = q.id"
+        QuizSortField.PLANT_COUNT ->
+            " LEFT JOIN (SELECT quiz_id, COUNT(DISTINCT taxon_id) AS score FROM quiz_species " +
+                "GROUP BY quiz_id) m ON m.quiz_id = q.id"
+        else -> ""
+    }
+
+    /**
+     * Total order: the requested key, then recency in the same direction, then id ascending (D2).
+     * Without a sort, only a name search reaches this branch and the primary key is relevance.
+     */
+    private fun orderBy(criteria: QuizSearchCriteria, tsQuery: String?): String {
+        val dir = sqlDirection(criteria.direction)
+        val primary = when (criteria.sort) {
+            null -> {
+                checkNotNull(tsQuery) { "native branch without sort is only reachable with a name search" }
+                "ts_rank(q.name_search, to_tsquery('simple', :tsQuery)) DESC"
+            }
+            QuizSortField.NAME -> "q.name $dir"
+            QuizSortField.CREATED_AT -> "q.created_at $dir"
+            QuizSortField.POPULARITY, QuizSortField.PLANT_COUNT -> "COALESCE(m.score, 0) $dir"
+        }
+        return "$primary, q.created_at $dir, q.id ASC"
+    }
+
+    private fun sqlDirection(direction: SortDirection): String =
+        if (direction == SortDirection.DESC) "DESC" else "ASC"
 
     private fun buildCriteria(
         criteria: QuizSearchCriteria,
@@ -217,9 +281,12 @@ internal class QuizPersistenceAdapter(
         return group
     }
 
-    private fun sortProperty(field: QuizSortField): String = when (field) {
+    private fun sortProperty(field: QuizSortField?): String = when (field ?: QuizSortField.CREATED_AT) {
         QuizSortField.NAME -> "name"
         QuizSortField.CREATED_AT -> "createdAt"
+        // Routing in search() sends these to the native branch; reaching here is a programming error.
+        QuizSortField.POPULARITY, QuizSortField.PLANT_COUNT ->
+            error("$field is handled by the native branch")
     }
 
     private fun springDirection(direction: SortDirection): Sort.Direction =

@@ -25,6 +25,8 @@ import org.plantaludum.base.quiz.application.port.`in`.QuizSortField
 import org.plantaludum.base.quiz.application.port.`in`.QuizSpeciesDtoOut
 import org.plantaludum.base.quiz.application.port.`in`.QuizType
 import org.plantaludum.base.quiz.application.port.out.QuizSearchCriteria
+import org.plantaludum.base.quiz.adapter.out.persistence.ranking.CompletedGamesPopularity
+import org.plantaludum.base.quiz.adapter.out.persistence.ranking.QuizPopularityMetric
 import org.plantaludum.base.quiz.domain.EditorialQuiz
 import org.plantaludum.common.application.pagination.PageQuery
 import org.plantaludum.common.application.pagination.SortDirection
@@ -58,7 +60,12 @@ internal class TestPersistenceConfig {
     jdbcAggregateOperations: JdbcAggregateOperations,
     namedParameterJdbcTemplate: NamedParameterJdbcTemplate,
   ): QuizPersistenceAdapter =
-    QuizPersistenceAdapter(quizRepository, jdbcAggregateOperations, namedParameterJdbcTemplate)
+    QuizPersistenceAdapter(
+      quizRepository,
+      jdbcAggregateOperations,
+      namedParameterJdbcTemplate,
+      CompletedGamesPopularity(),
+    )
 }
 
 @Testcontainers
@@ -97,11 +104,50 @@ class QuizPersistenceAdapterArrowContractTest {
   @Autowired
   private lateinit var namedParameterJdbcTemplate: NamedParameterJdbcTemplate
 
-  // The search tests assert on exact counts/lists, so each test needs a clean table — this suite
+  @Autowired
+  private lateinit var quizRepository: QuizRepository
+
+  @Autowired
+  private lateinit var jdbcAggregateOperations: JdbcAggregateOperations
+
+  // The search tests assert on exact counts/lists, so each test needs clean tables — this suite
   // shares one Testcontainers Postgres instance across all test methods, with no isolation.
   @BeforeEach
   fun cleanQuizTable() {
+    // quiz_game has no FK to quiz, so it would otherwise leak between tests.
+    namedParameterJdbcTemplate.jdbcTemplate.execute("DELETE FROM quiz_game")
     namedParameterJdbcTemplate.jdbcTemplate.execute("DELETE FROM quiz")
+  }
+
+  private fun insertGame(quizId: String, status: String, userId: String = "player-1") {
+    val now = LocalDateTime.now()
+    namedParameterJdbcTemplate.update(
+      "INSERT INTO quiz_game (id, user_id, quiz_id, status, score, duration_seconds, started_at, finished_at) " +
+        "VALUES (:id, :userId, :quizId, :status, 10, 60, :startedAt, :finishedAt)",
+      mapOf(
+        "id" to UUID.randomUUID().toString(),
+        "userId" to userId,
+        "quizId" to quizId,
+        "status" to status,
+        "startedAt" to now,
+        "finishedAt" to now,
+      ),
+    )
+  }
+
+  private fun persistWithSpecies(name: String, species: List<QuizSpeciesDtoOut>, id: String = UUID.randomUUID().toString()): String {
+    runBlocking {
+      quizPersistenceAdapter.handle(
+        QuizCreatedEvent(
+          QuizDtoOut(
+            id = id, name = name, type = QuizType.USER_REGISTERED,
+            visibility = "GLOBAL", author = "author-a", assignedTo = null,
+            species = species, createdAt = LocalDateTime.now(), updatedAt = LocalDateTime.now(),
+          ),
+        ),
+      )
+    }
+    return id
   }
 
   private fun quizDtoOutFixture(id: String) = QuizDtoOut(
@@ -215,7 +261,9 @@ class QuizPersistenceAdapterArrowContractTest {
     authorId: String? = null,
     taxonId: Long? = null,
     page: PageQuery = PageQuery(page = 0, size = 20),
-    sort: QuizSortField = QuizSortField.CREATED_AT,
+    // No explicit sort by default: this is what keeps name searches on their relevance order
+    // (an explicit CREATED_AT would route them through the "explicit sort" branch).
+    sort: QuizSortField? = null,
     direction: SortDirection = SortDirection.DESC,
   ) = QuizSearchCriteria(
     callerId, friendIds, name, visibility, type, authorId, taxonId,
@@ -527,6 +575,312 @@ class QuizPersistenceAdapterArrowContractTest {
         criteria(page = PageQuery(page = 1, size = 2), sort = QuizSortField.NAME, direction = SortDirection.ASC),
       ) as Either.Right).value
       assertThat(page1.items.map { it.name.value }).containsExactly("C quiz")
+    }
+  }
+
+  // ── EXP-02B: aggregate sorts, explicit sort in FTS, direction, substitutability ──────────────
+
+  @Test
+  fun `POPULARITY counts COMPLETED games only and orders by the metric then recency`() {
+    runBlocking {
+      val base = LocalDateTime.of(2026, 1, 10, 12, 0)
+      val a = persist(name = "alpha", visibility = "GLOBAL", author = "author-a", createdAt = base.minusDays(3))
+      val b = persist(name = "beta", visibility = "GLOBAL", author = "author-a", createdAt = base.minusDays(2))
+      val c = persist(name = "gamma", visibility = "GLOBAL", author = "author-a", createdAt = base.minusDays(1))
+
+      // a: 3 completed + 5 abandoned; b: 4 completed. ABANDONED must not count, so b ranks first.
+      repeat(3) { insertGame(a, "COMPLETED") }
+      repeat(5) { insertGame(a, "ABANDONED") }
+      repeat(4) { insertGame(b, "COMPLETED") }
+
+      val result = (quizPersistenceAdapter.search(
+        criteria(sort = QuizSortField.POPULARITY),
+      ) as Either.Right).value
+
+      assertThat(result.items.map { it.name.value }).containsExactly("beta", "alpha", "gamma")
+      assertThat(result.totalElements).isEqualTo(3L)
+    }
+  }
+
+  @Test
+  fun `POPULARITY with zero games still returns the whole list and ties break by recency`() {
+    runBlocking {
+      val base = LocalDateTime.of(2026, 1, 10, 12, 0)
+      persist(name = "oldest", visibility = "GLOBAL", author = "author-a", createdAt = base.minusDays(3))
+      persist(name = "middle", visibility = "GLOBAL", author = "author-a", createdAt = base.minusDays(2))
+      persist(name = "newest", visibility = "GLOBAL", author = "author-a", createdAt = base.minusDays(1))
+
+      val result = (quizPersistenceAdapter.search(
+        criteria(sort = QuizSortField.POPULARITY),
+      ) as Either.Right).value
+
+      assertThat(result.items.map { it.name.value }).containsExactly("newest", "middle", "oldest")
+      assertThat(result.totalElements).isEqualTo(3L)
+    }
+  }
+
+  @Test
+  fun `POPULARITY with direction ASC orders by score and then created_at ascending`() {
+    runBlocking {
+      val base = LocalDateTime.of(2026, 1, 10, 12, 0)
+      persist(name = "zero-old", visibility = "GLOBAL", author = "author-a", createdAt = base.minusDays(4))
+      persist(name = "zero-new", visibility = "GLOBAL", author = "author-a", createdAt = base.minusDays(3))
+      val one = persist(name = "one", visibility = "GLOBAL", author = "author-a", createdAt = base.minusDays(5))
+      val two = persist(name = "two", visibility = "GLOBAL", author = "author-a", createdAt = base.minusDays(6))
+
+      repeat(1) { insertGame(one, "COMPLETED") }
+      repeat(2) { insertGame(two, "COMPLETED") }
+
+      val result = (quizPersistenceAdapter.search(
+        criteria(sort = QuizSortField.POPULARITY, direction = SortDirection.ASC),
+      ) as Either.Right).value
+
+      assertThat(result.items.map { it.name.value })
+        .containsExactly("zero-old", "zero-new", "one", "two")
+    }
+  }
+
+  @Test
+  fun `PLANT_COUNT counts DISTINCT taxa of the whole quiz, not restricted by the taxon filter`() {
+    runBlocking {
+      val base = LocalDateTime.of(2026, 1, 10, 12, 0)
+      // Five species rows but a single distinct taxon.
+      val duplicateTaxon = persistWithSpecies(
+        name = "duplicates",
+        species = (1..5).map { QuizSpeciesDtoOut(taxonId = 42L, observationIds = listOf(it.toLong())) },
+      )
+      // Four distinct taxa, one of them the filtered one; newest, so recency would rank it first.
+      persist(
+        name = "four-distinct", visibility = "GLOBAL", author = "author-a",
+        taxonIds = listOf(42L, 100L, 101L, 102L), createdAt = base.minusDays(1),
+      )
+      // The duplicate-taxon quiz is older, and COUNT(*) would have ranked it first.
+      namedParameterJdbcTemplate.update(
+        "UPDATE quiz SET created_at = :createdAt WHERE id = :id",
+        mapOf("createdAt" to base.minusDays(2), "id" to duplicateTaxon),
+      )
+
+      val byCount = (quizPersistenceAdapter.search(
+        criteria(sort = QuizSortField.PLANT_COUNT),
+      ) as Either.Right).value
+      assertThat(byCount.items.map { it.name.value }).containsExactly("four-distinct", "duplicates")
+
+      // taxonId=42 matches both; the plant count stays the whole-quiz count (4 vs 1).
+      val filtered = (quizPersistenceAdapter.search(
+        criteria(sort = QuizSortField.PLANT_COUNT, taxonId = 42L),
+      ) as Either.Right).value
+      assertThat(filtered.items.map { it.name.value }).containsExactly("four-distinct", "duplicates")
+      assertThat(filtered.totalElements).isEqualTo(2L)
+    }
+  }
+
+  @Test
+  fun `PLANT_COUNT with direction ASC orders by count and then created_at ascending`() {
+    runBlocking {
+      val base = LocalDateTime.of(2026, 1, 10, 12, 0)
+      persist(name = "many", visibility = "GLOBAL", author = "author-a", taxonIds = listOf(1L, 2L, 3L, 4L, 5L), createdAt = base.minusDays(1))
+      persist(name = "few", visibility = "GLOBAL", author = "author-a", taxonIds = listOf(1L, 2L, 3L, 4L), createdAt = base.minusDays(2))
+
+      val result = (quizPersistenceAdapter.search(
+        criteria(sort = QuizSortField.PLANT_COUNT, direction = SortDirection.ASC),
+      ) as Either.Right).value
+
+      assertThat(result.items.map { it.name.value }).containsExactly("few", "many")
+    }
+  }
+
+  @Test
+  fun `FTS honours an explicit sort and keeps the same result set and total`() {
+    runBlocking {
+      val base = LocalDateTime.of(2026, 1, 10, 12, 0)
+      val alpha = persist(name = "fleur alpha", visibility = "GLOBAL", author = "author-a", taxonIds = listOf(1L, 2L, 3L, 4L), createdAt = base.minusDays(3))
+      val beta = persist(name = "fleur beta", visibility = "GLOBAL", author = "author-a", taxonIds = listOf(1L, 2L, 3L, 4L, 5L, 6L), createdAt = base.minusDays(2))
+      persist(name = "fleur gamma", visibility = "GLOBAL", author = "author-a", taxonIds = listOf(1L, 2L, 3L, 4L, 5L), createdAt = base.minusDays(1))
+      persist(name = "autre chose", visibility = "GLOBAL", author = "author-a")
+
+      repeat(1) { insertGame(alpha, "COMPLETED") }
+      repeat(3) { insertGame(beta, "COMPLETED") }
+
+      fun searchWith(sort: QuizSortField?, direction: SortDirection = SortDirection.DESC) = runBlocking {
+        (quizPersistenceAdapter.search(
+          criteria(name = "fleur", sort = sort, direction = direction),
+        ) as Either.Right).value
+      }
+
+      val relevance = searchWith(null)
+      assertThat(relevance.items.map { it.name.value }.toSet())
+        .isEqualTo(setOf("fleur alpha", "fleur beta", "fleur gamma"))
+      assertThat(relevance.totalElements).isEqualTo(3L)
+
+      val byName = searchWith(QuizSortField.NAME, SortDirection.ASC)
+      assertThat(byName.items.map { it.name.value })
+        .containsExactly("fleur alpha", "fleur beta", "fleur gamma")
+
+      val byNameDesc = searchWith(QuizSortField.NAME)
+      assertThat(byNameDesc.items.map { it.name.value })
+        .containsExactly("fleur gamma", "fleur beta", "fleur alpha")
+
+      val byRecency = searchWith(QuizSortField.CREATED_AT)
+      assertThat(byRecency.items.map { it.name.value })
+        .containsExactly("fleur gamma", "fleur beta", "fleur alpha")
+
+      val byPopularity = searchWith(QuizSortField.POPULARITY)
+      assertThat(byPopularity.items.map { it.name.value })
+        .containsExactly("fleur beta", "fleur alpha", "fleur gamma")
+
+      val byPlantCount = searchWith(QuizSortField.PLANT_COUNT)
+      assertThat(byPlantCount.items.map { it.name.value })
+        .containsExactly("fleur beta", "fleur gamma", "fleur alpha")
+
+      listOf(byName, byNameDesc, byRecency, byPopularity, byPlantCount).forEach { page ->
+        assertThat(page.totalElements).isEqualTo(relevance.totalElements)
+        assertThat(page.items.map { it.name.value }.toSet())
+          .isEqualTo(relevance.items.map { it.name.value }.toSet())
+      }
+    }
+  }
+
+  @Test
+  fun `aggregate sort paginates exhaustively without duplicate or loss`() {
+    runBlocking {
+      val now = LocalDateTime.now()
+      // 4..8 distinct species: above MIN_SPECIES (a shorter quiz cannot be rehydrated at all).
+      (1..5).forEach { i ->
+        persist(
+          name = "quiz $i", visibility = "GLOBAL", author = "author-a",
+          taxonIds = (1..(3 + i)).map { it.toLong() }, createdAt = now.minusMinutes(i.toLong()),
+        )
+      }
+
+      val pages = (0..2).map { index ->
+        (quizPersistenceAdapter.search(
+          criteria(sort = QuizSortField.PLANT_COUNT, page = PageQuery(page = index, size = 2)),
+        ) as Either.Right).value
+      }
+
+      assertThat(pages.map { it.totalElements }).isEqualTo(listOf(5L, 5L, 5L))
+      val names = pages.flatMap { page -> page.items.map { it.name.value } }
+      assertThat(names).hasSize(5)
+      assertThat(names.toSet()).isEqualTo(setOf("quiz 1", "quiz 2", "quiz 3", "quiz 4", "quiz 5"))
+    }
+  }
+
+  @Test
+  fun `aggregate sorts never reveal more than the Criteria path, across types and authz`() {
+    runBlocking {
+      val now = LocalDateTime.now()
+      val editorial = persist(
+        name = "editorial", visibility = "GLOBAL", author = "editorial-author",
+        type = QuizType.EDITORIAL, taxonIds = listOf(1L, 2L, 3L, 4L), createdAt = now.minusDays(1),
+      )
+      val community = persist(
+        name = "community", visibility = "GLOBAL", author = "author-b",
+        taxonIds = listOf(1L, 2L, 3L, 4L, 5L), createdAt = now.minusDays(2),
+      )
+      val own = persist(name = "own", visibility = "PRIVATE", author = "caller-1", taxonIds = listOf(1L, 2L, 3L, 4L))
+      val friend = persist(name = "friend", visibility = "FRIEND", author = "friend-1", taxonIds = listOf(1L, 2L, 3L, 4L))
+      persist(name = "stranger", visibility = "PRIVATE", author = "stranger", taxonIds = listOf(1L, 2L, 3L, 4L))
+
+      repeat(2) { insertGame(editorial, "COMPLETED") }
+      insertGame(community, "COMPLETED")
+      insertGame(own, "COMPLETED")
+      insertGame(friend, "COMPLETED")
+
+      fun names(criteriaBuilder: () -> QuizSearchCriteria): Set<String> = runBlocking {
+        (quizPersistenceAdapter.search(criteriaBuilder()) as Either.Right).value.items
+          .map { it.name.value }.toSet()
+      }
+
+      val anonymousCriteriaPath = names { criteria(sort = QuizSortField.CREATED_AT) }
+      val anonymousPopularity = names { criteria(sort = QuizSortField.POPULARITY) }
+      val anonymousPlantCount = names { criteria(sort = QuizSortField.PLANT_COUNT) }
+      assertThat(anonymousCriteriaPath).isEqualTo(setOf("editorial", "community"))
+      assertThat(anonymousPopularity).isEqualTo(anonymousCriteriaPath)
+      assertThat(anonymousPlantCount).isEqualTo(anonymousCriteriaPath)
+
+      val connectedCriteriaPath = names {
+        criteria(callerId = "caller-1", friendIds = setOf("friend-1"), sort = QuizSortField.CREATED_AT)
+      }
+      val connectedPopularity = names {
+        criteria(callerId = "caller-1", friendIds = setOf("friend-1"), sort = QuizSortField.POPULARITY)
+      }
+      val connectedPlantCount = names {
+        criteria(callerId = "caller-1", friendIds = setOf("friend-1"), sort = QuizSortField.PLANT_COUNT)
+      }
+      assertThat(connectedCriteriaPath).isEqualTo(setOf("editorial", "community", "own", "friend"))
+      assertThat(connectedPopularity).isEqualTo(connectedCriteriaPath)
+      assertThat(connectedPlantCount).isEqualTo(connectedCriteriaPath)
+
+      // type=EDITORIAL narrows identically on every path.
+      assertThat(names { criteria(type = QuizType.EDITORIAL, sort = QuizSortField.POPULARITY) })
+        .isEqualTo(setOf("editorial"))
+      assertThat(names {
+        criteria(callerId = "caller-1", friendIds = setOf("friend-1"), type = QuizType.EDITORIAL, sort = QuizSortField.PLANT_COUNT)
+      }).isEqualTo(setOf("editorial"))
+    }
+  }
+
+  @Test
+  fun `direction without sort is normalized to DESC on the Criteria path`() {
+    runBlocking {
+      val base = LocalDateTime.of(2026, 1, 10, 12, 0)
+      persist(name = "older", visibility = "GLOBAL", author = "author-a", createdAt = base.minusDays(2))
+      persist(name = "newer", visibility = "GLOBAL", author = "author-a", createdAt = base.minusDays(1))
+
+      // sort absent + direction ASC: the default order stays CREATED_AT DESC.
+      val result = (quizPersistenceAdapter.search(
+        criteria(direction = SortDirection.ASC),
+      ) as Either.Right).value
+
+      assertThat(result.items.map { it.name.value }).containsExactly("newer", "older")
+    }
+  }
+
+  @Test
+  fun `direction without sort is normalized to DESC on the native FTS path`() {
+    runBlocking {
+      val base = LocalDateTime.of(2026, 1, 10, 12, 0)
+      // Same token count and length: identical ts_rank, so the created_at tie-break decides.
+      persist(name = "fleur aaa", visibility = "GLOBAL", author = "author-a", createdAt = base.minusDays(2))
+      persist(name = "fleur bbb", visibility = "GLOBAL", author = "author-a", createdAt = base.minusDays(1))
+
+      val result = (quizPersistenceAdapter.search(
+        criteria(name = "fleur", direction = SortDirection.ASC),
+      ) as Either.Right).value
+
+      assertThat(result.items.map { it.name.value }).containsExactly("fleur bbb", "fleur aaa")
+    }
+  }
+
+  @Test
+  fun `a substitute popularity metric changes the actual order without touching the adapter`() {
+    runBlocking {
+      val base = LocalDateTime.of(2026, 1, 10, 12, 0)
+      // Recency order (newest first: short, medium, long) is the reverse of name length, so a
+      // constant or no-op metric cannot accidentally pass this test.
+      persist(name = "long-name-here-now", visibility = "GLOBAL", author = "author-a", createdAt = base.minusDays(3))
+      persist(name = "medium-length", visibility = "GLOBAL", author = "author-a", createdAt = base.minusDays(2))
+      persist(name = "short", visibility = "GLOBAL", author = "author-a", createdAt = base.minusDays(1))
+
+      val lengthBased = QuizPersistenceAdapter(
+        quizRepository,
+        jdbcAggregateOperations,
+        namedParameterJdbcTemplate,
+        QuizPopularityMetric { "SELECT id AS quiz_id, length(name) AS score FROM quiz" },
+      )
+
+      val substituted = (lengthBased.search(
+        criteria(sort = QuizSortField.POPULARITY),
+      ) as Either.Right).value
+      assertThat(substituted.items.map { it.name.value })
+        .containsExactly("long-name-here-now", "medium-length", "short")
+
+      // The default metric (no completed games) keeps the recency tie-break: proof the order changed.
+      val defaultMetric = (quizPersistenceAdapter.search(
+        criteria(sort = QuizSortField.POPULARITY),
+      ) as Either.Right).value
+      assertThat(defaultMetric.items.map { it.name.value })
+        .containsExactly("short", "medium-length", "long-name-here-now")
     }
   }
 }

@@ -8,6 +8,8 @@ import org.plantaludum.base.quiz.adapter.out.persistence.QuizPersistenceAdapter
 import org.plantaludum.base.quiz.adapter.out.persistence.progression.UserQuizProgressionPersistenceAdapter
 import org.plantaludum.base.quiz.adapter.out.persistence.progression.UserQuizProgressionRepository
 import org.plantaludum.base.quiz.adapter.out.persistence.QuizRepository
+import org.plantaludum.base.quiz.adapter.out.persistence.ranking.CompletedGamesPopularity
+import org.plantaludum.base.quiz.adapter.out.persistence.ranking.QuizPopularityMetric
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
 import org.springframework.data.jdbc.core.JdbcAggregateOperations
@@ -18,12 +20,16 @@ import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate
 @EnableJdbcRepositories(basePackages = ["org.plantaludum.base.quiz.adapter.out.persistence"])
 internal class QuizPersistenceConfig {
   @Bean
+  fun quizPopularityMetric(): QuizPopularityMetric = CompletedGamesPopularity()
+
+  @Bean
   fun quizPersistenceAdapter(
       quizRepository: QuizRepository,
       jdbcAggregateOperations: JdbcAggregateOperations,
       namedParameterJdbcTemplate: NamedParameterJdbcTemplate,
+      quizPopularityMetric: QuizPopularityMetric,
   ): QuizPersistenceAdapter =
-      QuizPersistenceAdapter(quizRepository, jdbcAggregateOperations, namedParameterJdbcTemplate)
+      QuizPersistenceAdapter(quizRepository, jdbcAggregateOperations, namedParameterJdbcTemplate, quizPopularityMetric)
 
   @Bean
   fun quizLikePersistenceAdapter(quizLikeRepository: UserQuizLikeRepository, jdbcAggregateOperations: JdbcAggregateOperations): UserQuizLikePersistenceAdapter =

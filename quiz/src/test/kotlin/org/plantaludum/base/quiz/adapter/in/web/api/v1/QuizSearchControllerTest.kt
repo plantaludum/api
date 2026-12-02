@@ -69,6 +69,29 @@ class QuizSearchControllerTest {
     }
 
     @Test
+    fun `search passes an absent sort through as null`() {
+        runBlocking {
+            var captured: SearchQuizzesQuery? = null
+            val api = object : StubQuizApi() {
+                override suspend fun searchQuizzes(query: SearchQuizzesQuery) =
+                    QuizzesSearchedEvent(PagedResult.of(emptyList(), query.page, total = 0L))
+                        .right()
+                        .also { captured = query }
+            }
+            val controller = QuizController(api)
+
+            controller.search(
+                user = null, name = "fleur", visibility = null, type = null, author = null,
+                taxonId = null, createdAfter = null, createdBefore = null,
+                sort = null, direction = SortDirection.DESC,
+                page = 0, size = 20, includeTaxonPreview = false, includeTaxon = false,
+            )
+
+            assertThat(captured!!.sort).isEqualTo(null)
+        }
+    }
+
+    @Test
     fun `search clamps a negative page request to page 0`() {
         runBlocking {
             val api = object : StubQuizApi() {

@@ -86,9 +86,12 @@ class QuizController(
   @Operation(
     operationId = "searchQuizzes",
     summary = "Search quizzes",
-    description = "Filters quizzes by name, visibility, type, author, species and creation date, " +
-      "with whitelisted sorting and offset pagination. Results are bounded by visibility: GLOBAL " +
-      "to anyone, plus the caller's own quizzes and FRIEND-visible quizzes of the caller's friends.",
+    description = "Filters quizzes by name (word-based full-text search), visibility, type " +
+      "(USER_REGISTERED/EDITORIAL/SYSTEM_GENERATED), author, species and creation date, with " +
+      "whitelisted sorting (including POPULARITY and PLANT_COUNT) and offset pagination. Results " +
+      "are bounded by visibility: GLOBAL to anyone, plus the caller's own quizzes and " +
+      "FRIEND-visible quizzes of the caller's friends. Without `sort`, a name search is ranked by " +
+      "relevance and any other search uses CREATED_AT DESC.",
   )
   @ApiResponse(
     responseCode = "200",
@@ -98,11 +101,18 @@ class QuizController(
   @GetMapping(V1QuizPaths.SEARCH_QUIZZES)
   suspend fun search(
     @CurrentUser user: AuthenticatedUser?,
-    @Parameter(description = "Case-insensitive substring match on the quiz name.")
+    @Parameter(
+      description = "Word-based full-text match on the quiz name (prefixes, accent- and " +
+        "case-insensitive); ranked by relevance unless `sort` is given.",
+    )
     @RequestParam(required = false) name: String?,
     @Parameter(description = "Exact visibility filter (GLOBAL/UNLISTED/FRIEND/PRIVATE); still authz-bounded.")
     @RequestParam(required = false) visibility: String?,
-    @Parameter(description = "Quiz type filter (USER_REGISTERED/SYSTEM_GENERATED).")
+    @Parameter(
+      description = "Quiz type filter. USER_REGISTERED: created by a player (community). " +
+        "EDITORIAL: official Plantaludum quiz, always GLOBAL. " +
+        "SYSTEM_GENERATED: personal quiz generated for one user, never listed.",
+    )
     @RequestParam(required = false) type: QuizType?,
     @Parameter(description = "Filter by author user id.")
     @RequestParam(required = false) author: String?,
@@ -112,9 +122,16 @@ class QuizController(
     @RequestParam(required = false) createdAfter: LocalDateTime?,
     @Parameter(description = "Only quizzes created at or before this timestamp.")
     @RequestParam(required = false) createdBefore: LocalDateTime?,
-    @Parameter(description = "Sort field.")
-    @RequestParam(required = false, defaultValue = "CREATED_AT") sort: QuizSortField,
-    @Parameter(description = "Sort direction.")
+    @Parameter(
+      description = "Sort field. Absent: relevance when `name` is given, otherwise CREATED_AT. " +
+        "POPULARITY = completed games; PLANT_COUNT = distinct species. " +
+        "Ties: created_at in the same direction, then id ascending.",
+    )
+    @RequestParam(required = false) sort: QuizSortField?,
+    @Parameter(
+      description = "Sort direction, applied to an explicit `sort` only; normalized to DESC when " +
+        "`sort` is absent (the default order is fixed).",
+    )
     @RequestParam(required = false, defaultValue = "DESC") direction: SortDirection,
     @Parameter(description = "Zero-based page index.")
     @RequestParam(required = false, defaultValue = "0") page: Int,
