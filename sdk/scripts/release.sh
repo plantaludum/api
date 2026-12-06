@@ -71,6 +71,7 @@ git push origin "$TAG"
 
 gh release create "$TAG" \
   --title "$TAG" \
+  --notes "" \
   --generate-notes
 
 echo ""
