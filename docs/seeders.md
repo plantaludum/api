@@ -71,6 +71,30 @@ connection, outside the runner's transaction).
 Editorial quizzes receive games only when the PROD seed already ran in that
 database; SC-007 does not depend on it.
 
+### Demo authors (EXP-02C)
+
+The demo quizzes are authored by a deterministic pool of 8 demo authors
+(`DemoIdentities` in `common`, ids `UUID.nameUUIDFromBytes("demo-author:<n>")`),
+3 to 4 quizzes each, so the author-name search and the author line of the
+mobile cards are demonstrable in dev:
+
+| Id | Type | Order | What it creates |
+|---|---|---|---|
+| `user:demo-user-profiles` | DEV | 20 | the 8 profile-mirror rows (`user_profile`, `source = 'SEED'`): `instelce`, `élodie`, `jane.doe`, `marc_dupont`, `lea-fleurs`, `botaniste75`, `camille`, `pierre` |
+
+`SEED` rows are never deleted by the Keycloak synchronisation
+(`docs/keycloak-profile-sync.md`); `down` deletes exactly those 8 ids and never
+a real (`JWT`/`KEYCLOAK`) row. On a database seeded before EXP-02C the demo
+quizzes still carry random authors; regenerate them, then apply the new seeder:
+
+```
+./seed replay quiz:demo-quizzes     # same quiz ids, authors from the demo pool
+./seed up --type dev                # applies user:demo-user-profiles
+```
+
+Then `GET /api/v1/quizzes/search?name=jane&includeAuthor=true` returns the quizzes
+of `jane.doe` with `authorName`.
+
 ### Changing the demo volume
 
 `demo-quizzes` ids are deterministic (`quiz:demo-quizzes:1`..`30`). The ten

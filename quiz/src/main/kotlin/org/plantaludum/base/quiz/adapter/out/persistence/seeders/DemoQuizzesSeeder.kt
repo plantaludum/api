@@ -14,7 +14,7 @@ import org.plantaludum.base.taxon.application.port.`in`.TaxonAlreadyExistError
 import org.plantaludum.base.taxon.application.port.`in`.TaxonApi
 import org.plantaludum.base.taxon.application.port.`in`.TaxonDtoIn
 import org.plantaludum.base.taxon.application.port.`in`.TaxonRefDtoIn
-import org.plantaludum.common.persistence.UuidGenerator
+import org.plantaludum.common.seeder.DemoIdentities
 import org.plantaludum.common.seeder.Seeder
 import org.plantaludum.common.seeder.SeederType
 import org.springframework.beans.factory.ObjectProvider
@@ -31,7 +31,8 @@ import java.util.UUID
  * the taxa the quizzes reference actually exist and their observations get pre-warmed), tolerating
  * any already-registered — then inserts the quizzes. Quiz ids are deterministic (derived from the
  * seeder id + index) so [down] removes exactly the quizzes [up] inserted without a lookup; ids
- * 1..10 are the historical ones and stay stable across the enrichment.
+ * 1..10 are the historical ones and stay stable across the enrichment. Authors come from the
+ * shared demo pool ([DemoIdentities], EXP-02C), round-robin by index.
  *
  * [down] leaves the taxa in place: they are shared reference data this seeder does not own and has no
  * API to delete, and re-running [up] simply re-registers over them.
@@ -164,7 +165,9 @@ internal class DemoQuizzesSeeder(
                     name = "Quiz ${faker.funnyName.name()}",
                     type = QuizType.USER_REGISTERED.name,
                     visibility = QuizVisibility.GLOBAL.name,
-                    author = UuidGenerator.nextId(),
+                    // EXP-02C: deterministic demo authors (3-4 quizzes each) whose profile-mirror rows are
+                    // written by user:demo-user-profiles, so author search and the author line are demonstrable.
+                    author = DemoIdentities.authorId(index % DemoIdentities.AUTHOR_COUNT),
                     assignedTo = null,
                     createdAt = createdAt,
                     updatedAt = createdAt,

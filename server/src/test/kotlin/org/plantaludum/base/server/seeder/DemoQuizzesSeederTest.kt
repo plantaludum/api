@@ -4,6 +4,7 @@ import assertk.assertThat
 import assertk.assertions.isEqualTo
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import org.plantaludum.common.seeder.DemoIdentities
 import org.plantaludum.common.seeder.SeederType
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.jdbc.core.JdbcTemplate
@@ -61,5 +62,40 @@ class DemoQuizzesSeederTest : SeederTestSupport() {
         )!!
         assertThat(minSpecies).isEqualTo(4)
         assertThat(maxSpecies).isEqualTo(10)
+    }
+
+    // --- EXP-02C: demo author pool -----------------------------------------------------------
+
+    @Test
+    fun `quizzes are authored by the demo pool, 3 to 4 quizzes each`() {
+        runner.up(SeederType.DEV, only = "quiz:demo-quizzes")
+
+        val perAuthor = jdbcTemplate.queryForList(
+            "select author, count(*) as n from quiz group by author",
+        ).associate { it["author"] as String to (it["n"] as Number).toInt() }
+
+        assertThat(perAuthor.keys).isEqualTo(DemoIdentities.authors.keys)
+        assertThat(perAuthor.values.all { it in 3..4 }).isEqualTo(true)
+    }
+
+    @Test
+    fun `after a full dev seed every demo quiz author has a mirror row with its username`() {
+        runner.up(SeederType.DEV, only = "user:demo-user-profiles")
+        runner.up(SeederType.DEV, only = "quiz:demo-quizzes")
+        try {
+            val orphans = jdbcTemplate.queryForObject(
+                "select count(*) from quiz q where q.type = 'USER_REGISTERED' " +
+                    "and not exists (select 1 from user_profile p where p.id = q.author)",
+                Int::class.java,
+            )!!
+            assertThat(orphans).isEqualTo(0)
+            val searchable = jdbcTemplate.queryForObject(
+                "select count(*) from user_profile where username_search @@ to_tsquery('simple', 'jane:* & doe:*')",
+                Int::class.java,
+            )!!
+            assertThat(searchable).isEqualTo(1)
+        } finally {
+            runner.down(SeederType.DEV, only = "user:demo-user-profiles")
+        }
     }
 }
