@@ -46,6 +46,22 @@ taxon:
       top-up-enabled: true
       top-up-max-taxa: 3
 
+# EXP-02C: Keycloak catch-up of the user_profile mirror (docs/keycloak-profile-sync.md).
+# An empty client secret disables the catch-up (startup WARN, JWT path only). The secret comes
+# from the environment only — never commit it.
+plantaludum:
+  user:
+    profile-sync:
+      enabled: true
+      keycloak:
+        base-url: ${KEYCLOAK_BASE_URL:http://localhost:8095}
+        realm: plantaludum
+        client-id: plantaludum-sync
+        client-secret: ${KEYCLOAK_SYNC_CLIENT_SECRET:}
+      events-poll-interval: PT15S
+      events-overlap: PT2M
+      full-scan-interval: PT6H
+
 #  jackson:
 #    deserialization:
 #
