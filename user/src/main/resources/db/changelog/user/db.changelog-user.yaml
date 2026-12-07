@@ -3,3 +3,5 @@ databaseChangeLog:
       file: db/changelog/user/db.changelog-friendship.yaml
   - include:
       file: db/changelog/user/db.changelog-block.yaml
+  - include:
+      file: db/changelog/user/db.changelog-user-profile.yaml

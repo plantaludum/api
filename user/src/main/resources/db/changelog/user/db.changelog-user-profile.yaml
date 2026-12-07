@@ -1,0 +1,114 @@
+databaseChangeLog:
+  # EXP-02C: local mirror of the Keycloak user profiles (id + username), kept in sync by the
+  # `user` module (JWT path + Keycloak admin catch-up). The `quiz` table is never touched here.
+  - changeSet:
+      id: user-profile-1-unaccent
+      author: celestin.besson
+      comment: >
+        Redefines the accent-folding wrapper also created by quiz-3/quiz-4. The user module's
+        tests run its changelog alone (the quiz changelog is not on their path), so the function
+        must be (re)declared here. CREATE OR REPLACE with a body identical to quiz-4 (pinned by
+        UnaccentFunctionDriftTest): on a full database the master runs quiz-4 first and this is a
+        no-op.
+      changes:
+        - sql:
+            sql: CREATE EXTENSION IF NOT EXISTS unaccent;
+        - sql:
+            sql: |
+              CREATE OR REPLACE FUNCTION plantaludum_unaccent(value text)
+              RETURNS text
+              LANGUAGE sql
+              IMMUTABLE STRICT PARALLEL SAFE
+              SET search_path = pg_catalog, public
+              AS $$
+                SELECT public.unaccent('public.unaccent'::regdictionary, value)
+              $$;
+      # Intentionally empty: the extension and the function are shared with quiz-3/quiz-4 and
+      # owned by them. quiz-4's own rollback (DROP FUNCTION without CASCADE) fails while
+      # user_profile.username_search still depends on the function: that is the wanted guard.
+      # Roll back user-profile-* first (rollbackCount 4 on the user changelog), then quiz.
+      rollback:
+        - sql:
+            sql: SELECT 1;
+  - changeSet:
+      id: user-profile-2-user-profile
+      author: celestin.besson
+      changes:
+        - createTable:
+            tableName: user_profile
+            columns:
+              - column:
+                  # Keycloak subject; same value as quiz.author for community quizzes. No FK:
+                  # quiz.author has none and the mirror may not hold every author.
+                  name: id
+                  type: VARCHAR(255)
+                  constraints:
+                    primaryKey: true
+                    nullable: false
+              - column:
+                  # Keycloak username (preferred_username): the searched and displayed value.
+                  name: username
+                  type: VARCHAR(255)
+                  constraints:
+                    nullable: false
+              - column:
+                  # JWT | KEYCLOAK | SEED: who wrote the current value.
+                  name: source
+                  type: VARCHAR(16)
+                  constraints:
+                    nullable: false
+              - column:
+                  # Freshness of the value at its source (token iat, Keycloak read time, epoch for
+                  # SEED): an older value never overwrites a newer one.
+                  name: source_as_of
+                  type: TIMESTAMP
+                  constraints:
+                    nullable: false
+              - column:
+                  name: created_at
+                  type: TIMESTAMP
+                  constraints:
+                    nullable: false
+              - column:
+                  name: updated_at
+                  type: TIMESTAMP
+                  constraints:
+                    nullable: false
+        # Separators are turned into spaces before vectorizing so that "jane.doe" yields the two
+        # lexemes jane / doe, aligned with the query tokenization (FullTextSearch, [[:alnum:]]+);
+        # PostgreSQL's parser would otherwise keep "jane.doe" as a single host-like lexeme.
+        - sql:
+            sql: |
+              ALTER TABLE user_profile ADD COLUMN username_search tsvector
+                GENERATED ALWAYS AS (
+                  to_tsvector('simple', regexp_replace(plantaludum_unaccent(username), '[^[:alnum:]]+', ' ', 'g'))
+                ) STORED;
+      rollback:
+        - sql:
+            sql: DROP TABLE IF EXISTS user_profile;
+  - changeSet:
+      id: user-profile-3-user-profile-fts-index
+      author: celestin.besson
+      changes:
+        - sql:
+            sql: CREATE INDEX idx_user_profile_username_search ON user_profile USING gin (username_search);
+      rollback:
+        - sql:
+            sql: DROP INDEX IF EXISTS idx_user_profile_username_search;
+  - changeSet:
+      id: user-profile-4-sync-state
+      author: celestin.besson
+      comment: Single-row cursor of the Keycloak catch-up (events_cursor) and last full scan.
+      changes:
+        - sql:
+            sql: |
+              CREATE TABLE user_profile_sync_state (
+                id SMALLINT PRIMARY KEY CHECK (id = 1),
+                events_cursor TIMESTAMP NULL,
+                last_full_scan_at TIMESTAMP NULL
+              );
+        - sql:
+            sql: INSERT INTO user_profile_sync_state (id) VALUES (1);
+      rollback:
+        - sql:
+            sql: DROP TABLE IF EXISTS user_profile_sync_state;

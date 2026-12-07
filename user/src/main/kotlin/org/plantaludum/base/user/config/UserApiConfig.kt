@@ -16,6 +16,12 @@ import org.plantaludum.base.user.application.port.out.BlockEventPort
 import org.plantaludum.base.user.application.port.out.FindBlockPort
 import org.plantaludum.base.user.application.port.out.FindFriendshipPort
 import org.plantaludum.base.user.application.port.out.FriendshipEventPort
+import org.plantaludum.base.user.application.port.out.UserProfilePort
+import org.plantaludum.base.user.application.port.`in`.FindUserIdsByNameQuery
+import org.plantaludum.base.user.application.port.`in`.GetUsernamesQuery
+import org.plantaludum.base.user.application.port.`in`.UserProfileApi
+import org.plantaludum.base.user.application.workflows.FindUserIdsByNameUseCase
+import org.plantaludum.base.user.application.workflows.GetUsernamesUseCase
 import org.plantaludum.base.user.application.workflows.AreFriendsUseCase
 import org.plantaludum.base.user.application.workflows.BlockUserUseCase
 import org.plantaludum.base.user.application.workflows.CancelFriendRequestUseCase
@@ -89,6 +95,23 @@ class UserApiConfig {
 
             override suspend fun getBlockedUsers(query: GetBlockedUsersQuery) =
                 getBlockedUsers.execute(query)
+        })
+    }
+
+    /** EXP-02C: read-only contract over the `user_profile` mirror, consumed by `quiz`. */
+    @Bean
+    internal fun userProfileApiRegistration(
+        userProfilePort: UserProfilePort,
+    ): ModuleApiRegistration<UserProfileApi> {
+        val getUsernames = GetUsernamesUseCase(userProfilePort)
+        val findUserIdsByName = FindUserIdsByNameUseCase(userProfilePort)
+
+        return ModuleApiRegistry.register(UserProfileApi::class, object : UserProfileApi {
+            override suspend fun getUsernames(query: GetUsernamesQuery) =
+                getUsernames.execute(query)
+
+            override suspend fun findUserIdsByName(query: FindUserIdsByNameQuery) =
+                findUserIdsByName.execute(query)
         })
     }
 }

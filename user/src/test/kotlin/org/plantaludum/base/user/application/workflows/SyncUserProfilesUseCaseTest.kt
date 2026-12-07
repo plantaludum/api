@@ -1,0 +1,151 @@
+package org.plantaludum.base.user.application.workflows
+
+import arrow.core.Either
+import assertk.assertThat
+import assertk.assertions.containsOnly
+import assertk.assertions.isEqualTo
+import assertk.assertions.isFalse
+import assertk.assertions.isNull
+import assertk.assertions.isTrue
+import kotlinx.coroutines.runBlocking
+import org.junit.jupiter.api.Test
+import org.plantaludum.base.user.domain.ProfileSource
+import java.time.Clock
+import java.time.Duration
+import java.time.Instant
+import java.time.ZoneOffset
+
+class SyncUserProfilesUseCaseTest {
+
+    private val t0 = Instant.parse("2026-12-07T10:00:00Z")
+    private val alice = "aaaaaaaa-0000-0000-0000-000000000001"
+    private val bob = "bbbbbbbb-0000-0000-0000-000000000002"
+    private val seed = "cccccccc-0000-0000-0000-000000000003"
+
+    private class MutableClock(var now: Instant) : Clock() {
+        override fun getZone() = ZoneOffset.UTC
+        override fun withZone(zone: java.time.ZoneId?) = this
+        override fun instant() = now
+    }
+
+    private val clock = MutableClock(t0)
+    private val directory = FakeKeycloakDirectory()
+    private val profiles = FakeUserProfilePort()
+    private val state = FakeSyncStatePort()
+    private val sync = SyncUserProfilesUseCase(
+        directory, profiles, state, eventsOverlap = Duration.ofMinutes(2), clock = clock, scanPageSize = 2,
+    )
+
+    @Test
+    fun `a third-party rename is applied from the re-read state, not the event`() = runBlocking {
+        profiles.rows[alice] = FakeUserProfilePort.Row("alice", ProfileSource.JWT, t0.minusSeconds(3600))
+        state.state = state.state.copy(eventsCursor = t0)
+        clock.now = t0.plusSeconds(5)
+        directory.rename(alice, "alice-renamed", t0.plusSeconds(5))
+        clock.now = t0.plusSeconds(15) // next poll, one interval later
+
+        val report = (sync.catchUpOnce() as Either.Right).value
+
+        assertThat(profiles.rows[alice]?.username).isEqualTo("alice-renamed")
+        assertThat(profiles.rows[alice]?.source).isEqualTo(ProfileSource.KEYCLOAK)
+        assertThat(report.written).isEqualTo(1)
+        // Read from cursor − overlap; the cursor moves to the poll start.
+        assertThat(directory.lastSince).isEqualTo(t0.minus(Duration.ofMinutes(2)))
+        assertThat(state.state.eventsCursor).isEqualTo(t0.plusSeconds(15))
+    }
+
+    @Test
+    fun `a deleted account is removed, a SEED row never`() = runBlocking {
+        profiles.rows[bob] = FakeUserProfilePort.Row("bob", ProfileSource.KEYCLOAK, t0)
+        profiles.rows[seed] = FakeUserProfilePort.Row("instelce", ProfileSource.SEED, Instant.EPOCH)
+        state.state = state.state.copy(eventsCursor = t0)
+        directory.touched += t0.plusSeconds(1) to bob
+        directory.touched += t0.plusSeconds(1) to seed // unknown to Keycloak (demo author)
+        clock.now = t0.plusSeconds(15)
+
+        val report = (sync.catchUpOnce() as Either.Right).value
+
+        assertThat(profiles.rows[bob]).isNull()
+        assertThat(profiles.rows[seed]?.username).isEqualTo("instelce")
+        assertThat(report.deleted).isEqualTo(1)
+    }
+
+    @Test
+    fun `duplicates and arbitrary order converge to the current state`() = runBlocking {
+        state.state = state.state.copy(eventsCursor = t0)
+        directory.rename(alice, "a1", t0.plusSeconds(1))
+        directory.rename(alice, "a2", t0.plusSeconds(2))
+        directory.touched += t0.plusSeconds(1) to alice
+        clock.now = t0.plusSeconds(15)
+        sync.catchUpOnce()
+        sync.catchUpOnce()
+        assertThat(profiles.rows[alice]?.username).isEqualTo("a2")
+    }
+
+    @Test
+    fun `the cursor advances on an empty poll and never on a failed one`() = runBlocking {
+        state.state = state.state.copy(eventsCursor = t0)
+        clock.now = t0.plusSeconds(15)
+        sync.catchUpOnce()
+        assertThat(state.state.eventsCursor).isEqualTo(t0.plusSeconds(15))
+
+        directory.failEvents = true
+        clock.now = t0.plusSeconds(30)
+        assertThat(sync.catchUpOnce().isLeft()).isTrue()
+        assertThat(state.state.eventsCursor).isEqualTo(t0.plusSeconds(15))
+    }
+
+    @Test
+    fun `the cursor is monotonic`() = runBlocking {
+        state.state = state.state.copy(eventsCursor = t0.plusSeconds(100))
+        clock.now = t0.plusSeconds(50) // another instance already went further
+        sync.catchUpOnce()
+        assertThat(state.state.eventsCursor).isEqualTo(t0.plusSeconds(100))
+    }
+
+    @Test
+    fun `reconciliation inserts missing accounts, fixes divergent names and deletes vanished ones`() = runBlocking {
+        directory.users[alice] = "alice"
+        directory.users[bob] = "bob-new"
+        directory.users["dddddddd-0000-0000-0000-000000000004"] = "dora"
+        profiles.rows[bob] = FakeUserProfilePort.Row("bob-old", ProfileSource.JWT, t0.minusSeconds(60))
+        profiles.rows["eeeeeeee-0000-0000-0000-000000000005"] = FakeUserProfilePort.Row("gone", ProfileSource.JWT, t0.minusSeconds(60))
+        profiles.rows[seed] = FakeUserProfilePort.Row("instelce", ProfileSource.SEED, Instant.EPOCH)
+
+        val report = (sync.reconcileOnce() as Either.Right).value
+
+        assertThat(profiles.rows.keys).containsOnly(alice, bob, "dddddddd-0000-0000-0000-000000000004", seed)
+        assertThat(profiles.rows[bob]?.username).isEqualTo("bob-new")
+        assertThat(report.seen).isEqualTo(3)
+        assertThat(report.deleted).isEqualTo(1)
+        assertThat(report.deletionSkipped).isFalse()
+        assertThat(state.state.lastFullScanAt).isEqualTo(t0)
+    }
+
+    @Test
+    fun `an interrupted scan deletes nothing`() = runBlocking {
+        directory.users[alice] = "alice"
+        directory.users[bob] = "bob"
+        directory.users["dddddddd-0000-0000-0000-000000000004"] = "dora"
+        directory.failListAtOffset = 2 // the second page fails
+        profiles.rows["eeeeeeee-0000-0000-0000-000000000005"] = FakeUserProfilePort.Row("gone", ProfileSource.JWT, t0)
+
+        val report = (sync.reconcileOnce() as Either.Right).value
+
+        assertThat(profiles.rows.containsKey("eeeeeeee-0000-0000-0000-000000000005")).isTrue()
+        assertThat(report.deletionSkipped).isTrue()
+        assertThat(state.state.lastFullScanAt).isNull()
+    }
+
+    @Test
+    fun `the 50 percent guard blocks a massive deletion`() = runBlocking {
+        directory.users[alice] = "alice"
+        (1..3).forEach { profiles.rows["ffffffff-0000-0000-0000-00000000000$it"] = FakeUserProfilePort.Row("u$it", ProfileSource.JWT, t0) }
+        profiles.rows[alice] = FakeUserProfilePort.Row("alice", ProfileSource.JWT, t0)
+
+        val report = (sync.reconcileOnce() as Either.Right).value
+
+        assertThat(profiles.rows.size).isEqualTo(4) // 3 of 4 would go: over 50 %, nothing deleted
+        assertThat(report.deletionSkipped).isTrue()
+    }
+}
