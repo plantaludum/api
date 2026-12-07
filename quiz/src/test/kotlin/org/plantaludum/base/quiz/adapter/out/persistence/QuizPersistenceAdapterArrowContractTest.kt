@@ -265,9 +265,12 @@ class QuizPersistenceAdapterArrowContractTest {
     // (an explicit CREATED_AT would route them through the "explicit sort" branch).
     sort: QuizSortField? = null,
     direction: SortDirection = SortDirection.DESC,
+    // EXP-02C: author ids whose username matched `name` (resolved by the use case); empty = EXP-02A.
+    nameAuthors: Set<String> = emptySet(),
   ) = QuizSearchCriteria(
     callerId, friendIds, name, visibility, type, authorId, taxonId,
     createdAfter = null, createdBefore = null, sort = sort, direction = direction, page = page,
+    authorIdsMatchingName = nameAuthors,
   )
 
   @Test
@@ -882,5 +885,134 @@ class QuizPersistenceAdapterArrowContractTest {
       assertThat(defaultMetric.items.map { it.name.value })
         .containsExactly("short", "medium-length", "long-name-here-now")
     }
+  }
+
+  // --- EXP-02C: name = title OR author username ------------------------------------------------
+  // The use case resolves the author ids on the profile mirror; here they are given directly.
+
+  private fun names(c: QuizSearchCriteria) =
+    runBlocking { (quizPersistenceAdapter.search(c) as Either.Right).value }
+
+  @Test
+  fun `an author match is OR-ed with the title match and the union is exact`() {
+    val base = LocalDateTime.of(2026, 1, 10, 12, 0)
+    persist(name = "Les fleurs des prés", visibility = "GLOBAL", author = "author-x", createdAt = base.minusDays(5))
+    persist(name = "Arbres du parc", visibility = "GLOBAL", author = "author-inst", createdAt = base.minusDays(1))
+    persist(name = "Champignons", visibility = "GLOBAL", author = "author-inst", createdAt = base.minusDays(2))
+    persist(name = "Mousses", visibility = "GLOBAL", author = "author-other", createdAt = base)
+
+    val byAuthor = names(criteria(name = "instelce", nameAuthors = setOf("author-inst")))
+    assertThat(byAuthor.items.map { it.name.value }).containsExactly("Arbres du parc", "Champignons")
+    assertThat(byAuthor.totalElements).isEqualTo(2L)
+
+    // "fleur" matches a title; "author-x" stands for an author whose username also matches.
+    val both = names(criteria(name = "fleur", nameAuthors = setOf("author-inst")))
+    assertThat(both.items.map { it.name.value }).containsExactly("Les fleurs des prés", "Arbres du parc", "Champignons")
+    assertThat(both.totalElements).isEqualTo(3L)
+  }
+
+  @Test
+  fun `title matches come first, then author-only matches by recency, then id`() {
+    val base = LocalDateTime.of(2026, 1, 10, 12, 0)
+    persist(name = "Fleur ancienne", visibility = "GLOBAL", author = "author-z", createdAt = base.minusDays(9))
+    persist(name = "Sans rapport récent", visibility = "GLOBAL", author = "author-fleur", createdAt = base)
+    persist(name = "Sans rapport ancien", visibility = "GLOBAL", author = "author-fleur", createdAt = base.minusDays(3))
+    val sameTime = base.minusDays(1)
+    val idB = persist(name = "Égalité b", visibility = "GLOBAL", author = "author-fleur", id = "bbbbbbbb-0000-0000-0000-000000000000", createdAt = sameTime)
+    val idA = persist(name = "Égalité a", visibility = "GLOBAL", author = "author-fleur", id = "aaaaaaaa-0000-0000-0000-000000000000", createdAt = sameTime)
+
+    val result = names(criteria(name = "fleur", nameAuthors = setOf("author-fleur")))
+    assertThat(result.items.map { it.id.value }.drop(1).take(3)).containsExactly(
+      result.items[1].id.value, idA, idB,
+    )
+    assertThat(result.items.map { it.name.value })
+      .containsExactly("Fleur ancienne", "Sans rapport récent", "Égalité a", "Égalité b", "Sans rapport ancien")
+  }
+
+  @Test
+  fun `the combined order paginates stably without duplicates`() {
+    val base = LocalDateTime.of(2026, 1, 10, 12, 0)
+    (1..5).forEach { persist(name = "Fleur $it", visibility = "GLOBAL", author = "author-z", createdAt = base.minusHours(it.toLong())) }
+    (1..5).forEach { persist(name = "Autre $it", visibility = "GLOBAL", author = "author-fleur", createdAt = base.minusMinutes(it.toLong())) }
+    val pages = (0..3).flatMap { page ->
+      names(criteria(name = "fleur", nameAuthors = setOf("author-fleur"), page = PageQuery(page = page, size = 3))).items.map { it.name.value }
+    }
+    assertThat(pages.size).isEqualTo(10)
+    assertThat(pages.toSet().size).isEqualTo(10)
+    assertThat(pages.take(5).all { it.startsWith("Fleur") }).isTrue()
+  }
+
+  @Test
+  fun `an author match never widens visibility`() {
+    val caller = "caller-1"
+    val friend = "friend-1"
+    persist(name = "Public", visibility = "GLOBAL", author = "author-m")
+    persist(name = "Privé de l'auteur", visibility = "PRIVATE", author = "author-m")
+    persist(name = "Amis de l'auteur", visibility = "FRIEND", author = "author-m")
+    persist(name = "Privé de l'ami", visibility = "PRIVATE", author = friend)
+    persist(name = "Amis de l'ami", visibility = "FRIEND", author = friend)
+
+    // Anonymous: GLOBAL only.
+    assertThat(names(criteria(name = "m", nameAuthors = setOf("author-m", friend))).items.map { it.name.value })
+      .containsExactly("Public")
+    // A stranger: still GLOBAL only.
+    assertThat(names(criteria(callerId = caller, name = "m", nameAuthors = setOf("author-m"))).items.map { it.name.value })
+      .containsExactly("Public")
+    // The author sees all of their own quizzes.
+    assertThat(names(criteria(callerId = "author-m", name = "m", nameAuthors = setOf("author-m"))).items.map { it.name.value }.toSet())
+      .isEqualTo(setOf("Public", "Privé de l'auteur", "Amis de l'auteur"))
+    // A friend sees FRIEND quizzes of their friend, never their PRIVATE ones.
+    assertThat(names(criteria(callerId = caller, friendIds = setOf(friend), name = "f", nameAuthors = setOf(friend))).items.map { it.name.value })
+      .containsExactly("Amis de l'ami")
+  }
+
+  @Test
+  fun `an author match combines with the author id, type and taxon filters`() {
+    persist(name = "Quiz A", visibility = "GLOBAL", author = "author-1", taxonIds = listOf(1L, 2L, 3L, 4L))
+    persist(name = "Quiz B", visibility = "GLOBAL", author = "author-1", taxonIds = listOf(5L, 6L, 7L, 8L))
+    persist(name = "Quiz C", visibility = "GLOBAL", author = "author-2", taxonIds = listOf(1L, 6L, 7L, 8L))
+    persist(name = "Officiel", visibility = "GLOBAL", author = "author-1", type = QuizType.EDITORIAL, taxonIds = listOf(9L, 10L, 11L, 12L))
+
+    val authors = setOf("author-1", "author-2")
+    assertThat(names(criteria(name = "x", nameAuthors = authors, authorId = "author-2")).items.map { it.name.value })
+      .containsExactly("Quiz C")
+    assertThat(names(criteria(name = "x", nameAuthors = authors, taxonId = 1L)).items.map { it.name.value }.toSet())
+      .isEqualTo(setOf("Quiz A", "Quiz C"))
+    assertThat(names(criteria(name = "x", nameAuthors = authors, type = QuizType.USER_REGISTERED)).totalElements)
+      .isEqualTo(3L)
+  }
+
+  @Test
+  fun `an author match stays active under POPULARITY and PLANT_COUNT with the requested order`() {
+    val base = LocalDateTime.of(2026, 1, 10, 12, 0)
+    val title = persist(name = "Fleur des champs", visibility = "GLOBAL", author = "author-z", createdAt = base.minusDays(2))
+    val few = persist(name = "Peu joué", visibility = "GLOBAL", author = "author-fleur", createdAt = base.minusDays(1))
+    val many = persist(name = "Très joué", visibility = "GLOBAL", author = "author-fleur", createdAt = base.minusDays(3),
+      taxonIds = listOf(1L, 2L, 3L, 4L, 5L, 6L))
+    persist(name = "Hors sujet", visibility = "GLOBAL", author = "author-z", createdAt = base)
+    persist(name = "Privé", visibility = "PRIVATE", author = "author-fleur", createdAt = base)
+    repeat(3) { insertGame(many, "COMPLETED") }
+    insertGame(few, "COMPLETED")
+
+    val popular = names(criteria(name = "fleur", nameAuthors = setOf("author-fleur"), sort = QuizSortField.POPULARITY))
+    assertThat(popular.items.map { it.id.value }).containsExactly(many, few, title)
+    assertThat(popular.totalElements).isEqualTo(3L)
+
+    val plants = names(criteria(name = "fleur", nameAuthors = setOf("author-fleur"), sort = QuizSortField.PLANT_COUNT))
+    assertThat(plants.items.first().id.value).isEqualTo(many)
+    assertThat(plants.items.map { it.id.value }.toSet()).isEqualTo(setOf(many, few, title))
+    assertThat(plants.totalElements).isEqualTo(3L)
+  }
+
+  @Test
+  fun `without a matching author the title search is unchanged`() {
+    persist(name = "Les fleurs des prés", visibility = "GLOBAL", author = "author-1")
+    persist(name = "Arbres", visibility = "GLOBAL", author = "author-1")
+    val exp02a = names(criteria(name = "pres fleur"))
+    assertThat(exp02a.items.map { it.name.value }).containsExactly("Les fleurs des prés")
+    // An author set matching none of these quizzes changes nothing.
+    val withUnrelated = names(criteria(name = "pres fleur", nameAuthors = setOf("nobody")))
+    assertThat(withUnrelated.items.map { it.name.value }).containsExactly("Les fleurs des prés")
+    assertThat(withUnrelated.totalElements).isEqualTo(1L)
   }
 }

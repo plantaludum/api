@@ -28,6 +28,7 @@ import org.plantaludum.common.application.pagination.PagedResult
 import org.plantaludum.common.application.pagination.SortDirection
 import org.plantaludum.common.ext.withContextIO
 import org.plantaludum.common.ext.workflowBoundary
+import org.plantaludum.common.persistence.FullTextSearch
 import org.plantaludum.common.types.ValidationError
 import org.plantaludum.common.types.ValidationErrors
 import org.plantaludum.common.types.toNonEmptyString
@@ -118,7 +119,9 @@ internal class QuizPersistenceAdapter(
      * Unified native branch. [criteria] has already been normalized by [search].
      *
      * A name search is word-based: every alphanumeric token of the term must be present as a prefix
-     * in the title; with no explicit sort the results are ranked by relevance. The tsquery is built
+     * in the title — or, EXP-02C, in the username of the author (ids resolved beforehand on the
+     * profile mirror through `UserProfileApi`); with no explicit sort the results are ranked by
+     * relevance, title matches first. The tsquery is built
      * in SQL from [regexp_matches] over the sanitized term, so only plain alphanumeric tokens can
      * reach [to_tsquery] — punctuation and LIKE wildcards are inert by construction.
      *
@@ -131,8 +134,7 @@ internal class QuizPersistenceAdapter(
         } else {
             workflowBoundary {
                 namedParameterJdbcTemplate.queryForObject(
-                    "SELECT COALESCE(string_agg(m[1] || ':*', ' & '), '') " +
-                        "FROM regexp_matches(lower(plantaludum_unaccent(:term)), '[[:alnum:]]+', 'g') AS m",
+                    FullTextSearch.tsQuerySql("term"),
                     mapOf("term" to criteria.name),
                     String::class.java,
                 )
@@ -192,8 +194,16 @@ internal class QuizPersistenceAdapter(
         val clauses = mutableListOf<String>()
         val params = mutableMapOf<String, Any>()
         if (tsQuery != null) {
-            clauses += "q.name_search @@ to_tsquery('simple', :tsQuery)"
+            var fullText = "q.name_search @@ to_tsquery('simple', :tsQuery)"
             params["tsQuery"] = tsQuery
+            // EXP-02C (Q1=A): title OR author username. The OR is confined to this clause, which is
+            // ANDed with the filters and the authorization group below: it can never widen visibility.
+            // Without a matching author the SQL is byte-identical to EXP-02A.
+            if (criteria.authorIdsMatchingName.isNotEmpty()) {
+                fullText = "($fullText OR q.author IN (:nameAuthors))"
+                params["nameAuthors"] = criteria.authorIdsMatchingName
+            }
+            clauses += fullText
         }
         criteria.visibility?.let { clauses += "q.visibility = :visibility"; params["visibility"] = it }
         criteria.type?.let { clauses += "q.type = :type"; params["type"] = it.name }
@@ -237,7 +247,11 @@ internal class QuizPersistenceAdapter(
         val primary = when (criteria.sort) {
             null -> {
                 checkNotNull(tsQuery) { "native branch without sort is only reachable with a name search" }
-                "ts_rank(q.name_search, to_tsquery('simple', :tsQuery)) DESC"
+                val rank = "ts_rank(q.name_search, to_tsquery('simple', :tsQuery)) DESC"
+                // EXP-02C: title matches first (explicit boolean, false < true), then author-only
+                // matches (rank 0) by recency — a total order with the tiebreakers below.
+                if (criteria.authorIdsMatchingName.isEmpty()) rank
+                else "(q.name_search @@ to_tsquery('simple', :tsQuery)) DESC, $rank"
             }
             QuizSortField.NAME -> "q.name $dir"
             QuizSortField.CREATED_AT -> "q.created_at $dir"

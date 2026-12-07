@@ -70,4 +70,18 @@ class FeedControllerTest {
             assertThat(page.totalPages).isEqualTo(0)
         }
     }
+
+    @Test
+    fun `includeAuthor defaults to false and is relayed when true`() {
+        runBlocking {
+            val api = RecordingFeedApi(total = 0L)
+            val controller = FeedController(api)
+
+            controller.getFeed(user = null, page = 0, size = 20, includeTaxon = false, includeTaxonPreview = false)
+            assertThat(api.lastQuery!!.includeAuthor).isEqualTo(false)
+
+            controller.getFeed(user = null, page = 0, size = 20, includeTaxon = false, includeTaxonPreview = false, includeAuthor = true)
+            assertThat(api.lastQuery!!.includeAuthor).isEqualTo(true)
+        }
+    }
 }

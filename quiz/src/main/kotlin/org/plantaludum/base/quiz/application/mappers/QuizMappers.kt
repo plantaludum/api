@@ -20,6 +20,7 @@ import org.plantaludum.common.types.ValidationErrors
 internal fun Quiz.toDtoOut(
   taxonPreviews: Map<Long, MediaDtoOut> = emptyMap(),
   taxa: Map<Long, QuizTaxonDtoOut> = emptyMap(),
+  authorNames: Map<String, String> = emptyMap(),
 ): QuizDtoOut = QuizDtoOut(
   id = id.value,
   name = name.value,
@@ -49,6 +50,13 @@ internal fun Quiz.toDtoOut(
   },
   createdAt = createdAt,
   updatedAt = updatedAt,
+  // EXP-02C (Q5=B): only a community quiz has a name; the editorial author has no account and is
+  // never looked up, a system-generated quiz has no author at all.
+  authorName = when (this) {
+    is UserRegisteredQuiz -> authorNames[author.value]
+    is EditorialQuiz -> null
+    is SystemGeneratedQuiz -> null
+  },
 )
 
 internal fun TaxonDtoOut.toQuizTaxonDtoOut(): QuizTaxonDtoOut =

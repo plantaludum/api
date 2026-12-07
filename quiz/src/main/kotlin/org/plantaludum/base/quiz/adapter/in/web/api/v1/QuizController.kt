@@ -102,8 +102,10 @@ class QuizController(
   suspend fun search(
     @CurrentUser user: AuthenticatedUser?,
     @Parameter(
-      description = "Word-based full-text match on the quiz name (prefixes, accent- and " +
-        "case-insensitive); ranked by relevance unless `sort` is given.",
+      description = "Word-based full-text match on the quiz title or author username (prefixes, " +
+        "accent- and case-insensitive; every word must match within the title, or within the " +
+        "username); ranked by relevance, title matches first, unless `sort` is given. Official " +
+        "quizzes have no author name.",
     )
     @RequestParam(required = false) name: String?,
     @Parameter(description = "Exact visibility filter (GLOBAL/UNLISTED/FRIEND/PRIVATE); still authz-bounded.")
@@ -141,6 +143,12 @@ class QuizController(
     @RequestParam(required = false, defaultValue = "false") includeTaxonPreview: Boolean,
     @Parameter(description = "Attach taxon details per species (best-effort; unregistered taxa are skipped).")
     @RequestParam(required = false, defaultValue = "false") includeTaxon: Boolean,
+    @Parameter(
+      description = "Attach the author's username (`authorName`) to each quiz. Default false. " +
+        "Only community (USER_REGISTERED) quizzes whose author is known get a name; it stays null " +
+        "for official and system quizzes and for unknown authors.",
+    )
+    @RequestParam(required = false, defaultValue = "false") includeAuthor: Boolean = false,
   ): ResponseEntity<*> =
     quizApi.searchQuizzes(
       SearchQuizzesQuery(
@@ -148,7 +156,7 @@ class QuizController(
         authorId = author, taxonId = taxonId, createdAfter = createdAfter,
         createdBefore = createdBefore, sort = sort, direction = direction,
         page = PageQuery(page = page, size = size), includeTaxonPreview = includeTaxonPreview,
-        includeTaxon = includeTaxon,
+        includeTaxon = includeTaxon, includeAuthor = includeAuthor,
       ),
     ).fold({ it.toErrorResponse() }, { ResponseEntity.ok(it.result.toPageDtoOut()) })
 }

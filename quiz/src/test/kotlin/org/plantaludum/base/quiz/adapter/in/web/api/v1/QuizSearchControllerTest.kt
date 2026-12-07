@@ -113,4 +113,39 @@ class QuizSearchControllerTest {
             assertThat(page.totalPages).isEqualTo(0)
         }
     }
+
+    // --- EXP-02C -------------------------------------------------------------------------------
+
+    private fun capturing(sink: (SearchQuizzesQuery) -> Unit) = object : StubQuizApi() {
+        override suspend fun searchQuizzes(query: SearchQuizzesQuery) =
+            QuizzesSearchedEvent(PagedResult.of(emptyList(), query.page, total = 0L)).right().also { sink(query) }
+    }
+
+    @Test
+    fun `includeAuthor defaults to false`() {
+        runBlocking {
+            var captured: SearchQuizzesQuery? = null
+            QuizController(capturing { captured = it }).search(
+                user = null, name = "instelce", visibility = null, type = null, author = null,
+                taxonId = null, createdAfter = null, createdBefore = null,
+                sort = null, direction = SortDirection.DESC,
+                page = 0, size = 20, includeTaxonPreview = false, includeTaxon = false,
+            )
+            assertThat(captured!!.includeAuthor).isEqualTo(false)
+        }
+    }
+
+    @Test
+    fun `includeAuthor=true is relayed to the query`() {
+        runBlocking {
+            var captured: SearchQuizzesQuery? = null
+            QuizController(capturing { captured = it }).search(
+                user = null, name = null, visibility = null, type = null, author = null,
+                taxonId = null, createdAfter = null, createdBefore = null,
+                sort = null, direction = SortDirection.DESC,
+                page = 0, size = 20, includeTaxonPreview = false, includeTaxon = false, includeAuthor = true,
+            )
+            assertThat(captured!!.includeAuthor).isEqualTo(true)
+        }
+    }
 }

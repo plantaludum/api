@@ -83,4 +83,17 @@ class GetFeedUseCaseTest {
     assertThat(quizApi.lastQuery?.includeTaxon).isEqualTo(true)
     assertThat(quizApi.lastQuery?.includeTaxonPreview).isEqualTo(true)
   }
+
+  @Test
+  fun `relays includeAuthor to quiz search and defaults to false`() = runBlocking {
+    val quizApi = RecordingQuizApi(PagedResult(listOf(quizDto("a").copy(authorName = "instelce")), 0, 20, 1))
+
+    GetFeedUseCase(quizApi).execute(GetFeedQuery(callerId = null))
+    assertThat(quizApi.lastQuery?.includeAuthor).isEqualTo(false)
+
+    val event = GetFeedUseCase(quizApi).execute(GetFeedQuery(callerId = null, includeAuthor = true)).getOrNull()!!
+    assertThat(quizApi.lastQuery?.includeAuthor).isEqualTo(true)
+    // The embedded QuizDtoOut is carried as is, authorName included.
+    assertThat(event.result.items.single().quiz?.authorName).isEqualTo("instelce")
+  }
 }

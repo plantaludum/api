@@ -114,4 +114,29 @@ class DependencyRuleTests {
       )
   }
 
+
+  /**
+   * EXP-02C: `quiz` reads author names and name matches through `UserProfileApi` (user-api) only —
+   * never the `user` module's persistence, Keycloak client, workflows or domain. Already enforced
+   * by Maven (quiz has no dependency on `user`); kept here as an explicit guard.
+   */
+  @Test
+  fun quizUsesOnlyTheUserApiContract() {
+    noClasses()
+      .that()
+      .resideInAPackage("org.plantaludum.base.$module..")
+      .should()
+      .dependOnClassesThat()
+      .resideInAnyPackage(
+        "org.plantaludum.base.user.adapter..",
+        "org.plantaludum.base.user.domain..",
+        "org.plantaludum.base.user.config..",
+        "org.plantaludum.base.user.application.workflows..",
+        "org.plantaludum.base.user.application.port.out..",
+      )
+      .check(
+        ClassFileImporter()
+          .importPackages("org.plantaludum.base.$module..")
+      )
+  }
 }

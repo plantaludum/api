@@ -48,6 +48,13 @@ import org.plantaludum.base.user.application.port.`in`.GetPendingFriendRequestsQ
 import org.plantaludum.base.user.application.port.`in`.RemoveFriendCommand
 import org.plantaludum.base.user.application.port.`in`.RespondToFriendRequestCommand
 import org.plantaludum.base.user.application.port.`in`.SendFriendRequestCommand
+import org.plantaludum.base.user.application.port.`in`.FindUserIdsByNameQuery
+import org.plantaludum.base.user.application.port.`in`.GetUsernamesQuery
+import org.plantaludum.base.user.application.port.`in`.UserIdsFoundEvent
+import org.plantaludum.base.user.application.port.`in`.UserProfileApi
+import org.plantaludum.base.user.application.port.`in`.UserProfileLookupFailedError
+import org.plantaludum.base.user.application.port.`in`.UsernamesRetrievedEvent
+import org.plantaludum.base.quiz.domain.EditorialQuiz
 import org.plantaludum.common.application.pagination.PagedResult
 import org.plantaludum.common.workflow.WorkflowError
 import java.time.LocalDateTime
@@ -97,6 +104,39 @@ private class FakeTaxonApi(private val taxa: Map<Long, TaxonDtoOut>) : TaxonApi 
     override suspend fun registerTaxon(command: RegisterTaxonCommand) = TODO()
     override suspend fun refreshTaxonVernacularName(command: RefreshTaxonVernacularNameCommand) = TODO()
 }
+
+// EXP-02C fake UserProfileApi: records calls; `failSearch`/`failLookup` simulate a mirror outage.
+private class FakeUserProfileApi(
+    private val usernames: Map<String, String> = emptyMap(),
+    private val nameMatches: Map<String, List<String>> = emptyMap(),
+) : UserProfileApi {
+    var findCalls = 0
+    var lookups = mutableListOf<Set<String>>()
+    var failSearch = false
+    var failLookup = false
+    var truncated = false
+    override suspend fun getUsernames(query: GetUsernamesQuery) = run {
+        lookups += query.userIds
+        if (failLookup) Either.Left(UserProfileLookupFailedError("down"))
+        else Either.Right(UsernamesRetrievedEvent(usernames.filterKeys { it in query.userIds }))
+    }
+    override suspend fun findUserIdsByName(query: FindUserIdsByNameQuery) = run {
+        findCalls++
+        if (failSearch) Either.Left(UserProfileLookupFailedError("down"))
+        else Either.Right(UserIdsFoundEvent(nameMatches[query.term].orEmpty(), truncated))
+    }
+}
+
+/**
+ * EXP-02C: neutral construction adapter — the use case gained a 5th dependency; pre-existing tests
+ * keep their 4-argument construction and get a mirror that knows nobody.
+ */
+private fun SearchQuizzesUseCase(
+    port: FindQuizPort,
+    friendshipApi: FriendshipApi,
+    observationApi: ObservationApi,
+    taxonApi: TaxonApi,
+) = SearchQuizzesUseCase(port, friendshipApi, observationApi, taxonApi, FakeUserProfileApi())
 
 private fun taxon(id: Long, vernacularName: String? = null) = TaxonDtoOut(
     id = id, scientificName = "Taxon $id",
@@ -265,5 +305,93 @@ class SearchQuizzesUseCaseTest {
             assertThat(port.lastCriteria!!.friendIds.toList())
                 .containsExactlyInAnyOrder("friend-a", "friend-b")
         }
+    }
+
+    // --- EXP-02C: author name search and includeAuthor -----------------------------------------
+
+    private fun quizBy(author: String): Quiz = either<ValidationErrors, UserRegisteredQuiz> {
+        val now = LocalDateTime.now()
+        UserRegisteredQuiz.of(
+            id = QuizId.generate(), name = "Quiz".toNonEmptyString(), visibility = QuizVisibility.GLOBAL,
+            author = UserId.of(author), species = (1L..4L).map { QuizSpecies.of(it, emptyList()) }, createdAt = now, updatedAt = now,
+        )
+    }.getOrNull()!!
+
+    private fun editorial(): Quiz = either<ValidationErrors, EditorialQuiz> {
+        val now = LocalDateTime.now()
+        EditorialQuiz.of(
+            id = QuizId.generate(), name = "Officiel".toNonEmptyString(),
+            author = UserId.of("438bc830-df5e-3c75-baad-be64b1f08d1e"),
+            species = (1L..4L).map { QuizSpecies.of(it, emptyList()) }, createdAt = now, updatedAt = now,
+        )
+    }.getOrNull()!!
+
+    private fun useCase(port: FindQuizPort, profiles: FakeUserProfileApi) = SearchQuizzesUseCase(
+        port, FakeFriendshipApi(emptyList()), FakeObservationApi(emptyMap()), FakeTaxonApi(emptyMap()), profiles,
+    )
+
+    @Test
+    fun `a name search resolves matching authors and hands them to the adapter`() = runBlocking {
+        val port = RecordingFindQuizPort(emptyPage)
+        val profiles = FakeUserProfileApi(nameMatches = mapOf("instelce" to listOf("author-1", "author-2")))
+        useCase(port, profiles).execute(SearchQuizzesQuery(callerId = null, name = "instelce"))
+        assertThat(profiles.findCalls).isEqualTo(1)
+        assertThat(port.lastCriteria!!.authorIdsMatchingName).isEqualTo(setOf("author-1", "author-2"))
+    }
+
+    @Test
+    fun `without a name the mirror is never searched`() = runBlocking {
+        val port = RecordingFindQuizPort(emptyPage)
+        val profiles = FakeUserProfileApi()
+        useCase(port, profiles).execute(SearchQuizzesQuery(callerId = null))
+        assertThat(profiles.findCalls).isEqualTo(0)
+        assertThat(port.lastCriteria!!.authorIdsMatchingName).isEqualTo(emptySet())
+    }
+
+    @Test
+    fun `a failing author resolution fails the search instead of hiding authors`() = runBlocking {
+        val port = RecordingFindQuizPort(emptyPage)
+        val profiles = FakeUserProfileApi().apply { failSearch = true }
+        val result = useCase(port, profiles).execute(SearchQuizzesQuery(callerId = null, name = "x"))
+        assertThat(result.isLeft()).isTrue()
+        assertThat(port.lastCriteria).isNull()
+    }
+
+    @Test
+    fun `a truncated author resolution still serves the search`() = runBlocking {
+        val port = RecordingFindQuizPort(emptyPage)
+        val profiles = FakeUserProfileApi(nameMatches = mapOf("a" to listOf("author-1"))).apply { truncated = true }
+        val result = useCase(port, profiles).execute(SearchQuizzesQuery(callerId = null, name = "a"))
+        assertThat(result.isRight()).isTrue()
+        assertThat(port.lastCriteria!!.authorIdsMatchingName).isEqualTo(setOf("author-1"))
+    }
+
+    @Test
+    fun `includeAuthor resolves community names in one batch and leaves editorial quizzes nameless`() = runBlocking {
+        val page = PagedResult(listOf(quizBy("author-1"), quizBy("author-2"), quizBy("author-1"), editorial()), 0, 20, 4)
+        val profiles = FakeUserProfileApi(usernames = mapOf("author-1" to "instelce", "438bc830-df5e-3c75-baad-be64b1f08d1e" to "never"))
+        val items = useCase(RecordingFindQuizPort(page), profiles)
+            .execute(SearchQuizzesQuery(callerId = null, includeAuthor = true)).getOrNull()!!.result.items
+        assertThat(profiles.lookups).isEqualTo(mutableListOf(setOf("author-1", "author-2")))
+        assertThat(items.map { it.authorName }).isEqualTo(listOf("instelce", null, "instelce", null))
+        assertThat(items[3].author).isEqualTo("438bc830-df5e-3c75-baad-be64b1f08d1e")
+    }
+
+    @Test
+    fun `without includeAuthor the mirror is not read and names stay null`() = runBlocking {
+        val page = PagedResult(listOf(quizBy("author-1")), 0, 20, 1)
+        val profiles = FakeUserProfileApi(usernames = mapOf("author-1" to "instelce"))
+        val items = useCase(RecordingFindQuizPort(page), profiles)
+            .execute(SearchQuizzesQuery(callerId = null)).getOrNull()!!.result.items
+        assertThat(profiles.lookups).isEqualTo(mutableListOf())
+        assertThat(items[0].authorName).isNull()
+    }
+
+    @Test
+    fun `a failing name lookup is best-effort`() = runBlocking {
+        val page = PagedResult(listOf(quizBy("author-1")), 0, 20, 1)
+        val profiles = FakeUserProfileApi(usernames = mapOf("author-1" to "instelce")).apply { failLookup = true }
+        val result = useCase(RecordingFindQuizPort(page), profiles).execute(SearchQuizzesQuery(callerId = null, includeAuthor = true))
+        assertThat(result.getOrNull()!!.result.items[0].authorName).isNull()
     }
 }

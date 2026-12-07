@@ -33,6 +33,7 @@ import org.plantaludum.base.quiz.application.workflows.like.UnlikeQuizUseCase
 import org.plantaludum.base.observation.application.port.`in`.ObservationApi
 import org.plantaludum.base.taxon.application.port.`in`.TaxonApi
 import org.plantaludum.base.user.application.port.`in`.FriendshipApi
+import org.plantaludum.base.user.application.port.`in`.UserProfileApi
 import org.plantaludum.common.context.ModuleApiRegistration
 import org.plantaludum.common.context.ModuleApiRegistry
 import org.springframework.context.annotation.Bean
@@ -48,10 +49,11 @@ class QuizApiConfig {
     friendshipApi: FriendshipApi,
     observationApi: ObservationApi,
     taxonApi: TaxonApi,
+    userProfileApi: UserProfileApi,
   ): ModuleApiRegistration<QuizApi> {
     val getQuizUseCase = GetQuizUseCase(findQuizPort)
     val createQuizUseCase = CreateQuizUseCase(quizEventPort)
-    val searchQuizzesUseCase = SearchQuizzesUseCase(findQuizPort, friendshipApi, observationApi, taxonApi)
+    val searchQuizzesUseCase = SearchQuizzesUseCase(findQuizPort, friendshipApi, observationApi, taxonApi, userProfileApi)
 
     return ModuleApiRegistry.register(QuizApi::class, object : QuizApi {
       override suspend fun getQuizWithId(query: GetQuizWithIdQuery) =

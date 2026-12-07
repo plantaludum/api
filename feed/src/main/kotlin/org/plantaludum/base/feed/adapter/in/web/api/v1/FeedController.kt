@@ -48,6 +48,12 @@ class FeedController(
     @RequestParam(required = false, defaultValue = "false") includeTaxon: Boolean,
     @Parameter(description = "Attach one cached preview image per quiz species (cache-only, best-effort, no GBIF fetch).")
     @RequestParam(required = false, defaultValue = "false") includeTaxonPreview: Boolean,
+    @Parameter(
+      description = "Attach the author's username (`authorName`) to each quiz. Default false. " +
+        "Only community (USER_REGISTERED) quizzes whose author is known get a name; it stays null " +
+        "for official and system quizzes and for unknown authors.",
+    )
+    @RequestParam(required = false, defaultValue = "false") includeAuthor: Boolean = false,
   ): ResponseEntity<*> =
     feedApi.getFeed(
       GetFeedQuery(
@@ -55,6 +61,7 @@ class FeedController(
         page = PageQuery(page = page, size = size),
         includeTaxon = includeTaxon,
         includeTaxonPreview = includeTaxonPreview,
+        includeAuthor = includeAuthor,
       ),
     ).fold({ it.toErrorResponse() }, { ResponseEntity.ok(it.result.toPageDtoOut()) })
 }

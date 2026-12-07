@@ -24,4 +24,10 @@ internal data class QuizSearchCriteria(
     val sort: QuizSortField?,
     val direction: SortDirection,
     val page: PageQuery,
+    /**
+     * EXP-02C: authors whose username matches [name] (resolved by the use case on the profile mirror
+     * through `UserProfileApi`). Non-empty only with a name search; the adapter ORs `author IN (...)`
+     * inside the full-text clause, never outside the authorization group.
+     */
+    val authorIdsMatchingName: Set<String> = emptySet(),
 )
