@@ -1,6 +1,6 @@
 databaseChangeLog:
-  # EXP-02C: local mirror of the Keycloak user profiles (id + username), kept in sync by the
-  # `user` module (JWT path + Keycloak admin catch-up). The `quiz` table is never touched here.
+  # Local mirror of the Keycloak user profiles (id + username), kept in sync by the `user`
+  # module (JWT path + Keycloak admin catch-up). The `quiz` table is never touched here.
   - changeSet:
       id: user-profile-1-unaccent
       author: celestin.besson
@@ -23,7 +23,7 @@ databaseChangeLog:
               AS $$
                 SELECT public.unaccent('public.unaccent'::regdictionary, value)
               $$;
-      # Intentionally empty: the extension and the function are shared with quiz-3/quiz-4 and
+      # Intentionally a no-op: the extension and the function are shared with quiz-3/quiz-4 and
       # owned by them. quiz-4's own rollback (DROP FUNCTION without CASCADE) fails while
       # user_profile.username_search still depends on the function: that is the wanted guard.
       # Roll back user-profile-* first (rollbackCount 4 on the user changelog), then quiz.

@@ -14,7 +14,7 @@ import java.time.Instant
 import java.util.Collections
 
 /**
- * JWT path of the profile mirror (EXP-02C, voie 1): immediate, no external dependency.
+ * JWT path of the profile mirror: immediate, no external dependency.
  *
  * A bounded LRU memory of the last username written per id avoids any database access when the
  * caller's username did not change (the common case: one `get` per authenticated request). On a
@@ -22,8 +22,8 @@ import java.util.Collections
  * issued *before* a rename already in the mirror from writing the old name back.
  *
  * Best-effort by contract: invalid claims, a database error or a missing table (API deployed
- * before `liquibase:update`) are logged and swallowed — authentication never fails because of the
- * mirror. The memory is only fed after a successful call, so the next request retries.
+ * before `liquibase:update`) are logged and swallowed, so that authentication never fails because
+ * of the mirror. The memory is only fed after a successful call, so the next request retries.
  *
  * Blocking on purpose: it runs inside the (synchronous) JWT conversion, on a virtual thread.
  */

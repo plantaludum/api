@@ -41,10 +41,10 @@ data class UserProfileLookupFailedError(override val message: String) : UserProf
 }
 
 /**
- * Read-only contract over the `user` module's mirror of Keycloak profiles (EXP-02C). Other
- * modules resolve author names and name searches **only** through this contract — never the
- * `user_profile` table — and Keycloak itself is never called on this path. No write operation is
- * exposed: the mirror is maintained inside `user` (JWT path, Keycloak catch-up, seeders).
+ * Read-only contract over the `user` module's mirror of Keycloak profiles. Other modules resolve
+ * author names and name searches **only** through this contract, never through the `user_profile`
+ * table, and Keycloak itself is never called on this path. No write operation is exposed because
+ * the mirror is maintained inside `user` (JWT path, Keycloak catch-up, seeders).
  */
 interface UserProfileApi {
     suspend fun getUsernames(query: GetUsernamesQuery): Either<ApplicationError, UsernamesRetrievedEvent>

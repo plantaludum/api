@@ -32,11 +32,6 @@ import java.sql.DriverManager
 import java.time.Duration
 import java.time.Instant
 
-/**
- * `user_profile` mirror against real PostgreSQL (EXP-02C): conditional upsert, the shared
- * tokenization on a real corpus (FullTextSearch), batch lookup, cap, cursor, and the third-party
- * rename catch-up end to end with a simulated Keycloak (SC-007b).
- */
 class UserProfilePersistenceAdapterArrowContractTest {
 
     companion object {

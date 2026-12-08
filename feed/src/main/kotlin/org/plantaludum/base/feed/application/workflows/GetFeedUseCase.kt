@@ -63,7 +63,6 @@ internal class GetFeedUseCase(
           page = query.page,
           includeTaxon = query.includeTaxon,
           includeTaxonPreview = query.includeTaxonPreview,
-          // EXP-02C: the feed is a read-through on quiz search, the single enrichment point.
           includeAuthor = query.includeAuthor,
         ),
       )

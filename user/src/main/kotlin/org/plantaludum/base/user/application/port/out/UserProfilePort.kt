@@ -9,7 +9,6 @@ import java.time.Instant
 /** Ids matched by a name search, in `(username, id)` order; [truncated] = more than the limit matched. */
 internal data class MatchedUserIds(val ids: List<String>, val truncated: Boolean)
 
-/** Persistence of the `user_profile` mirror (EXP-02C). */
 internal interface UserProfilePort {
 
     /** `id -> username` for the known ids, in one query; unknown ids are absent. */

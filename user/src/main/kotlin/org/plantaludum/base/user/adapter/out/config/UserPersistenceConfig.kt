@@ -27,12 +27,10 @@ internal class UserPersistenceConfig {
         jdbcAggregateOperations: JdbcAggregateOperations,
     ): BlockPersistenceAdapter = BlockPersistenceAdapter(blockRepository, jdbcAggregateOperations)
 
-    /** EXP-02C: `user_profile` mirror (native SQL). */
     @Bean
     fun userProfilePersistenceAdapter(jdbc: NamedParameterJdbcTemplate): UserProfilePersistenceAdapter =
         UserProfilePersistenceAdapter(jdbc)
 
-    /** EXP-02C: single-row catch-up cursor. */
     @Bean
     fun profileSyncStateAdapter(jdbc: NamedParameterJdbcTemplate): ProfileSyncStateAdapter =
         ProfileSyncStateAdapter(jdbc)

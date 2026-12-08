@@ -16,7 +16,7 @@ import java.time.Instant
  * Translates a verified Keycloak JWT into the caller's [AuthenticatedUser]. Runs on every request
  * that carries a token, `permitAll` routes (search, feed) included.
  *
- * EXP-02C: once the user is built, the caller's `(sub, preferred_username)` is reported to the
+ * Once the user is built, the caller's `(sub, preferred_username)` is reported to the
  * profile mirror ([RecordSeenUser], JWT path) as of the token's `iat`. Best-effort: the mirror can
  * never fail an authentication (missing bean, invalid claim or database error are swallowed).
  */

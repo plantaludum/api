@@ -50,7 +50,7 @@ data class GetFeedQuery(
     val includeTaxon: Boolean = false,
     /** Attach one cached preview image per quiz species (cache-only, best-effort, no GBIF fetch). */
     val includeTaxonPreview: Boolean = false,
-    /** EXP-02C: attach the author's username to each community quiz (relayed to quiz search). */
+    /** Attach the author's username to each community quiz (relayed to quiz search). */
     val includeAuthor: Boolean = false,
 ) : Query
 

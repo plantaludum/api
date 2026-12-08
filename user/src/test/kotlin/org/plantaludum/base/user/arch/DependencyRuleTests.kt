@@ -21,7 +21,6 @@ class DependencyRuleTests {
       .withAdaptersLayer("adapter")
       .incoming("in.web")
       .incoming("in.keycloak")
-      // EXP-02C: Keycloak catch-up scheduler (driving) and admin REST client (driven).
       .incoming("in.scheduler")
       .outgoing("out.persistence")
       .outgoing("out.module")

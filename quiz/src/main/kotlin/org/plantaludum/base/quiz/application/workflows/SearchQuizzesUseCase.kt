@@ -65,12 +65,12 @@ internal class SearchQuizzesUseCase(
   }
 
   /**
-   * EXP-02C (Q1=A): a name search also matches authors by username. The matching author ids are
-   * resolved once on the profile mirror (through `user-api` only) and OR-ed inside the full-text
-   * clause by the adapter, which keeps the authorization group ANDed — visibility is never widened.
+   * A name search also matches authors by username. The matching author ids are resolved once on
+   * the profile mirror (through `user-api` only) and OR-ed inside the full-text clause by the
+   * adapter, which keeps the authorization group ANDed, so that visibility is never widened.
    *
-   * A failing resolution fails the search (C10): it shares the main query's database, so silently
-   * falling back to titles only would hide an outage behind a partial result.
+   * A failing resolution fails the search because the mirror shares the main query's database:
+   * silently falling back to titles only would hide an outage behind a partial result.
    */
   private suspend fun resolveAuthorsMatchingName(name: String?): Either<ApplicationError, Set<String>> {
     if (name == null) return Either.Right(emptySet())
@@ -82,8 +82,8 @@ internal class SearchQuizzesUseCase(
     }
   }
 
-  // Best-effort enrichment (motif fetchTaxa): one batch per page; a failure yields no names.
-  // Only community quizzes are looked up — the editorial author has no account (Q5=B).
+  // Best-effort like fetchTaxa: one batch per page, and a failure yields no names. Only community
+  // quizzes are looked up because the editorial author has no account.
   private suspend fun fetchAuthorNames(page: PagedResult<Quiz>): Map<String, String> {
     val authorIds = page.items.filterIsInstance<UserRegisteredQuiz>().map { it.author.value }.toSet()
     if (authorIds.isEmpty()) return emptyMap()

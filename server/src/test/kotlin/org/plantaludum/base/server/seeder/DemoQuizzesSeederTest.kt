@@ -64,8 +64,6 @@ class DemoQuizzesSeederTest : SeederTestSupport() {
         assertThat(maxSpecies).isEqualTo(10)
     }
 
-    // --- EXP-02C: demo author pool -----------------------------------------------------------
-
     @Test
     fun `quizzes are authored by the demo pool, 3 to 4 quizzes each`() {
         runner.up(SeederType.DEV, only = "quiz:demo-quizzes")

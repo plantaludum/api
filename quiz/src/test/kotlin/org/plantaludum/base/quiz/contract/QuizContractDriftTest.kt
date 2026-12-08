@@ -80,8 +80,6 @@ class QuizContractDriftTest {
         assertThat(typeProperty["enum"] as List<*>).isEqualTo(QuizType.entries.map { it.name })
     }
 
-    // --- EXP-02C (T223): includeAuthor on search and feed, nullable QuizDtoOut.authorName -------
-
     @Suppress("UNCHECKED_CAST")
     private fun includeAuthorSchema(path: String): Map<String, Any?> {
         val paths = apiDocs()["paths"] as Map<String, Any?>

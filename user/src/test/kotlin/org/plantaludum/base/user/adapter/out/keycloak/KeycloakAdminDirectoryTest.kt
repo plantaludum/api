@@ -26,7 +26,7 @@ import java.time.Clock
 import java.time.Instant
 import java.time.ZoneOffset
 
-/** Keycloak admin client against a simulated server (shapes measured in spike T0). */
+/** Response shapes are those of Keycloak 26.0.1 (newest-first events, day-only `dateFrom`). */
 class KeycloakAdminDirectoryTest {
 
     private val base = "http://kc.test"

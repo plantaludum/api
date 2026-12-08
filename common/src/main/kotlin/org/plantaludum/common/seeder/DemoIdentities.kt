@@ -3,14 +3,15 @@ package org.plantaludum.common.seeder
 import java.util.UUID
 
 /**
- * Deterministic pool of demo authors shared by two DEV seeders of two modules (EXP-02C):
+ * Deterministic pool of demo authors shared by two DEV seeders of two modules:
  * `user:demo-user-profiles` writes their profile-mirror rows and `quiz:demo-quizzes` assigns them as
- * quiz authors — so the author-name search and the author line are demonstrable in dev, while
+ * quiz authors, so that the author-name search and the author line are demonstrable in dev while
  * neither seeder depends on the other module.
  *
- * Lives in `common` and outside any `seeders` package (it is not a `Seeder`; ArchUnit's
- * `seederClassesFollowConvention` only allows `Seeder` types there — motif `EditorialAuthor.kt`).
- * The usernames cover an accent and the `.`, `_`, `-` separators (scenarios US1 #3/#4).
+ * Lives in `common` and outside any `seeders` package because it is not a `Seeder`, and ArchUnit's
+ * `seederClassesFollowConvention` only allows `Seeder` types there.
+ * The usernames cover an accent and the `.`, `_`, `-` separators so that the accent-folding and
+ * separator tokenization of the name search can be checked by hand.
  */
 object DemoIdentities {
 

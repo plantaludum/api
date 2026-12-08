@@ -12,9 +12,9 @@ import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
 
 /**
- * Wiring of the profile mirror synchronization (EXP-02C): the JWT path is always on; the
- * Keycloak catch-up is on only when a service-account secret is configured — otherwise a no-op
- * [SyncUserProfiles] is registered and a warning explains the degraded mode.
+ * The JWT path is always on. The Keycloak catch-up is on only when a service-account secret is
+ * configured; otherwise a no-op [SyncUserProfiles] is registered and a warning explains the
+ * degraded mode.
  */
 @Configuration
 class UserProfileSyncConfig {

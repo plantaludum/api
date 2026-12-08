@@ -9,7 +9,6 @@ import org.plantaludum.base.user.application.workflows.FakeSyncStatePort
 import org.plantaludum.base.user.application.workflows.FakeUserProfilePort
 import org.plantaludum.base.user.application.workflows.SyncUserProfilesUseCase
 
-/** Degraded mode (US3 #7): no service-account secret ⇒ catch-up inactive, boot never fails. */
 class UserProfileSyncConfigTest {
 
     private val config = UserProfileSyncConfig()

@@ -9,7 +9,7 @@ import java.time.LocalDateTime
 import java.time.ZoneOffset
 
 /**
- * DEV seeder (EXP-02C): profile-mirror rows of the demo author pool ([DemoIdentities]), so that the
+ * DEV seeder: profile-mirror rows of the demo author pool ([DemoIdentities]), so that the
  * demo quizzes (`quiz:demo-quizzes`, order 30) have searchable, displayable author names. Runs
  * before them (order 20). Rows are `source = 'SEED'` with the epoch as freshness: never deleted by
  * the Keycloak reconciliation, overwritable by any real value.

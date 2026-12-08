@@ -10,7 +10,6 @@ import org.plantaludum.common.seeder.SeederType
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.jdbc.core.JdbcTemplate
 
-/** EXP-02C: `user:demo-user-profiles` writes exactly the demo pool, idempotently, and owns only it. */
 class DemoUserProfilesSeederTest : SeederTestSupport() {
 
     @Autowired lateinit var runner: SeederRunner

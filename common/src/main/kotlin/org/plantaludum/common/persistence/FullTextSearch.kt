@@ -2,7 +2,7 @@ package org.plantaludum.common.persistence
 
 /**
  * Single source of the word-based full-text tokenization shared by every module that searches by
- * words (quiz titles in `quiz`, usernames of the profile mirror in `user`, EXP-02C).
+ * words (quiz titles in `quiz`, usernames of the profile mirror in `user`).
  *
  * A search term is split in SQL into alphanumeric tokens (`[[:alnum:]]+` over the lower-cased,
  * accent-stripped term) and each token becomes a prefix lexeme ANDed with the others

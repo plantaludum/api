@@ -11,9 +11,9 @@ import org.valiktor.functions.isNotBlank
 import org.valiktor.validate
 
 /**
- * A Keycloak username (`preferred_username`): the value searched by name and shown on quiz cards
- * (EXP-02C, Q3=A). Kept verbatim — no trimming nor case folding; search folds case and accents in
- * SQL, display shows what Keycloak holds.
+ * A Keycloak username (`preferred_username`): the value searched by name and shown on quiz cards.
+ * Kept verbatim, without trimming or case folding, because the search folds case and accents in
+ * SQL and the display must show what Keycloak holds.
  */
 class Username private constructor(override val value: String) : SimpleType<String>() {
     companion object {

@@ -98,7 +98,6 @@ class UserApiConfig {
         })
     }
 
-    /** EXP-02C: read-only contract over the `user_profile` mirror, consumed by `quiz`. */
     @Bean
     internal fun userProfileApiRegistration(
         userProfilePort: UserProfilePort,

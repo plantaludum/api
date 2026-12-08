@@ -76,7 +76,7 @@ data class QuizDtoOut(
     val createdAt: LocalDateTime,
     @get:Schema(description = "When the quiz was last updated.")
     val updatedAt: LocalDateTime,
-    // EXP-02C: last parameter with a null default so no existing caller breaks (additive contract).
+    // Last parameter with a null default so that no existing caller breaks (additive contract).
     @get:Schema(
         description = "Username of the quiz author; only when includeAuthor=true and the author is a " +
             "registered user known to the profile mirror. Null otherwise (official or system " +

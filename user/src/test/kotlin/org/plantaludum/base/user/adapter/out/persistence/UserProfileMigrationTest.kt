@@ -17,8 +17,9 @@ import java.sql.Connection
 import java.sql.DriverManager
 
 /**
- * `user-profile-1..4` on a dedicated container (motif EXP-02B A9): update, rollbackCount(4) on the
- * **module-local** user changelog only, exact return to the friendship/block state, update again.
+ * Uses its own container because the shared one of the adapter tests is already migrated. The
+ * rollback runs on the **module-local** user changelog only, never on the master, where other
+ * modules' changesets follow.
  */
 class UserProfileMigrationTest {
 
@@ -69,7 +70,6 @@ class UserProfileMigrationTest {
 
                 lb.update(Contexts())
                 assertThat(c.tables()).contains("user_profile")
-                // Idempotent: nothing left to apply.
                 assertThat(lb.listUnrunChangeSets(Contexts(), null).isEmpty()).isTrue()
             }
         } finally {

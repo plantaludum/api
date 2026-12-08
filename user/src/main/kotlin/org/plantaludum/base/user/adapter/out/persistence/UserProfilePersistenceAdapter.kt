@@ -17,8 +17,8 @@ import java.time.LocalDateTime
 import java.time.ZoneOffset
 
 /**
- * Native-SQL adapter of the `user_profile` mirror (EXP-02C). Timestamps are stored as UTC
- * `LocalDateTime` (columns are `TIMESTAMP` without time zone).
+ * Timestamps are stored as UTC `LocalDateTime` because the columns are `TIMESTAMP` without time
+ * zone.
  *
  * The full-text search reuses [FullTextSearch]: the term is tokenized exactly like quiz titles and
  * matched against the generated `username_search` vector (GIN `idx_user_profile_username_search`).

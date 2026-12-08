@@ -114,8 +114,6 @@ class QuizSearchControllerTest {
         }
     }
 
-    // --- EXP-02C -------------------------------------------------------------------------------
-
     private fun capturing(sink: (SearchQuizzesQuery) -> Unit) = object : StubQuizApi() {
         override suspend fun searchQuizzes(query: SearchQuizzesQuery) =
             QuizzesSearchedEvent(PagedResult.of(emptyList(), query.page, total = 0L)).right().also { sink(query) }

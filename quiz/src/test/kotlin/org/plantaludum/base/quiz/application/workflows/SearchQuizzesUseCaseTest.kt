@@ -105,7 +105,7 @@ private class FakeTaxonApi(private val taxa: Map<Long, TaxonDtoOut>) : TaxonApi 
     override suspend fun refreshTaxonVernacularName(command: RefreshTaxonVernacularNameCommand) = TODO()
 }
 
-// EXP-02C fake UserProfileApi: records calls; `failSearch`/`failLookup` simulate a mirror outage.
+// `failSearch`/`failLookup` simulate a mirror outage.
 private class FakeUserProfileApi(
     private val usernames: Map<String, String> = emptyMap(),
     private val nameMatches: Map<String, List<String>> = emptyMap(),
@@ -127,10 +127,7 @@ private class FakeUserProfileApi(
     }
 }
 
-/**
- * EXP-02C: neutral construction adapter — the use case gained a 5th dependency; pre-existing tests
- * keep their 4-argument construction and get a mirror that knows nobody.
- */
+/** Four-argument construction for tests that do not exercise author names: the mirror knows nobody. */
 private fun SearchQuizzesUseCase(
     port: FindQuizPort,
     friendshipApi: FriendshipApi,
@@ -306,8 +303,6 @@ class SearchQuizzesUseCaseTest {
                 .containsExactlyInAnyOrder("friend-a", "friend-b")
         }
     }
-
-    // --- EXP-02C: author name search and includeAuthor -----------------------------------------
 
     private fun quizBy(author: String): Quiz = either<ValidationErrors, UserRegisteredQuiz> {
         val now = LocalDateTime.now()

@@ -12,7 +12,7 @@ import org.springframework.scheduling.annotation.EnableScheduling
 import org.springframework.scheduling.annotation.Scheduled
 
 /**
- * Drives the Keycloak catch-up of the profile mirror (EXP-02C, voie 2): an events poll every
+ * Drives the Keycloak catch-up of the profile mirror: an events poll every
  * `events-poll-interval` (default 15 s), a full reconciliation right after startup (on its own
  * virtual thread: the boot is never blocked) and then every `full-scan-interval` (default 6 h).
  *

@@ -61,7 +61,7 @@ data class SearchQuizzesQuery(
     /** When true, decorate each species with its taxon details (best-effort; unregistered taxa are skipped). */
     val includeTaxon: Boolean = false,
     /**
-     * EXP-02C: when true, each USER_REGISTERED quiz carries its author's username ([QuizDtoOut.authorName]),
+     * When true, each USER_REGISTERED quiz carries its author's username ([QuizDtoOut.authorName]),
      * resolved in one batch per page from the profile mirror (best-effort). When false the mirror is
      * not read at all.
      */

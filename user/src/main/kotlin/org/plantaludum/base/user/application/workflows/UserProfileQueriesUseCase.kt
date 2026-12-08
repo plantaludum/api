@@ -10,8 +10,8 @@ import org.plantaludum.base.user.application.port.out.UserProfilePort
 import org.plantaludum.common.application.error.ApplicationError
 
 /**
- * Batch lookup of usernames for a page of quizzes (`includeAuthor=true`, EXP-02C). An empty id set
- * returns an empty map without touching the database.
+ * Batch lookup of usernames for a page of quizzes (`includeAuthor=true`). An empty id set returns
+ * an empty map without touching the database.
  */
 internal class GetUsernamesUseCase(private val userProfilePort: UserProfilePort) {
     suspend fun execute(query: GetUsernamesQuery): Either<ApplicationError, UsernamesRetrievedEvent> {

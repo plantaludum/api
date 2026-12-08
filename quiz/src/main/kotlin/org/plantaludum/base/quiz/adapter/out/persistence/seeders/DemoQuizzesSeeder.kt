@@ -32,7 +32,7 @@ import java.util.UUID
  * any already-registered — then inserts the quizzes. Quiz ids are deterministic (derived from the
  * seeder id + index) so [down] removes exactly the quizzes [up] inserted without a lookup; ids
  * 1..10 are the historical ones and stay stable across the enrichment. Authors come from the
- * shared demo pool ([DemoIdentities], EXP-02C), round-robin by index.
+ * shared demo pool ([DemoIdentities]), round-robin by index.
  *
  * [down] leaves the taxa in place: they are shared reference data this seeder does not own and has no
  * API to delete, and re-running [up] simply re-registers over them.
@@ -165,8 +165,7 @@ internal class DemoQuizzesSeeder(
                     name = "Quiz ${faker.funnyName.name()}",
                     type = QuizType.USER_REGISTERED.name,
                     visibility = QuizVisibility.GLOBAL.name,
-                    // EXP-02C: deterministic demo authors (3-4 quizzes each) whose profile-mirror rows are
-                    // written by user:demo-user-profiles, so author search and the author line are demonstrable.
+                    // Profile-mirror rows of these authors are written by user:demo-user-profiles.
                     author = DemoIdentities.authorId(index % DemoIdentities.AUTHOR_COUNT),
                     assignedTo = null,
                     createdAt = createdAt,

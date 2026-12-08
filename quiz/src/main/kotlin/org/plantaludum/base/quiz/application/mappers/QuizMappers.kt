@@ -50,8 +50,8 @@ internal fun Quiz.toDtoOut(
   },
   createdAt = createdAt,
   updatedAt = updatedAt,
-  // EXP-02C (Q5=B): only a community quiz has a name; the editorial author has no account and is
-  // never looked up, a system-generated quiz has no author at all.
+  // The editorial author has no account, so an official quiz never has a name; a system-generated
+  // quiz has no author at all.
   authorName = when (this) {
     is UserRegisteredQuiz -> authorNames[author.value]
     is EditorialQuiz -> null

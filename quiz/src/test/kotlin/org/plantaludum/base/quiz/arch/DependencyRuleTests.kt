@@ -116,9 +116,9 @@ class DependencyRuleTests {
 
 
   /**
-   * EXP-02C: `quiz` reads author names and name matches through `UserProfileApi` (user-api) only —
-   * never the `user` module's persistence, Keycloak client, workflows or domain. Already enforced
-   * by Maven (quiz has no dependency on `user`); kept here as an explicit guard.
+   * `quiz` reads author names and name matches through `UserProfileApi` (user-api) only, never
+   * through the `user` module's persistence, Keycloak client, workflows or domain. Maven already
+   * enforces this (quiz has no dependency on `user`); the rule keeps the guard explicit.
    */
   @Test
   fun quizUsesOnlyTheUserApiContract() {

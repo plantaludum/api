@@ -4,10 +4,10 @@ import org.springframework.boot.context.properties.ConfigurationProperties
 import java.time.Duration
 
 /**
- * `plantaludum.user.profile-sync.*` — Keycloak catch-up of the profile mirror (EXP-02C, voie 2).
- * The JWT path needs no configuration. An empty [Keycloak.clientSecret] disables the catch-up
- * (warning at startup, never a boot failure). Secrets come from the environment only
- * (`KEYCLOAK_SYNC_CLIENT_SECRET`), never from the repository. Setup: `docs/keycloak-profile-sync.md`.
+ * Keycloak catch-up of the profile mirror. The JWT path needs no configuration. An empty
+ * [Keycloak.clientSecret] disables the catch-up (warning at startup, never a boot failure). The
+ * secret comes from `KEYCLOAK_SYNC_CLIENT_SECRET` (environment or the git-ignored `.env`), never
+ * from a committed file. Setup: `docs/keycloak-profile-sync.md`.
  */
 @ConfigurationProperties("plantaludum.user.profile-sync")
 data class ProfileSyncProperties(

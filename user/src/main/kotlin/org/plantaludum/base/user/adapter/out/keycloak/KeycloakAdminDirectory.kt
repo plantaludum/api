@@ -22,15 +22,15 @@ import java.time.LocalDate
 import java.time.ZoneOffset
 
 /**
- * Read-only client of the Keycloak admin REST API for the profile catch-up (EXP-02C, voie 2).
+ * Read-only client of the Keycloak admin REST API for the profile catch-up.
  *
  * Authenticates as the confidential client's service account (`client_credentials`), caching the
  * access token until shortly before it expires. Needs only the `realm-management` roles
  * `view-users` and `view-events`.
  *
- * Behaviour measured on Keycloak 26.0.1 (spike T0, `tasks.md`): `dateFrom` accepts a **day**
- * (`yyyy-MM-dd`, epoch ms is rejected) and events come newest first; so the query asks from the
- * UTC day before `since` and the exact bound is applied client-side on each event's `time`.
+ * On Keycloak 26.0.1, `dateFrom` accepts only a **day** (`yyyy-MM-dd`; epoch ms is rejected) and
+ * events come newest first. The query therefore asks from the UTC day before `since`, and the
+ * exact bound is applied client-side on each event's `time`.
  *
  * Never logs the secret nor a token; failures surface as [ServerError] with the HTTP status only.
  */

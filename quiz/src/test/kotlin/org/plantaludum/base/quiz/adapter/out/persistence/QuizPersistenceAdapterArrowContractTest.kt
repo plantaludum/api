@@ -265,7 +265,6 @@ class QuizPersistenceAdapterArrowContractTest {
     // (an explicit CREATED_AT would route them through the "explicit sort" branch).
     sort: QuizSortField? = null,
     direction: SortDirection = SortDirection.DESC,
-    // EXP-02C: author ids whose username matched `name` (resolved by the use case); empty = EXP-02A.
     nameAuthors: Set<String> = emptySet(),
   ) = QuizSearchCriteria(
     callerId, friendIds, name, visibility, type, authorId, taxonId,
@@ -887,7 +886,6 @@ class QuizPersistenceAdapterArrowContractTest {
     }
   }
 
-  // --- EXP-02C: name = title OR author username ------------------------------------------------
   // The use case resolves the author ids on the profile mirror; here they are given directly.
 
   private fun names(c: QuizSearchCriteria) =

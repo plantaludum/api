@@ -6,9 +6,9 @@ import assertk.assertions.isNotNull
 import org.junit.jupiter.api.Test
 
 /**
- * EXP-02C (plan C6): `plantaludum_unaccent` is declared by `quiz-4` and re-declared (CREATE OR
- * REPLACE) by `user-profile-1` so the user module's changelog runs alone in its tests. Both bodies
- * must stay identical — a drift would silently change the tokenization of one side on a full
+ * `plantaludum_unaccent` is declared by `quiz-4` and re-declared (CREATE OR REPLACE) by
+ * `user-profile-1` so that the user module's changelog runs alone in its tests. Both bodies must
+ * stay identical, because a drift would silently change the tokenization of one side on a full
  * database (the last one applied wins). Only `server` sees both changelogs on its classpath.
  */
 class UnaccentFunctionDriftTest {

@@ -15,7 +15,6 @@ import org.plantaludum.base.user.UserId
 import org.plantaludum.common.types.toNonEmptyString
 import java.time.LocalDateTime
 
-/** EXP-02C (Q5=B): only a community quiz can carry an author name. */
 class QuizAuthorNameMapperTest {
 
     private val now = LocalDateTime.now()

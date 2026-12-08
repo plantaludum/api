@@ -23,18 +23,18 @@ internal data class CatchUpReport(val touched: Int, val written: Int, val delete
 internal data class ReconcileReport(val seen: Int, val written: Int, val deleted: Int, val deletionSkipped: Boolean)
 
 /**
- * Keycloak catch-up path of the profile mirror (EXP-02C, voie 2), out of the read path.
+ * Keycloak catch-up path of the profile mirror, out of the read path.
  *
  * **Catch-up** ([catchUpOnce]): reads the admin `USER` events and the self-service
  * `UPDATE_PROFILE`/`DELETE_ACCOUNT` events since `cursor − overlap`, uses them only as hints (the
  * ids), then **re-reads the current state** of each user: found ⇒ upsert (`KEYCLOAK`, freshness =
  * the time the answer was received), gone ⇒ the row is deleted unless it is a `SEED` row. Applying
  * state rather than event payloads makes the pass idempotent, order-independent and immune to
- * duplicates. The cursor is set to the poll's start time, and only after every user was handled —
- * it also advances on an empty poll, which makes it a liveness witness.
+ * duplicates. The cursor is set to the poll's start time, and only after every user was handled.
+ * It also advances on an empty poll, which makes it a liveness witness.
  *
  * **Reconciliation** ([reconcileOnce]): pages every Keycloak user, upserts each one, then deletes
- * the non-`SEED` rows Keycloak no longer knows — **only** when the scan completed without error and
+ * the non-`SEED` rows Keycloak no longer knows, **only** when the scan completed without error and
  * the deletion removes at most [maxDeletionRatio] of the non-`SEED` rows (guard against a truncated
  * answer). This also brings in accounts the API never saw: set parity with Keycloak.
  *
