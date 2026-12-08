@@ -231,3 +231,8 @@ Provisionnement selon le guide (étapes 1 à 5, via l'API admin) : événements 
 - Livrables : `.env.example` committé (placeholders, un commentaire par variable) ; `api/.env` local créé (droits 600, `SERVER_PORT=8081`, `KEYCLOAK_BASE_URL`, secret réel de `plantaludum-sync`) ; `.env` déjà couvert par `.gitignore` l. 140, aucun `.env` tracké ; `docs/keycloak-profile-sync.md` étape 5 et dépannage mis à jour ; quickstart mobile §Prérequis mis à jour.
 - Preuve : `java -jar` depuis un répertoire contenant seulement un `.env` (copie de `api/.env` avec `SERVER_PORT=8082`, 8081 étant occupé par l'instance de l'utilisateur), processus sans aucune variable `SERVER_PORT`/`KEYCLOAK_*` (`env -u`, vérifié par `ps eww`) : `Tomcat started on port 8082`, `profile sync: Keycloak catch-up active …`, `full reconciliation done (seen 1, written 0, deleted 0)`, `events_cursor` 06:00:28 → 10:44:15, health 200, `name=jane&includeAuthor=true` → 4 quiz `jane.doe`.
 - Gate : `mvn clean install` (copie hors IDE) → **407 tests, 0 échec** (quiz 103, server 66) ; aucun démarrage `server` de test n'a lu de secret (« catch-up active » n'apparaît que dans `UserProfileSyncConfigTest`, qui le fournit volontairement).
+
+### Clôture (2026-12-08)
+
+- Gate 3 : merge et push validés par l'utilisateur ; `main` api `5a053bf`, mobile `26525ac`. Publication de `sdk-v0.4.0` **différée** (pas de tag, pas de release) jusqu'à la mise en place d'une pré-prod et au déploiement de l'application ; la procédure §Publication reste valable.
+- Miroir mobile T241 : V1..V9 validées par l'utilisateur le 2026-12-08 (code relu, interfaces mobiles testées, synchronisation testée).
