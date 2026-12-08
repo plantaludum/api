@@ -116,6 +116,10 @@
             <plugin>
                 <groupId>org.springframework.boot</groupId>
                 <artifactId>spring-boot-maven-plugin</artifactId>
+                <configuration>
+                    <!-- Run from api/ so that spring-boot:run reads api/.env, like java -jar and ./seed. -->
+                    <workingDirectory>${project.basedir}/..</workingDirectory>
+                </configuration>
             </plugin>
             <plugin>
                 <groupId>io.gatling</groupId>

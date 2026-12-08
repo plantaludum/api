@@ -72,12 +72,21 @@ modifie jamais Keycloak.
 ## 5. Fournir le secret à l'API
 
 1. Onglet *Credentials* du client `plantaludum-sync` : copier le *Client Secret*.
-2. Le fournir **par variable d'environnement**, jamais dans le dépôt :
-   - `KEYCLOAK_SYNC_CLIENT_SECRET` : le secret ;
-   - `KEYCLOAK_BASE_URL` : l'URL de Keycloak vue depuis l'API (défaut `http://localhost:8095`, à
-     changer hors dev).
-3. En local : exporter les variables dans le shell **avant** de lancer le serveur. En production :
-   dans la configuration de la plateforme d'hébergement.
+2. **En local**, le mettre dans le fichier `api/.env`, jamais dans un fichier committé :
+   ```bash
+   cd api
+   cp .env.example .env        # une seule fois ; .env est ignoré par git
+   # puis éditer .env :
+   #   KEYCLOAK_SYNC_CLIENT_SECRET=<le secret copié>
+   #   KEYCLOAK_BASE_URL=http://localhost:8095   (URL de Keycloak vue depuis l'API)
+   #   SERVER_PORT=8081
+   ```
+   Le serveur lit `api/.env` au démarrage (`spring.config.import: optional:file:.env[.properties]`)
+   quand il est lancé depuis `api/` : `mvn -pl server spring-boot:run`, `java -jar
+   server/target/server-*.jar`, `./seed`. Aucune variable à exporter. Une vraie variable
+   d'environnement reste prioritaire sur le fichier ; sans fichier, le serveur démarre quand même.
+3. **En production** : définir `KEYCLOAK_SYNC_CLIENT_SECRET` et `KEYCLOAK_BASE_URL` dans la
+   configuration de la plateforme d'hébergement (variables d'environnement), pas de `.env`.
 4. Redémarrer l'API.
 
 Les autres réglages ont des valeurs par défaut (`server/src/main/resources/application.yml`, préfixe
@@ -129,7 +138,7 @@ SELECT events_cursor, last_full_scan_at FROM user_profile_sync_state;
 
 | Symptôme | Cause probable | Correction |
 |---|---|---|
-| `WARN profile sync: Keycloak catch-up inactive — no secret …` au démarrage | `KEYCLOAK_SYNC_CLIENT_SECRET` absent ou vide | étape 5, puis redémarrer |
+| `WARN profile sync: Keycloak catch-up inactive — no secret …` au démarrage | `KEYCLOAK_SYNC_CLIENT_SECRET` absent ou vide dans `api/.env` (ou serveur lancé depuis un autre répertoire que `api/`) | étape 5, puis redémarrer depuis `api/` |
 | `… token endpoint answered HTTP 401 (check client id/secret)` | secret faux, client inexistant, ou *Client authentication* désactivé | étapes 2 et 5 |
 | `… admin API /admin/realms/plantaludum/… answered HTTP 403` | rôle `view-users` ou `view-events` manquant | étape 4 |
 | `… unreachable` | `KEYCLOAK_BASE_URL` faux ou Keycloak arrêté | vérifier l'URL depuis la machine de l'API |
