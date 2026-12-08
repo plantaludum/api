@@ -79,4 +79,36 @@ class QuizContractDriftTest {
 
         assertThat(typeProperty["enum"] as List<*>).isEqualTo(QuizType.entries.map { it.name })
     }
+
+    // --- EXP-02C (T223): includeAuthor on search and feed, nullable QuizDtoOut.authorName -------
+
+    @Suppress("UNCHECKED_CAST")
+    private fun includeAuthorSchema(path: String): Map<String, Any?> {
+        val paths = apiDocs()["paths"] as Map<String, Any?>
+        val get = (paths.getValue(path) as Map<String, Any?>)["get"] as Map<String, Any?>
+        val parameter = (get["parameters"] as List<Map<String, Any?>>).single { it["name"] == "includeAuthor" }
+        assertThat(parameter["required"]).isEqualTo(false)
+        return parameter["schema"] as Map<String, Any?>
+    }
+
+    @Test
+    fun `includeAuthor is an optional boolean defaulting to false on search and feed`() {
+        listOf("/api/v1/quizzes/search", "/api/v1/feed").forEach { path ->
+            val schema = includeAuthorSchema(path)
+            assertThat(schema["type"]).isEqualTo("boolean")
+            assertThat(schema["default"]).isEqualTo(false)
+        }
+    }
+
+    @Test
+    fun `QuizDtoOut exposes an optional authorName string`() {
+        @Suppress("UNCHECKED_CAST")
+        val dto = ((apiDocs()["components"] as Map<String, Any?>)["schemas"] as Map<String, Any?>)["QuizDtoOut"] as Map<String, Any?>
+        @Suppress("UNCHECKED_CAST")
+        val authorName = (dto["properties"] as Map<String, Any?>)["authorName"] as Map<String, Any?>
+        assertThat(authorName["type"]).isEqualTo("string")
+        // Additive contract: never required, so a 0.3.0 client (and any payload without it) stays valid.
+        val required = (dto["required"] as List<*>?).orEmpty()
+        assertThat(required.contains("authorName")).isFalse()
+    }
 }

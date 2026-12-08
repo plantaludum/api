@@ -15,13 +15,33 @@ the API's [OpenAPI specification](http://localhost:8080/v3/api-docs) with
 - **Bearer auth built in** — supply a token provider and the client attaches the
   Keycloak-issued `Authorization` header automatically.
 
-Coordinates: `org.plantaludum:plantaludum-api-kotlin-sdk:0.3.0`
+Coordinates: `org.plantaludum:plantaludum-api-kotlin-sdk:0.4.0`
 (published to the [`plantaludum/api`](https://github.com/plantaludum/api) GitHub
 Packages registry).
 
 Everything related to the SDK lives in this `sdk/` directory — it is a standalone
 Gradle build nested inside the (Maven-based) `api` repository and does not interact
 with the application's `pom.xml`.
+
+## Version 0.4.0 — additive (EXP-02C)
+
+0.4.0 is **additive**: a 0.3.0 client keeps working against the 0.4.0 API.
+
+- `GET /api/v1/quizzes/search` and `GET /api/v1/feed` gain an optional
+  `includeAuthor` boolean (default `false`).
+- `QuizDtoOut` gains a nullable `authorName` (the author's Keycloak username),
+  filled only when `includeAuthor=true` and the quiz is a community
+  (`USER_REGISTERED`) quiz whose author is known; it is `null` otherwise
+  (official and system quizzes have no name). Unknown JSON keys are ignored by
+  0.3.0 clients.
+- The `name` search parameter now also matches the author's username (title OR
+  author); its signature is unchanged.
+
+Publishing: `sdk/build.gradle.kts` already carries `0.4.0`. **Do not run
+`scripts/release.sh minor`** for this release — it reads the current version and
+would bump it to 0.5.0. Tag the regeneration commit `sdk-v0.4.0` by hand and
+create the GitHub release from that tag (procedure in
+`specs/EXP-02C-rechercher-quiz-par-auteur/tasks.md`).
 
 ## Version 0.3.0 — coordinated upgrade (EXP-02B)
 
@@ -84,7 +104,7 @@ dependencyResolutionManagement {
 ```toml
 # gradle/libs.versions.toml
 [versions]
-plantaludum-sdk = "0.3.0"
+plantaludum-sdk = "0.4.0"
 
 [libraries]
 plantaludum-sdk = { module = "org.plantaludum:plantaludum-api-kotlin-sdk", version.ref = "plantaludum-sdk" }
@@ -104,8 +124,8 @@ kotlin {
 
 > If your Android Gradle setup reports `no matching variant … required
 > androidJvm, found jvm`, add the JVM artifact explicitly in
-> `androidMain.dependencies { implementation("org.plantaludum:plantaludum-api-kotlin-sdk-jvm:0.3.0") }`
-> and keep the native variant in `iosMain.dependencies { implementation("org.plantaludum:plantaludum-api-kotlin-sdk:0.3.0") }`.
+> `androidMain.dependencies { implementation("org.plantaludum:plantaludum-api-kotlin-sdk-jvm:0.4.0") }`
+> and keep the native variant in `iosMain.dependencies { implementation("org.plantaludum:plantaludum-api-kotlin-sdk:0.4.0") }`.
 
 ### Plain JVM (Gradle)
 
@@ -122,7 +142,7 @@ repositories {
 }
 
 dependencies {
-    implementation("org.plantaludum:plantaludum-api-kotlin-sdk:0.3.0")
+    implementation("org.plantaludum:plantaludum-api-kotlin-sdk:0.4.0")
 }
 ```
 
@@ -134,7 +154,7 @@ Maven does not read Gradle module metadata, so depend on the **`-jvm`** artifact
 <dependency>
     <groupId>org.plantaludum</groupId>
     <artifactId>plantaludum-api-kotlin-sdk-jvm</artifactId>
-    <version>0.3.0</version>
+    <version>0.4.0</version>
 </dependency>
 ```
 
@@ -172,8 +192,8 @@ dependencyResolutionManagement {
 ```
 
 > Tip: to make local builds unmistakable and avoid clashing with a real release,
-> override the version when publishing — `./gradlew publishToMavenLocal -PreleaseVersion=0.3.0-LOCAL`
-> — and point the consumer at `0.3.0-LOCAL`. Re-run after each regeneration; the
+> override the version when publishing — `./gradlew publishToMavenLocal -PreleaseVersion=0.4.0-LOCAL`
+> — and point the consumer at `0.4.0-LOCAL`. Re-run after each regeneration; the
 > consumer picks up the new jar on its next build.
 
 ### Option B — Gradle composite build (`includeBuild`) — recommended while iterating
@@ -195,7 +215,7 @@ Keep declaring the dependency exactly as in production:
 
 ```kotlin
 commonMain.dependencies {
-    implementation("org.plantaludum:plantaludum-api-kotlin-sdk:0.3.0")
+    implementation("org.plantaludum:plantaludum-api-kotlin-sdk:0.4.0")
     // or implementation(libs.plantaludum.sdk)
 }
 ```

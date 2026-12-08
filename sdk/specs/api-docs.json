@@ -615,7 +615,7 @@
           {
             "name": "name",
             "in": "query",
-            "description": "Word-based full-text match on the quiz name (prefixes, accent- and case-insensitive); ranked by relevance unless `sort` is given.",
+            "description": "Word-based full-text match on the quiz title or author username (prefixes, accent- and case-insensitive; every word must match within the title, or within the username); ranked by relevance, title matches first, unless `sort` is given. Official quizzes have no author name.",
             "required": false,
             "schema": {
               "type": "string"
@@ -750,6 +750,16 @@
             "name": "includeTaxon",
             "in": "query",
             "description": "Attach taxon details per species (best-effort; unregistered taxa are skipped).",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false
+            }
+          },
+          {
+            "name": "includeAuthor",
+            "in": "query",
+            "description": "Attach the author's username (`authorName`) to each quiz. Default false. Only community (USER_REGISTERED) quizzes whose author is known get a name; it stays null for official and system quizzes and for unknown authors.",
             "required": false,
             "schema": {
               "type": "boolean",
@@ -985,6 +995,16 @@
             "name": "includeTaxonPreview",
             "in": "query",
             "description": "Attach one cached preview image per quiz species (cache-only, best-effort, no GBIF fetch).",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false
+            }
+          },
+          {
+            "name": "includeAuthor",
+            "in": "query",
+            "description": "Attach the author's username (`authorName`) to each quiz. Default false. Only community (USER_REGISTERED) quizzes whose author is known get a name; it stays null for official and system quizzes and for unknown authors.",
             "required": false,
             "schema": {
               "type": "boolean",
@@ -1538,6 +1558,11 @@
             "type": "string",
             "format": "date-time",
             "description": "When the quiz was last updated."
+          },
+          "authorName": {
+            "type": "string",
+            "description": "Username of the quiz author; only when includeAuthor=true and the author is a registered user known to the profile mirror. Null otherwise (official or system quizzes, unknown author, or includeAuthor absent).",
+            "example": "instelce"
           }
         },
         "required": [

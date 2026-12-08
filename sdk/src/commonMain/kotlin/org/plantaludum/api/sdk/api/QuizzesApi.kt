@@ -180,7 +180,7 @@ open class QuizzesApi : ApiClient {
     /**
      * Search quizzes
      * Filters quizzes by name (word-based full-text search), visibility, type (USER_REGISTERED/EDITORIAL/SYSTEM_GENERATED), author, species and creation date, with whitelisted sorting (including POPULARITY and PLANT_COUNT) and offset pagination. Results are bounded by visibility: GLOBAL to anyone, plus the caller&#39;s own quizzes and FRIEND-visible quizzes of the caller&#39;s friends. Without &#x60;sort&#x60;, a name search is ranked by relevance and any other search uses CREATED_AT DESC.
-     * @param name Word-based full-text match on the quiz name (prefixes, accent- and case-insensitive); ranked by relevance unless &#x60;sort&#x60; is given. (optional)
+     * @param name Word-based full-text match on the quiz title or author username (prefixes, accent- and case-insensitive; every word must match within the title, or within the username); ranked by relevance, title matches first, unless &#x60;sort&#x60; is given. Official quizzes have no author name. (optional)
      * @param visibility Exact visibility filter (GLOBAL/UNLISTED/FRIEND/PRIVATE); still authz-bounded. (optional)
      * @param type Quiz type filter. USER_REGISTERED: created by a player (community). EDITORIAL: official Plantaludum quiz, always GLOBAL. SYSTEM_GENERATED: personal quiz generated for one user, never listed. (optional)
      * @param author Filter by author user id. (optional)
@@ -193,10 +193,11 @@ open class QuizzesApi : ApiClient {
      * @param size Page size (clamped to 100). (optional, default to 20)
      * @param includeTaxonPreview Attach one cached preview image per taxon (cache-only, best-effort, no GBIF fetch). (optional, default to false)
      * @param includeTaxon Attach taxon details per species (best-effort; unregistered taxa are skipped). (optional, default to false)
+     * @param includeAuthor Attach the author&#39;s username (&#x60;authorName&#x60;) to each quiz. Default false. Only community (USER_REGISTERED) quizzes whose author is known get a name; it stays null for official and system quizzes and for unknown authors. (optional, default to false)
      * @return QuizSearchPageDtoOut
      */
     @Suppress("UNCHECKED_CAST")
-    open suspend fun searchQuizzes(name: kotlin.String? = null, visibility: kotlin.String? = null, type: TypeSearchQuizzes? = null, author: kotlin.String? = null, taxonId: kotlin.Long? = null, createdAfter: kotlin.String? = null, createdBefore: kotlin.String? = null, sort: SortSearchQuizzes? = null, direction: DirectionSearchQuizzes? = DirectionSearchQuizzes.DESC, page: kotlin.Int? = 0, size: kotlin.Int? = 20, includeTaxonPreview: kotlin.Boolean? = false, includeTaxon: kotlin.Boolean? = false): HttpResponse<QuizSearchPageDtoOut> {
+    open suspend fun searchQuizzes(name: kotlin.String? = null, visibility: kotlin.String? = null, type: TypeSearchQuizzes? = null, author: kotlin.String? = null, taxonId: kotlin.Long? = null, createdAfter: kotlin.String? = null, createdBefore: kotlin.String? = null, sort: SortSearchQuizzes? = null, direction: DirectionSearchQuizzes? = DirectionSearchQuizzes.DESC, page: kotlin.Int? = 0, size: kotlin.Int? = 20, includeTaxonPreview: kotlin.Boolean? = false, includeTaxon: kotlin.Boolean? = false, includeAuthor: kotlin.Boolean? = false): HttpResponse<QuizSearchPageDtoOut> {
 
         val localVariableAuthNames = listOf<String>()
 
@@ -217,6 +218,7 @@ open class QuizzesApi : ApiClient {
         size?.apply { localVariableQuery["size"] = listOf("$size") }
         includeTaxonPreview?.apply { localVariableQuery["includeTaxonPreview"] = listOf("$includeTaxonPreview") }
         includeTaxon?.apply { localVariableQuery["includeTaxon"] = listOf("$includeTaxon") }
+        includeAuthor?.apply { localVariableQuery["includeAuthor"] = listOf("$includeAuthor") }
         val localVariableHeaders = mutableMapOf<String, String>()
 
         val localVariableConfig = RequestConfig<kotlin.Any?>(

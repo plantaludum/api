@@ -41,6 +41,7 @@ import kotlinx.serialization.encoding.*
  * @param updatedAt When the quiz was last updated.
  * @param author Author id; set only for USER_REGISTERED quizzes (null for SYSTEM_GENERATED).
  * @param assignedTo Recipient user id; set only for SYSTEM_GENERATED quizzes (null for USER_REGISTERED).
+ * @param authorName Username of the quiz author; only when includeAuthor=true and the author is a registered user known to the profile mirror. Null otherwise (official or system quizzes, unknown author, or includeAuthor absent).
  */
 @Serializable
 
@@ -70,7 +71,10 @@ data class QuizDtoOut (
     @SerialName(value = "author") val author: kotlin.String? = null,
 
     /* Recipient user id; set only for SYSTEM_GENERATED quizzes (null for USER_REGISTERED). */
-    @SerialName(value = "assignedTo") val assignedTo: kotlin.String? = null
+    @SerialName(value = "assignedTo") val assignedTo: kotlin.String? = null,
+
+    /* Username of the quiz author; only when includeAuthor=true and the author is a registered user known to the profile mirror. Null otherwise (official or system quizzes, unknown author, or includeAuthor absent). */
+    @SerialName(value = "authorName") val authorName: kotlin.String? = null
 
 ) {
 
