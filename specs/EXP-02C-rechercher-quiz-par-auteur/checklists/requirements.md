@@ -150,3 +150,8 @@
 - Les FR-010 et FR-013 sont `traceable` par nature : FR-010 est une gate de livraison (régénération + publication), FR-013 une exigence documentaire. Ce ne sont pas des FR sans preuve.
 - Points soumis à la gate 2, plan approuvé le 2026-12-07 (consignés au plan, non des défauts) : mécanisme de sync et borne 15 s (C1, **approuvé le 2026-12-07**), périmètre `username` seul (C3), plafond 500 ids (C2), ordre combiné (C5), `plantaludum_unaccent` (C6), procédure de tag SDK (C9).
 - **Corrections du 2026-12-07 (agent Plan)** : K-1, K-2, K-3, K-4, K-6 et K-7 corrigés en place dans `spec.md`/`plan.md`. **K-5** (flow-backs EXP-02A/EXP-02B/EXP-01 non encore appliqués en amont) reste un point de clôture de fin de tranche ; il ne remet pas en cause le plan.
+
+## Clôture implement (2026-12-07/08)
+
+- **K-5 fermé** : flow-backs appliqués — `specs/EXP-02A-rechercher-quiz/spec.md` + `plan.md` (§Révision EXP-02C : `name` = titre OU `username`), `specs/EXP-02B-filtrer-trier-quiz/spec.md` (Out of Scope annoté + §Révision : `authorName` sur demande), `specs/EXP-01-parcourir-quiz/spec.md` (§Révision : `includeAuthor` sur le feed). Docs : `docs/keycloak-profile-sync.md` (FR-013), `docs/liquibase-notes.md`, `docs/seeders.md`, `docs/modulith.md`.
+- Preuves des FR/SC : `tasks.md` §Implémentation (gates, curls, EXPLAIN, gate 5, diff SDK).

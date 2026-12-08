@@ -151,7 +151,7 @@
 
 ## Out of Scope
 
-- Nouveau paramètre `origin` (remplacé par `type`, Q4) ; extension de `/feed` ; champs ajoutés à `QuizDtoOut` (compteurs, nom d'auteur).
+- Nouveau paramètre `origin` (remplacé par `type`, Q4) ; extension de `/feed` ; champs ajoutés à `QuizDtoOut` (compteurs, nom d'auteur). *(Le nom d'auteur est ajouté depuis par EXP-02C : `authorName`, sur demande `includeAuthor=true`, search et feed — voir la révision en fin de document.)*
 - Favoris dans la popularité, filtres `likedBy`/`playedBy`/`min/maxSpeciesCount`.
 - Instantané de pagination (keyset/snapshot).
 - Index sans mesure ; exécution de migration ou de seed au boot.
@@ -163,3 +163,10 @@
 - Specs antérieures : `specs/EXP-01-parcourir-quiz/`, `specs/EXP-02A-rechercher-quiz/`.
 - Constitution : `.specify/memory/constitution.md`.
 - claude-mem : #7080–#7083 (clarify) + notes de la phase plan.
+
+
+## Révision — flow-back EXP-02C (2026-12-07, PLANT-50/PLANT-52)
+
+- L'invariant « aucun nom d'auteur exposé » est **levé** : `QuizDtoOut` porte un champ plat nullable **`authorName`** (`username` de l'auteur), rempli seulement si `includeAuthor=true` (search **et** feed) pour un quiz `USER_REGISTERED` dont l'auteur est connu du miroir local `user_profile` ; **null** pour `EDITORIAL` et `SYSTEM_GENERATED`. SDK 0.4.0, montée additive.
+- `name` matche aussi le `username` de l'auteur ; un tri explicite (`POPULARITY`, `PLANT_COUNT`, …) s'applique à l'union titre ∪ auteur, autorisations inchangées.
+- Détail : `specs/EXP-02C-rechercher-quiz-par-auteur/`.

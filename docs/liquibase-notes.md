@@ -349,3 +349,61 @@ status = 'COMPLETED'` and `quiz_species (quiz_id)` — should be measured again
 when the catalogue or game history grows (the current row estimates are 1, so
 the planner cannot yet choose an index path that would matter). Adding an index
 without that measurement is explicitly out of scope for v1.
+
+## Profile mirror: `user-profile-1..4` (EXP-02C)
+
+Changelog `user/src/main/resources/db/changelog/user/db.changelog-user-profile.yaml`,
+included by `db.changelog-user.yaml`. **No changeset touches `quiz`.**
+
+| changeSet | Content | Rollback |
+|---|---|---|
+| `user-profile-1-unaccent` | `CREATE EXTENSION IF NOT EXISTS unaccent` + `CREATE OR REPLACE FUNCTION plantaludum_unaccent(text)`, body identical to `quiz-4` (pinned by `server/.../UnaccentFunctionDriftTest`) | documented no-op (`SELECT 1`): the function and extension are owned by `quiz-3/4` |
+| `user-profile-2-user-profile` | `user_profile (id PK, username, source JWT\|KEYCLOAK\|SEED, source_as_of, created_at, updated_at)` + generated STORED `username_search = to_tsvector('simple', regexp_replace(plantaludum_unaccent(username), '[^[:alnum:]]+', ' ', 'g'))` | `DROP TABLE IF EXISTS user_profile` |
+| `user-profile-3-user-profile-fts-index` | GIN `idx_user_profile_username_search` | `DROP INDEX IF EXISTS …` |
+| `user-profile-4-sync-state` | single-row `user_profile_sync_state (id = 1, events_cursor, last_full_scan_at)` | `DROP TABLE IF EXISTS user_profile_sync_state` |
+
+### Why the user changelog redefines `plantaludum_unaccent`
+
+The `user` module's tests run its changelog alone (the `quiz` changelog is not on their path), and
+the generated `username_search` column needs the immutable wrapper. On a full database the master
+runs `quiz-4` first, so `user-profile-1` is a no-op. The wanted side effect: `quiz-4`'s rollback
+(`DROP FUNCTION` without CASCADE) **fails while `user_profile.username_search` exists** — roll back
+`user-profile-*` first.
+
+### Separators in usernames
+
+`to_tsvector('simple', 'jane.doe')` keeps one host-like lexeme `jane.doe`, so `jane:*` would not
+match. The vector replaces every non-alphanumeric run with a space first, which aligns it on the
+query tokenization (`common.persistence.FullTextSearch`, `[[:alnum:]]+`). Quiz titles are unchanged.
+
+### Deployment order and the transient window
+
+1. Deploy the new API. 2. `mvn -N liquibase:update` (4 changesets). 3. Provision Keycloak events
+and the `plantaludum-sync` client (`docs/keycloak-profile-sync.md`). 4. The startup reconciliation
+fills the mirror.
+
+New API before the migration: the JWT path and the scheduler are best-effort (WARN, no request
+lost), but `name=…` searches fail (missing table) — deploy and migrate **in the same window**. An old
+API on a migrated database ignores the new tables. Rollback: `rollbackCount 4` on the user changelog
+only, then the previous API.
+
+Verified on the dev database (2026-12-07): `mvn -N liquibase:update` → `Run: 4, Previously run: 17`.
+Rollback/idempotence: `UserProfileMigrationTest` (dedicated container, `rollback(4)` on the
+module-local changelog, exact return to `user_friendship` + `user_block`, update again).
+
+### Measured `EXPLAIN` (dev database: 33 quizzes, 8 SEED + 2 Keycloak profiles)
+
+With `SET enable_seqscan = off` (at this volume the default planner picks sequential scans, as
+expected; the plans below prove the indexes are usable):
+
+- **Author resolution** (`name=jane`): `Bitmap Index Scan on idx_user_profile_username_search`
+  → `Bitmap Heap Scan on user_profile` → sort `(username, id)`; 0.128 ms, shared hit=7.
+- **Full-text OR author predicate alone**: `BitmapOr` of `Bitmap Index Scan on idx_quiz_name_search`
+  (`name_search @@ 'fleur':*`, 2 rows) and `Bitmap Index Scan on idx_quiz_author`
+  (`author = '<jane.doe id>'`, 4 rows) → `Bitmap Heap Scan on quiz`; 0.694 ms.
+- **Full page query as bound by the adapter** (anonymous, `(fts OR author IN (…)) AND visibility =
+  'GLOBAL'`, relevance order): the planner prefers `Bitmap Index Scan on idx_quiz_visibility`
+  (43 rows) then filters the OR (6 rows kept) and sorts; 0.274 ms. Choosing the visibility index
+  over the `BitmapOr` is a cost decision at this volume, not a missing index.
+
+No new index on `quiz`.

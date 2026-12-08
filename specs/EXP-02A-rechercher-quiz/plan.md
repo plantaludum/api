@@ -304,3 +304,12 @@ sdk/                                                                      # INTA
 - **EXPLAIN (base jetable 200 000 lignes, supprimée après)** : terme sélectif (`123457:*`) et terme large (`fleur:*`, 40 000 lignes) → `Bitmap Index Scan on idx_quiz_name_search`, en plan literal, custom et générique forcé. Aucun plan dégradé.
 - **Code** : branche SQL native quand `name` est présent (tsquery construite en SQL, COUNT + page `LIMIT/OFFSET` ordonnés `ts_rank DESC, created_at DESC, id ASC`, entités rechargées avec authz en défense en profondeur puis réordonnées) ; chemin sans `name` inchangé ; `escapeLike` supprimé.
 - **Gates** : `mvn -pl quiz -am test` vert (quiz 61) ; `mvn clean test` vert (voir rapport).
+
+
+## Révision — flow-back EXP-02C (2026-12-07, PLANT-50/PLANT-52)
+
+- La décision Q1=B « titre seul » est **élargie** par une décision produit nouvelle (PLANT-50, Q1=A d'EXP-02C) : `name` est une recherche **titre OU `username` de l'auteur**. Chaque mot doit être présent (préfixe) dans le titre, **ou** chaque mot dans le `username` (ET au sein d'un champ, OU entre champs) ; casse et accents ignorés comme ici. Les quiz officiels n'ont pas de nom d'auteur.
+- La note « recherche multi-champs rejetée » ci-dessus visait **titre + espèces** ; elle reste valable pour les espèces.
+- Ordre sans `sort` : correspondances titre d'abord (`ts_rank`), puis correspondances auteur seul par `created_at DESC, id ASC`. Sans auteur correspondant, le SQL est identique à celui de cette spec (« pres fleur » inchangé, testé).
+- La tokenisation SQL de cette tranche est désormais la **source unique** `common.persistence.FullTextSearch`, partagée avec le miroir des profils (refactor neutre).
+- Détail : `specs/EXP-02C-rechercher-quiz-par-auteur/` (spec, plan, tasks).

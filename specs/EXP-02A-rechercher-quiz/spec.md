@@ -234,3 +234,12 @@ Un développeur vérifie sur un jeu réaliste que le filtrage par titre peut uti
 - Constitution API : `.specify/memory/constitution.md` (Liquibase + rollback, pas d'exécution au boot, contrats régénérés seulement si le contrat change, tests, flow-back).
 - Correctifs post-revue (round 1) : `~/.claude-mem/deliverables/plantaludum/exp02a-fix-plan.md` ; **remplacement FTS (round 2)** : `~/.claude-mem/deliverables/plantaludum/exp02a-fts-plan.md`.
 - Diagnostic V12 (instance 8081 périmée, procédure de relance) : `specs/EXP-02A-rechercher-quiz/diagnostic-v12-unaccent.md`.
+
+
+## Révision — flow-back EXP-02C (2026-12-07, PLANT-50/PLANT-52)
+
+- La décision Q1=B « titre seul » est **élargie** par une décision produit nouvelle (PLANT-50, Q1=A d'EXP-02C) : `name` est une recherche **titre OU `username` de l'auteur**. Chaque mot doit être présent (préfixe) dans le titre, **ou** chaque mot dans le `username` (ET au sein d'un champ, OU entre champs) ; casse et accents ignorés comme ici. Les quiz officiels n'ont pas de nom d'auteur.
+- La note « recherche multi-champs rejetée » ci-dessus visait **titre + espèces** ; elle reste valable pour les espèces.
+- Ordre sans `sort` : correspondances titre d'abord (`ts_rank`), puis correspondances auteur seul par `created_at DESC, id ASC`. Sans auteur correspondant, le SQL est identique à celui de cette spec (« pres fleur » inchangé, testé).
+- La tokenisation SQL de cette tranche est désormais la **source unique** `common.persistence.FullTextSearch`, partagée avec le miroir des profils (refactor neutre).
+- Détail : `specs/EXP-02C-rechercher-quiz-par-auteur/` (spec, plan, tasks).

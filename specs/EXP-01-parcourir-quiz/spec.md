@@ -201,3 +201,8 @@ Un développeur mobile déclare une version publiée du SDK qui contient l'envel
 - Contrat de référence mobile : `mobile/specs/001-parcourir-quiz-disponibles/contracts/api-contract.md`.
 - Prérequis API détaillés : `mobile/specs/001-parcourir-quiz-disponibles/plan.md` §« Prérequis API ».
 - Constitution : `.specify/memory/constitution.md` (I, II, III, IV, V, VI + « Contrats OpenAPI et SDK »).
+
+
+## Révision — flow-back EXP-02C (2026-12-07, PLANT-50/PLANT-52)
+
+- Enveloppe `PagedResult`, permissions et ordre du feed **inchangés**. `GET /api/v1/feed` accepte un booléen optionnel **`includeAuthor`** (défaut `false`) ; avec `true`, les `QuizDtoOut` embarqués portent `authorName` (null pour les quiz officiels et inconnus). Le feed reste un read-through de la recherche : un seul point d'enrichissement. Le volet mobile (carte enrichie, cache v3) est porté par `mobile/specs/001-parcourir-quiz-disponibles/`.

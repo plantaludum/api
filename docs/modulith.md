@@ -106,6 +106,14 @@ If `server` tests fail during container startup:
 
 If the full suite passes except for `server`, treat that as an integration-environment problem first, not necessarily a domain or module-boundary problem.
 
+If tests fail with `NoClassDefFoundError` on a class that obviously exists (for example a
+`common` type), or a module suddenly runs far fewer tests than usual, check whether an IDE
+language server is building the same workspace concurrently: an Eclipse JDT language server
+(m2e import) can rewrite `target/classes` without the Kotlin classes while Maven runs (observed
+during EXP-02C). Run the gate from a copy outside the watched workspace, e.g.
+`rsync -a --exclude target/ --exclude .git/ api/ /tmp/api-gate/ && cd /tmp/api-gate && mvn clean test`,
+or with `-Dkotlin.compiler.incremental=false -Dkotlin.compiler.daemon=false`.
+
 ## Why?
 
 Writing high quality server-side software applications that stand the test of time
@@ -489,6 +497,22 @@ This gives us:
 * compile-time module isolation via Maven artifacts
 * runtime isolation via separate Spring application contexts
 * explicit seams where a local adapter could later be replaced by a remote client
+
+### Example: author names in `quiz` through `UserProfileApi` (EXP-02C)
+
+The author-name search of quizzes needs data owned by `user` (the `user_profile`
+mirror of Keycloak usernames). `quiz` never reads that table: it calls the
+read-only `UserProfileApi` published in `user-api` (`getUsernames` for a page,
+`findUserIdsByName` for a search term), exactly like friends are resolved through
+`FriendshipApi`, and injects the resulting ids into its own SQL
+(`author IN (:nameAuthors)`, OR-ed inside its full-text clause). The contract
+exposes no write operation; the mirror is maintained inside `user` (JWT path,
+Keycloak catch-up, seeders — see `docs/keycloak-profile-sync.md`). An ArchUnit
+rule in `quiz` (`quizUsesOnlyTheUserApiContract`) guards the boundary on top of
+Maven.
+
+The word tokenization used on both sides lives once in
+`common.persistence.FullTextSearch`.
 
 ## Architectural Enforcement
 
