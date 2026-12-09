@@ -195,7 +195,7 @@ Sans nouveau champ de réponse, le mobile hydrate l'état des cœurs depuis la l
 ## Out of Scope
 
 - Tout renommage like → favorite (table, endpoints, événements, SDK) ; device id / identité pseudonyme serveur ; endpoints ouverts sans auth.
-- `isLiked` dans `QuizDtoOut`/feed/search (extension future possible, tranchée Q6=A) ; pagination de `GET /api/v1/quiz-likes` ; suppression de quiz et purge des likes orphelins ; compteurs de likes par quiz (POPULARITY reste `COUNT(quiz_game)`, décision EXP-02B) ; « quiz récemment consultés » (raccourci voisin de la maquette, non planifié) ; partage, boutons « Jouer »/FAB de la variante Full de carte ; détail de quiz (EXP-04).
+- `isLiked` dans `QuizDtoOut`/feed/search (extension future possible, tranchée Q6=A) ; pagination de `GET /api/v1/quiz-likes` ; suppression de quiz et purge des likes orphelins ; compteurs de likes par quiz (POPULARITY reste `COUNT(quiz_game)`, décision EXP-02B) ; « quiz récemment consultés » (raccourci voisin de la maquette, non planifié) ; partage, boutons « Jouer »/FAB de la variante Full de carte ; détail de quiz (EXP-04, **livré** le 2026-12-09 : `specs/EXP-04-detail-quiz/` ; le favori y reste la couche like de cette tranche, sans `isLiked`).
 - Landing EXP-02C (terminé) ; dossiers `.specify/` non trackés — non touchés.
 
 ## Traçabilité

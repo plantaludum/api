@@ -127,6 +127,33 @@ No schema change backs these rules: `quiz_like` and its unique key
 `(user_id, quiz_id)` already existed, so `docs/liquibase-notes.md` is
 unchanged.
 
+## Quiz detail and single-quiz reads
+
+Two endpoints read one quiz. Both apply the same read rule
+(`Quiz.isReadableBy`, module `quiz`) and answer `404 QUIZ_NOT_FOUND` with the
+same body as an unknown id when the caller may not read the quiz, so the
+existence of a quiz is never revealed. They never answer `403`.
+
+| Endpoint | Access | Notes |
+|---|---|---|
+| `GET /api/v1/quizzes/{id}/detail` | **public** (`permitAll` in `SecurityConfig`) | quiz, author name, per species names and up to three observations; `404` unknown or not readable; `500` when friends cannot be resolved |
+| `GET /api/v1/quizzes/{id}` | authenticated (`/api/**` rule) | raw `QuizDtoOut`; same read rule since EXP-04; `401` without a token |
+
+**Read rule.** Anyone reads a `GLOBAL` quiz and an official (editorial) quiz.
+A signed-in caller also reads their own quizzes (any visibility), the `FRIEND`
+quizzes of an accepted friend, and a `SYSTEM_GENERATED` quiz assigned to them.
+An `UNLISTED` or `PRIVATE` quiz of another user is not readable. Friends are
+resolved only for a `FRIEND` quiz of another author; a failed lookup fails the
+request (`500`) instead of answering "not found" or widening access.
+
+**Difference with the like rule.** Liking uses `Quiz.isVisibleTo`: a
+`SYSTEM_GENERATED` quiz can be read by its recipient but never liked. The two
+rules are separate functions on purpose (EXP-04 C-A5).
+
+The detail exposes no author or recipient id, only `authorName`. Its read-through
+can write the observation cache from a public request; GBIF is only asked about
+registered taxa and is paced for the whole process (see `docs/enrichment.md`).
+
 ## Adding a new role
 
 1. Add the name to the `Role` enum in `user-api`.

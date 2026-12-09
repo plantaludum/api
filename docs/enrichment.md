@@ -106,6 +106,74 @@ HTTP contract is intentionally unchanged — same `limit` parameter, same
 SDK; `limit` now bounds the number of new observations for that call. The
 richer outcome is available in the CLI output.
 
+## Occurrence detail (D, EXP-04 / PLANT-59)
+
+Each cached observation also stores what the quiz detail shows in its
+information panel:
+
+| Column | GBIF source | Rule |
+|---|---|---|
+| `event_time` (`TIME`) | `eventTime`, else the time of `eventDate` | local time of the place: the offset is dropped; a midnight `eventDate` counts as no time |
+| `locality` | `locality` > `verbatimLocality` > `stateProvince` | first non-blank value, in the source language, never translated nor geocoded |
+| `institution_code` | `institutionCode` | as published |
+| `source_url` | `references`, else `occurrenceID` | kept only for an `http(s)` URL; stored, **not exposed** by the API |
+
+`country` (GBIF's English name) is gone; the app localises the name from
+`country_code`. These fields are missing from GBIF's published OpenAPI spec; the
+GBIF SDK adds them from 0.2.0. Many records lack time or place: the API sends
+`null` and the app hides the row.
+
+The media refresh fills them for known observations in the same GBIF pass (`D`),
+with the same non-degradation rule as licences: a value GBIF stops publishing
+is kept. Target `D` of `./enrich media` is an observation that has none of the
+four fields. `./enrich status` reports:
+
+- `observations_without_detail`: observations with none of the four fields.
+  A record that GBIF publishes without any of them stays counted after a
+  successful refresh, so this counter does not reach 0, and a later `--force`
+  asks GBIF again for it.
+- `observations_without_displayable_media`: observations whose media hold no
+  image the app may show. The store refuses to write such an observation
+  (`saveAll` and `refreshAll`); the rows that predate the rule are kept, not
+  deleted (one on the dev database, `id 201`).
+
+Target `A` now selects **registered** taxa only: a quiz may reference an id
+that is not a taxon (the demo seeder uses 1 to 4, which GBIF reads as whole
+kingdoms), and the CLI must not cache observations for it.
+
+## Quiz detail read-through (EXP-04)
+
+`GET /api/v1/quizzes/{id}/detail` is the first read path that may call GBIF.
+`ObservationApi.getObservationsForTaxa` serves up to three observations per
+species (pinned first, then the cache by ascending id) and fills a species
+that has nothing to show:
+
+1. only **registered** taxa may be filled (the quiz module passes the ids that
+   `TaxonApi` knows; if that lookup fails, nothing is filled);
+2. a fill runs `RefreshTaxonMediaUseCase` without `force`, so the 30 days / 1 hour
+   guard applies, and asks GBIF for 20 observations in at most 2 pages;
+3. fills run in `MediaFillScheduler`, owned by the module and not by the request:
+   one at a time, one ticket per taxon (single-flight), at most 10 taxa per
+   request and 50 queued, and a circuit breaker that skips every fill for 60 s
+   after 3 failures in a row;
+4. every server-side GBIF occurrence call goes through
+   `PacedGbifOccurrenceClient`: one call at a time, 350 ms at least between two
+   calls (the CLI keeps its own `--pause-ms` on top);
+5. the read waits for its fills at most 4 s, then answers `PENDING` for the
+   species still being filled; the fill goes on, and a later read finds it.
+   The app reads again at most 3 times, 3 s apart.
+
+| Property (`observation.enrichment.detail.*`) | Default |
+|---|---|
+| `enabled` (false = cache only) | `true` |
+| `top-up-target` | `20` |
+| `top-up-below` (1 = only species without any image; 3 = complete to 3) | `1` |
+| `wait-budget` | `4s` |
+| `gbif-min-interval` | `350ms` |
+| `max-taxa-per-request` | `10` |
+| `max-queue` | `50` |
+| `breaker-failures` / `breaker-cooldown` | `3` / `60s` |
+
 ## Vernacular refresh (B)
 
 1. an existing French name wins immediately (`UP_TO_DATE`, no network call) —
@@ -196,6 +264,35 @@ cache to ~11k observations; the per-taxon ceiling (`max-observations-per-taxon`,
 default 10) was added and the excess pruned to 10 per taxon. No quiz observation
 was referenced at the time (`quiz_species_observation` was empty), so no quiz
 was affected.
+
+## Backfill of 2026-12-09 (EXP-04, copy of the dev database)
+
+Run on `plantaludum_exp04`, a `pg_dump` copy of the dev database, because a dev
+API instance of the previous code was running against `plantaludum` and still
+writes `country`. Steps: `observation-3` and `observation-4` applied with
+`mvn -N liquibase:update -Dliquibase.url=…/plantaludum_exp04`, then
+`./enrich status`, `./enrich media --force`, `./enrich status`, and a second
+`--force` run.
+
+| Metric | Before | After |
+|---|---|---|
+| Observations cached | 390 | 400 |
+| `observations_without_detail` | 390 | 2 |
+| `observations_without_displayable_media` | 1 | 1 (`id 201`) |
+| Taxa without any observation | 5 | 4 (ids 1 to 4, not registered taxa) |
+| `quiz_species` without any observation | 11 | 4 |
+| With `event_time` / `locality` / `institution_code` / `source_url` | 0 / 0 / 0 / 0 | 396 / 386 / 372 / 398 |
+
+First run: 40 targets, all `REFRESHED`, 0 failure, 37 s. *Lotus corniculatus*
+(`5357013`, never refreshed) received its 10 observations. Second run: 2 targets
+(the two records GBIF publishes without any detail), both `UP_TO_DATE`, nothing
+rewritten.
+
+A first attempt, before target `A` was restricted to registered taxa, cached 10
+observations for each of the ids 1 to 4 (whole kingdoms at GBIF); that copy was
+dropped and the measure above was made on a fresh copy. To apply on the dev
+database: stop the running API of the previous version, apply the two
+changeSets, deploy the EXP-04 code, run the same commands.
 
 ## Mobile re-validation
 

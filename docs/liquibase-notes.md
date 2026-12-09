@@ -407,3 +407,33 @@ expected; the plans below prove the indexes are usable):
   over the `BitmapOr` is a cost decision at this volume, not a missing index.
 
 No new index on `quiz`.
+
+## Occurrence detail: `observation-3` / `observation-4` (EXP-04)
+
+Two changeSets in `db.changelog-observation.yaml`, separate so that the additive
+part and the destructive part can be rolled back or redeployed on their own.
+
+| ChangeSet | Change | Rollback |
+|---|---|---|
+| `observation-3-occurrence-detail` | `observation`: add `event_time TIME`, `institution_code TEXT`, `source_url TEXT` (all nullable); indexes `idx_observation_taxon_id (observation.taxon_id)` and `idx_observation_media_observation_id (observation_media.observation_id)` | drop the two indexes, then the three columns |
+| `observation-4-drop-observation-country` | `observation`: drop `country` | add `country TEXT` back, nullable and **empty** |
+
+`ObservationMigrationTest` applies the module changelog, rolls back 2 changeSets,
+checks the schema, and applies it again (container of its own).
+
+### Deployment order
+
+The previous application code writes `country` on every ingestion, so it fails
+once `observation-4` has run. Deploy the EXP-04 code **with** the migration
+(single instance: stop the old API, `mvn -N liquibase:update`, start the new
+one). Rollback: `rollbackCount 1` for `observation-4` (or 2 for both), **then**
+redeploy the previous code. The old `country` values are not restored; the
+previous code fills the column again only for the observations it saves
+afterwards.
+
+### Measured `EXPLAIN` (copy of the dev database, 400 observations)
+
+`SELECT * FROM observation WHERE taxon_id IN (…3 taxa…)`: the planner keeps a
+sequential scan at this size (0.05 ms, 20 buffers); with sequential scans
+disabled it uses `idx_observation_taxon_id` (bitmap index scan, 6 buffers). The
+index is there for the detail read path as the cache grows.

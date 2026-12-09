@@ -218,7 +218,7 @@ Un développeur vérifie sur un jeu réaliste que le filtrage par titre peut uti
 
 - Nouveau paramètre de contrat (`query`), recherche multi-champs (titre + espèces) : **rejetés par Q1=B** (l'ancien draft est obsolète).
 - Recherche de taxon / endpoint public d'espèce (non planifiée) ; index/vecteurs sur les tables `taxon`.
-- Filtres et tri contrôlables (EXP-02B / 041) ; détail de quiz et contrôle de visibilité de `GET /api/v1/quizzes/{id}` (dette EXP-04) ; favoris (EXP-05).
+- Filtres et tri contrôlables (EXP-02B / 041) ; détail de quiz et contrôle de visibilité de `GET /api/v1/quizzes/{id}` (dette EXP-04 **éteinte** le 2026-12-09 : lecture bornée par `Quiz.isReadableBy`, 404 non révélateur, et endpoint public `GET /api/v1/quizzes/{id}/detail` — voir `specs/EXP-04-detail-quiz/`) ; favoris (EXP-05).
 - **Tolérance aux fautes / fuzzy** (trigram, Levenshtein, `pg_trgm`) : rejetée par décision user du 2026-12-02 — `pg_trgm` et l'index trigram quittent le changelog.
 - Stemming, mots vides, langue (`french`/`english`) : rejetés par décision user (config `simple`).
 - Autocomplétion, surlignage (`ts_headline`), suggestions.
