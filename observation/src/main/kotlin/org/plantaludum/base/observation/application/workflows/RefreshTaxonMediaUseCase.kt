@@ -123,9 +123,11 @@ internal class RefreshTaxonMediaUseCase(
     }
     val added = addedResult.getOrNull().orEmpty()
 
-    // C: observations already cached but present in this response — re-parse their media.
+    // C and D: observations already cached and present in this response get their media re-parsed
+    // and their occurrence detail (time, place name, institution, source URL) completed.
     var licensesUpdated = 0
     var mediaUpdated = 0
+    var detailUpdated = 0
     var notRefreshed = 0
     for (old in cached) {
       val incoming = byGbifId[old.gbifRef.gbifId]
@@ -136,27 +138,39 @@ internal class RefreshTaxonMediaUseCase(
       }
       val merged = mergeMedia(old.media, incoming.media)
       val licenceChanges = countLicenseChanges(old.media, merged)
-      if (licenceChanges > 0 || hasMediaChanges(old.media, merged)) {
-        val refreshed = old.withMedia(merged)
-        if (!refreshed.hasUsableMedia()) {
-          // The store refuses an observation without a displayable image, and dropping a cached
-          // row here could orphan a quiz pin. The stored row stays as it is.
-          log.info("Kept observation ${old.gbifRef.gbifId} of taxonId=$taxonId: the refreshed media have no displayable image")
-          notRefreshed++
-          continue
-        }
-        observationEventPort.refreshAll(listOf(refreshed)).leftOrNull()?.let { error ->
-          log.warn("Refreshing observation ${old.gbifRef.gbifId} failed for taxonId=$taxonId: ${error.message}")
-          record(taxonId, now, RefreshOutcome.FAILED, 0, 0)
-          return failure(taxonId, cached.size, error.message)
-        }
+      val mediaChanged = licenceChanges > 0 || hasMediaChanges(old.media, merged)
+      // The store refuses an observation without a displayable image, and dropping a cached row
+      // here could orphan a quiz pin, so such media are not applied and the stored ones stay.
+      val applyMedia = mediaChanged && old.withMedia(merged).hasUsableMedia()
+      if (mediaChanged && !applyMedia) {
+        log.info("Kept the media of observation ${old.gbifRef.gbifId} of taxonId=$taxonId: the refreshed media have no displayable image")
+      }
+      val detailChanged = old.occurrenceDetailDiffersFrom(incoming)
+      if (!applyMedia && !detailChanged) {
+        if (mediaChanged) notRefreshed++
+        continue
+      }
+      val refreshed = old.withMedia(if (applyMedia) merged else old.media).withOccurrenceDetail(incoming)
+      if (!refreshed.hasUsableMedia()) {
+        // A row stored before the media-only rule (no displayable image left) cannot be written
+        // again; it stays as it is.
+        notRefreshed++
+        continue
+      }
+      observationEventPort.refreshAll(listOf(refreshed)).leftOrNull()?.let { error ->
+        log.warn("Refreshing observation ${old.gbifRef.gbifId} failed for taxonId=$taxonId: ${error.message}")
+        record(taxonId, now, RefreshOutcome.FAILED, 0, 0)
+        return failure(taxonId, cached.size, error.message)
+      }
+      if (applyMedia) {
         licensesUpdated += licenceChanges
         mediaUpdated++
       }
+      if (detailChanged) detailUpdated++
     }
 
     val outcome = when {
-      added.isNotEmpty() || licensesUpdated > 0 || mediaUpdated > 0 -> RefreshOutcome.REFRESHED
+      added.isNotEmpty() || licensesUpdated > 0 || mediaUpdated > 0 || detailUpdated > 0 -> RefreshOutcome.REFRESHED
       fetched.isEmpty() || (cached.isEmpty() && fetched.none { it.hasUsableMedia() }) -> RefreshOutcome.NOTHING_AT_SOURCE
       else -> RefreshOutcome.UP_TO_DATE
     }
@@ -175,6 +189,7 @@ internal class RefreshTaxonMediaUseCase(
       mediaLicensesUpdated = licensesUpdated,
       mediaNotRefreshed = notRefreshed,
       detail = detail,
+      occurrencesDetailUpdated = detailUpdated,
     )
   }
 

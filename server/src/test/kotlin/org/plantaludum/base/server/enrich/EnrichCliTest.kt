@@ -51,16 +51,23 @@ class EnrichCliTest : SeederTestSupport() {
             .update()
     }
 
-    private fun seedObservation(taxonId: Long, gbifId: Long, licence: String) {
+    private fun seedObservation(
+        taxonId: Long,
+        gbifId: Long,
+        licence: String,
+        institutionCode: String? = "iNaturalist",
+        mediaType: String = "STILL_IMAGE",
+    ) {
         val observationId = jdbcClient.sql(
             """
-            insert into observation (taxon_id, gbif_id, event_date, verification_status)
-            values (:taxon, :gbif, '2024-05-01', 'UNVERIFIED')
+            insert into observation (taxon_id, gbif_id, event_date, verification_status, institution_code)
+            values (:taxon, :gbif, '2024-05-01', 'UNVERIFIED', :institution)
             returning id
             """.trimIndent()
         )
             .param("taxon", taxonId)
             .param("gbif", gbifId)
+            .param("institution", institutionCode)
             .query(Long::class.java)
             .single()
 
@@ -68,10 +75,11 @@ class EnrichCliTest : SeederTestSupport() {
             """
             insert into observation_media
                 (observation_id, type, url, license_type, license_attribution_required)
-            values (:observation, 'StillImage', :url, :licence, true)
+            values (:observation, :type, :url, :licence, true)
             """.trimIndent()
         )
             .param("observation", observationId)
+            .param("type", mediaType)
             .param("url", "https://example.org/$gbifId.jpg")
             .param("licence", licence)
             .update()
@@ -146,5 +154,49 @@ class EnrichCliTest : SeederTestSupport() {
 
         assertThat(vernacularTargets.contains(99301L)).isFalse()
         assertThat(vernacularTargets.contains(99302L)).isTrue()
+    }
+
+    @Test
+    fun `media targets include taxa with an observation that has no occurrence detail yet`() {
+        seedTaxon(99501)
+        seedObservation(99501, gbifId = 99_500_001, licence = "CC_BY", institutionCode = null)
+        seedTaxon(99502)
+        seedObservation(99502, gbifId = 99_500_002, licence = "CC_BY", institutionCode = "iNaturalist")
+
+        val mediaTargets = targets.mediaTargets()
+
+        assertThat(mediaTargets.contains(99501L)).isTrue()
+        assertThat(mediaTargets.contains(99502L)).isFalse()
+    }
+
+    @Test
+    fun `status counts observations without detail and without a displayable image`() {
+        val before = targets.status()
+        seedTaxon(99601)
+        seedObservation(99601, gbifId = 99_600_001, licence = "CC_BY", institutionCode = null)
+        seedObservation(99601, gbifId = 99_600_002, licence = "ALL_RIGHTS_RESERVED")
+
+        val after = targets.status()
+
+        assertThat(after.observationsWithoutDetail - before.observationsWithoutDetail).isEqualTo(1)
+        assertThat(after.observationsWithoutDisplayableMedia - before.observationsWithoutDisplayableMedia).isEqualTo(1)
+
+        val out = ByteArrayOutputStream()
+        val original = System.out
+        try {
+            System.setOut(PrintStream(out, true))
+            CommandLine(enrichCommand, factory).execute("status")
+        } finally {
+            System.setOut(original)
+        }
+        assertThat(out.toString()).contains("observations_without_detail")
+        assertThat(out.toString()).contains("observations_without_displayable_media")
+    }
+
+    @Test
+    fun `media targets never include a quiz species id that is not a registered taxon`() {
+        seedQuizSpecies("enrich-fixture-unregistered", 99701)
+
+        assertThat(targets.mediaTargets().contains(99701L)).isFalse()
     }
 }

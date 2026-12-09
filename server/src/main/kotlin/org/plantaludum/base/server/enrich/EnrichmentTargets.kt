@@ -21,6 +21,14 @@ class EnrichmentTargets(
         val taxaWithoutObservation: Int,
         val mediaWithUnknownLicence: Int,
         val taxaWithoutFrenchName: Int,
+        /**
+         * Observations without any of the four occurrence details (time, place name, institution,
+         * source URL). A record that GBIF publishes without them stays counted after a successful
+         * refresh, so this counter does not reach 0 and a later `--force` asks GBIF again for it.
+         */
+        val observationsWithoutDetail: Int,
+        /** Observations whose media hold no image the app may show (kept, never deleted automatically). */
+        val observationsWithoutDisplayableMedia: Int,
     )
 
     /** Diagnostic: "never attempted" vs "nothing at the source" per refresh state. */
@@ -39,18 +47,31 @@ class EnrichmentTargets(
         """.trimIndent()
     ).query { rs, _ -> rs.getString("state") to rs.getInt("n") }.list().toMap()
 
-    /** A ∪ C: taxa with a quiz species but no cached observation, plus taxa with an unknown media licence. */
+    /**
+     * A ∪ C ∪ D: registered taxa with a quiz species but no cached observation, taxa with an unknown media
+     * licence, and taxa with an observation that has none of the occurrence details yet.
+     */
     fun mediaTargets(): List<Long> = jdbcClient.sql(
         """
         select taxon_id from (
+            -- Registered taxa only: a quiz may reference an id that is not a taxon (the demo
+            -- seeder uses 1 to 4, which GBIF reads as whole kingdoms).
             select qs.taxon_id
               from quiz_species qs
+              join taxon t on t.id = qs.taxon_id
              where not exists (select 1 from observation o where o.taxon_id = qs.taxon_id)
             union
             select o.taxon_id
               from observation o
               join observation_media m on m.observation_id = o.id
              where m.license_type = 'UNKNOWN'
+            union
+            select o.taxon_id
+              from observation o
+             where o.event_time is null
+               and o.locality is null
+               and o.institution_code is null
+               and o.source_url is null
         ) targets
         order by taxon_id
         """.trimIndent()
@@ -87,7 +108,22 @@ class EnrichmentTargets(
               where not exists (
                   select 1 from taxon_vernacular_name v
                    where v.taxon_id = t.id and v.language = 'fra'))
-                as taxa_without_french_name
+                as taxa_without_french_name,
+            (select count(*)
+               from observation o
+              where o.event_time is null
+                and o.locality is null
+                and o.institution_code is null
+                and o.source_url is null)
+                as observations_without_detail,
+            (select count(*)
+               from observation o
+              where not exists (
+                  select 1 from observation_media m
+                   where m.observation_id = o.id
+                     and m.type = 'STILL_IMAGE'
+                     and m.license_type <> 'ALL_RIGHTS_RESERVED'))
+                as observations_without_displayable_media
         """.trimIndent()
     ).query { rs, _ ->
         EnrichmentStatus(
@@ -95,6 +131,8 @@ class EnrichmentTargets(
             taxaWithoutObservation = rs.getInt("taxa_without_observation"),
             mediaWithUnknownLicence = rs.getInt("media_with_unknown_licence"),
             taxaWithoutFrenchName = rs.getInt("taxa_without_french_name"),
+            observationsWithoutDetail = rs.getInt("observations_without_detail"),
+            observationsWithoutDisplayableMedia = rs.getInt("observations_without_displayable_media"),
         )
     }.single()
 }

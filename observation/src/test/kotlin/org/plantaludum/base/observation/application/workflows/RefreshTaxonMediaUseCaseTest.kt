@@ -35,13 +35,17 @@ class RefreshTaxonMediaUseCaseTest {
     taxonId: Long = 1L,
     licenseType: LicenseType = LicenseType.CC_BY,
     url: String = "https://example.org/$gbifId.jpg",
+    institutionCode: String? = null,
+    eventTime: java.time.LocalTime? = null,
+    locality: String? = null,
   ): Observation = either {
     CachedObservation.of(
       id = id,
       taxonId = taxonId,
-      gbifRef = GbifReference.of(gbifId),
+      gbifRef = GbifReference.of(gbifId, institutionCode = institutionCode),
+      eventTime = eventTime,
       eventDate = java.time.LocalDate.of(2024, 5, 1),
-      location = Location(),
+      location = Location(locality = locality),
       identification = Identification(),
       media = listOf(
         MediaItem.of(
@@ -307,6 +311,55 @@ class RefreshTaxonMediaUseCaseTest {
 
       assertThat(gbif.calls.map { it.limit }.distinct()).isEqualTo(listOf(300))
       assertThat(gbif.calls).hasSize(3)
+    }
+  }
+
+  @Test
+  fun `completes the occurrence detail of a cached observation, keeps its id and counts it`() {
+    runBlocking {
+      val store = FakeObservationStore().apply { seed(anObservation(1L, id = 10L)) }
+      val fresh = anObservation(1L, institutionCode = "iNaturalist", eventTime = java.time.LocalTime.of(10, 59, 13), locality = "Madrid")
+      val gbif = FakeGbifOccurrenceClientPort(result = Either.Right(listOf(fresh)))
+
+      val event = useCase(gbif, store, FakeMediaRefreshStatePort()).execute(RefreshTaxonMediaCommand(taxonId = 1L, force = true)).getOrNull()!!
+
+      assertThat(event.outcome).isEqualTo(RefreshOutcome.REFRESHED)
+      assertThat(event.occurrencesDetailUpdated).isEqualTo(1)
+      val stored = store.findByTaxonId(1L).getOrNull()!!.single()
+      assertThat(stored.id.value).isEqualTo(10L)
+      assertThat(stored.gbifRef.institutionCode).isEqualTo("iNaturalist")
+      assertThat(stored.eventTime).isEqualTo(java.time.LocalTime.of(10, 59, 13))
+      assertThat(stored.location.locality).isEqualTo("Madrid")
+    }
+  }
+
+  @Test
+  fun `a detail that GBIF stops publishing is not erased, and a second run rewrites nothing`() {
+    runBlocking {
+      val store = FakeObservationStore().apply { seed(anObservation(1L, id = 10L, institutionCode = "iNaturalist", locality = "Madrid")) }
+      val gbif = FakeGbifOccurrenceClientPort(result = Either.Right(listOf(anObservation(1L))))
+      val useCase = useCase(gbif, store, FakeMediaRefreshStatePort())
+
+      val event = useCase.execute(RefreshTaxonMediaCommand(taxonId = 1L, force = true)).getOrNull()!!
+
+      assertThat(event.occurrencesDetailUpdated).isEqualTo(0)
+      assertThat(store.refreshAllCalls).isEqualTo(0)
+      assertThat(store.findByTaxonId(1L).getOrNull()!!.single().gbifRef.institutionCode).isEqualTo("iNaturalist")
+    }
+  }
+
+  @Test
+  fun `a detail refresh of an observation that lost its displayable image is skipped`() {
+    runBlocking {
+      val store = FakeObservationStore().apply { seed(anObservation(1L, id = 201L, licenseType = LicenseType.ALL_RIGHTS_RESERVED)) }
+      val fresh = anObservation(1L, licenseType = LicenseType.ALL_RIGHTS_RESERVED, institutionCode = "iNaturalist")
+      val gbif = FakeGbifOccurrenceClientPort(result = Either.Right(listOf(fresh)))
+
+      val event = useCase(gbif, store, FakeMediaRefreshStatePort()).execute(RefreshTaxonMediaCommand(taxonId = 1L, force = true)).getOrNull()!!
+
+      assertThat(event.occurrencesDetailUpdated).isEqualTo(0)
+      assertThat(event.mediaNotRefreshed).isEqualTo(1)
+      assertThat(store.refreshAllCalls).isEqualTo(0)
     }
   }
 }

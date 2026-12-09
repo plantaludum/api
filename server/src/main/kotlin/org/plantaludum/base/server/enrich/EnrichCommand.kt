@@ -17,7 +17,7 @@ import picocli.CommandLine.Spec
 import java.util.concurrent.Callable
 
 /**
- * One-shot operational CLI for the enrichment catch-up (chantiers A/B/C). Sibling of `seed`: same
+ * One-shot operational CLI for the enrichment catch-up (chantiers A/B/C/D). Sibling of `seed`: same
  * quiet boot (`cli` / `cli-quiet` profiles), same jar wrapper, same "schema is already migrated"
  * prerequisite. Selection is SQL-only ([EnrichmentTargets]); every write goes through the module
  * APIs, so the guard, licence non-degradation and naming rules are the ones the application uses.
@@ -55,6 +55,8 @@ class EnrichStatusCommand(
         println("taxa_without_observation        ${status.taxaWithoutObservation}")
         println("media_with_unknown_licence      ${status.mediaWithUnknownLicence}")
         println("taxa_without_french_name        ${status.taxaWithoutFrenchName}")
+        println("observations_without_detail     ${status.observationsWithoutDetail}")
+        println("observations_without_displayable_media ${status.observationsWithoutDisplayableMedia}")
         printStates("media_refresh_state", targets.mediaRefreshStates())
         printStates("vernacular_lookup_state", targets.vernacularLookupStates())
         return 0
@@ -73,7 +75,7 @@ class EnrichStatusCommand(
 @Scope("prototype")
 @Command(
     name = "media",
-    description = ["Refresh cached observations and media licences (chantiers A and C)."],
+    description = ["Refresh cached observations, media licences and occurrence details (chantiers A, C and D)."],
 )
 class EnrichMediaCommand(
     private val observationApi: ObservationApi,
@@ -121,7 +123,8 @@ class EnrichMediaCommand(
                     if (event.outcome == RefreshOutcome.FAILED) failures++
                     println(
                         "${event.outcome} taxon=$id added=${event.observationsAdded} " +
-                            "licences=${event.mediaLicensesUpdated} notRefreshed=${event.mediaNotRefreshed}" +
+                            "licences=${event.mediaLicensesUpdated} details=${event.occurrencesDetailUpdated} " +
+                            "notRefreshed=${event.mediaNotRefreshed}" +
                             (event.detail?.let { " detail=$it" } ?: "")
                     )
                 },
