@@ -6,7 +6,7 @@ plugins {
 
 group = "org.plantaludum"
 // Overridable from CI with `-PreleaseVersion=1.2.3` (e.g. from a release tag).
-version = (providers.gradleProperty("releaseVersion").orNull ?: "0.4.0")
+version = (providers.gradleProperty("releaseVersion").orNull ?: "0.5.0")
 
 repositories {
     mavenCentral()
