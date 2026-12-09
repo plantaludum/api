@@ -15,6 +15,7 @@ import org.junit.jupiter.api.Test
 import org.plantaludum.base.quiz.QuizId
 import org.plantaludum.base.user.UserId
 import org.plantaludum.common.types.ValidationErrors
+import org.plantaludum.common.types.toNonEmptyString
 import java.time.LocalDateTime
 
 class UserQuizGameErrorTest {
@@ -111,5 +112,73 @@ class UserQuizProgressionTest {
 
         assertThat(updated.bestScore).isEqualTo(95)
         assertThat(95 < updated.bestScore).isFalse()
+    }
+}
+
+class QuizVisibilityTest {
+
+    private val caller = "caller-0001"
+    private val friend = "friend-0001"
+    private val stranger = "stranger-0001"
+    private val friends = setOf(friend)
+
+    private fun species() = either<ValidationErrors, List<QuizSpecies>> {
+        listOf(1L, 2L, 3L, 4L).map { QuizSpecies.of(it, emptyList()) }
+    }.getOrNull()!!
+
+    private fun registered(visibility: QuizVisibility, author: String): Quiz =
+        either<ValidationErrors, Quiz> {
+            val now = LocalDateTime.now()
+            UserRegisteredQuiz.of(
+                QuizId.generate(), "Flore".toNonEmptyString(), visibility, UserId.of(author), species(), now, now,
+            )
+        }.getOrNull()!!
+
+    @Test
+    fun `an editorial quiz is visible to anyone`() {
+        val quiz = either<ValidationErrors, Quiz> {
+            val now = LocalDateTime.now()
+            EditorialQuiz.of(QuizId.generate(), "Officiel".toNonEmptyString(), UserId.of("editor-0001"), species(), now, now)
+        }.getOrNull()!!
+        assertThat(quiz.isVisibleTo(caller, emptySet())).isTrue()
+    }
+
+    @Test
+    fun `a system generated quiz is never visible, not even to its recipient`() {
+        val quiz = either<ValidationErrors, Quiz> {
+            val now = LocalDateTime.now()
+            SystemGeneratedQuiz.of(QuizId.generate(), "Perso".toNonEmptyString(), UserId.of(caller), species(), now, now)
+        }.getOrNull()!!
+        assertThat(quiz.isVisibleTo(caller, friends)).isFalse()
+    }
+
+    @Test
+    fun `a global quiz of a stranger is visible`() {
+        assertThat(registered(QuizVisibility.GLOBAL, stranger).isVisibleTo(caller, friends)).isTrue()
+    }
+
+    @Test
+    fun `unlisted and private quizzes of a stranger are not visible`() {
+        assertThat(registered(QuizVisibility.UNLISTED, stranger).isVisibleTo(caller, friends)).isFalse()
+        assertThat(registered(QuizVisibility.PRIVATE, stranger).isVisibleTo(caller, friends)).isFalse()
+    }
+
+    @Test
+    fun `the author sees every visibility of their own quizzes`() {
+        QuizVisibility.entries.forEach { visibility ->
+            assertThat(registered(visibility, caller).isVisibleTo(caller, emptySet())).isTrue()
+        }
+    }
+
+    @Test
+    fun `a friend quiz is visible to an accepted friend only`() {
+        assertThat(registered(QuizVisibility.FRIEND, friend).isVisibleTo(caller, friends)).isTrue()
+        assertThat(registered(QuizVisibility.FRIEND, stranger).isVisibleTo(caller, friends)).isFalse()
+    }
+
+    @Test
+    fun `private and unlisted quizzes of a friend are not visible`() {
+        assertThat(registered(QuizVisibility.PRIVATE, friend).isVisibleTo(caller, friends)).isFalse()
+        assertThat(registered(QuizVisibility.UNLISTED, friend).isVisibleTo(caller, friends)).isFalse()
     }
 }

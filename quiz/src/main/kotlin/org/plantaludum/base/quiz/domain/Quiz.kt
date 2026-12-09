@@ -124,3 +124,18 @@ internal data class SystemGeneratedQuiz(
         )
     }
 }
+
+/**
+ * Whether [userId] may see this quiz. This is the same rule as the authorization group that the
+ * search ANDs onto every query: GLOBAL for anyone, the caller's own quizzes, and FRIEND quizzes
+ * of an accepted friend. A system-generated quiz is never listed, so it is never visible here,
+ * even to its recipient.
+ */
+internal fun Quiz.isVisibleTo(userId: String, friendIds: Set<String>): Boolean = when (this) {
+    is EditorialQuiz -> true
+    is UserRegisteredQuiz ->
+        visibility == QuizVisibility.GLOBAL ||
+            author.value == userId ||
+            (visibility == QuizVisibility.FRIEND && author.value in friendIds)
+    is SystemGeneratedQuiz -> false
+}

@@ -57,6 +57,22 @@ import org.plantaludum.common.application.pagination.PagedResult
 import org.plantaludum.common.types.ValidationErrors
 import org.plantaludum.common.types.toNonEmptyString
 import org.plantaludum.common.workflow.WorkflowError
+import assertk.assertions.isNotInstanceOf
+import org.plantaludum.base.quiz.application.port.`in`.UserQuizLikedEvent
+import org.plantaludum.base.quiz.domain.QuizVisibility
+import org.plantaludum.base.quiz.domain.SystemGeneratedQuiz
+import org.plantaludum.base.user.application.port.`in`.AreFriendsQuery
+import org.plantaludum.base.user.application.port.`in`.CancelFriendRequestCommand
+import org.plantaludum.base.user.application.port.`in`.FriendshipApi
+import org.plantaludum.base.user.application.port.`in`.FriendshipDtoOut
+import org.plantaludum.base.user.application.port.`in`.FriendshipStatusDto
+import org.plantaludum.base.user.application.port.`in`.FriendsRetrievedEvent
+import org.plantaludum.base.user.application.port.`in`.GetFriendsQuery
+import org.plantaludum.base.user.application.port.`in`.GetPendingFriendRequestsQuery
+import org.plantaludum.base.user.application.port.`in`.RemoveFriendCommand
+import org.plantaludum.base.user.application.port.`in`.RespondToFriendRequestCommand
+import org.plantaludum.base.user.application.port.`in`.SendFriendRequestCommand
+import org.plantaludum.common.application.error.ApplicationError
 import java.time.LocalDateTime
 
 private const val USER = "user-1234"
@@ -90,8 +106,58 @@ private class FakeFindUserQuizLikePort(
 }
 
 private class FakeUserQuizLikeEventPort : UserQuizLikeEventPort {
-    override suspend fun <T : UserQuizLikeEvent> handle(event: T): Either<WorkflowError, T> = Either.Right(event)
+    var liked: UserQuizLikedEvent? = null
+    override suspend fun <T : UserQuizLikeEvent> handle(event: T): Either<WorkflowError, T> {
+        if (event is UserQuizLikedEvent) liked = event
+        return Either.Right(event)
+    }
 }
+
+/** Only getFriends is used by the like workflow; [failing] simulates an outage of the user module. */
+private class LikeFakeFriendshipApi(
+    private val friendships: List<FriendshipDtoOut> = emptyList(),
+    private val failing: Boolean = false,
+) : FriendshipApi {
+    var getFriendsCalls = 0
+    override suspend fun getFriends(query: GetFriendsQuery): Either<ApplicationError, FriendsRetrievedEvent> {
+        getFriendsCalls++
+        return if (failing) Either.Left(ApplicationError.Unexpected(message = "user module down"))
+        else Either.Right(FriendsRetrievedEvent(friendships))
+    }
+    override suspend fun sendFriendRequest(command: SendFriendRequestCommand) = TODO()
+    override suspend fun respondToFriendRequest(command: RespondToFriendRequestCommand) = TODO()
+    override suspend fun cancelFriendRequest(command: CancelFriendRequestCommand) = TODO()
+    override suspend fun removeFriend(command: RemoveFriendCommand) = TODO()
+    override suspend fun getPendingFriendRequests(query: GetPendingFriendRequestsQuery) = TODO()
+    override suspend fun areFriends(query: AreFriendsQuery) = TODO()
+}
+
+private fun friendship(other: String, status: FriendshipStatusDto) = FriendshipDtoOut(
+    id = "f-$other", userA = USER, userB = other, requestedBy = USER, status = status,
+    createdAt = LocalDateTime.now(), respondedAt = null,
+)
+
+private fun registeredQuiz(visibility: QuizVisibility, author: String): Quiz =
+    either<ValidationErrors, Quiz> {
+        val now = LocalDateTime.now()
+        UserRegisteredQuiz.of(
+            QuizId.generate(), "Flore".toNonEmptyString(), visibility, UserId.of(author),
+            listOf(1L, 2L, 3L, 4L).map { QuizSpecies.of(it, emptyList()) }, now, now,
+        )
+    }.getOrNull()!!
+
+private fun systemQuiz(recipient: String): Quiz =
+    either<ValidationErrors, Quiz> {
+        val now = LocalDateTime.now()
+        SystemGeneratedQuiz.of(
+            QuizId.generate(), "Perso".toNonEmptyString(), UserId.of(recipient),
+            listOf(1L, 2L, 3L, 4L).map { QuizSpecies.of(it, emptyList()) }, now, now,
+        )
+    }.getOrNull()!!
+
+private fun existingLike(quiz: Quiz) = either<ValidationErrors, UserQuizLike> {
+    UserQuizLike(UserQuizLikeId.generate(), UserId.of(USER), QuizId.of(quiz.id.value), LocalDateTime.now())
+}.getOrNull()!!
 
 private class FakeFindUserQuizGamePort(private val games: List<UserQuizGame> = emptyList()) : FindUserQuizGamePort {
     override suspend fun findByUser(userId: String) = Either.Right(games)
@@ -221,7 +287,7 @@ class LikeQuizUseCaseTest {
     fun `likes a quiz`() {
         runBlocking {
             val quiz = sampleQuiz()
-            val result = LikeQuizUseCase(PlayFakeFindQuizPort(quiz), FakeFindUserQuizLikePort(), FakeUserQuizLikeEventPort())
+            val result = LikeQuizUseCase(PlayFakeFindQuizPort(quiz), FakeFindUserQuizLikePort(), FakeUserQuizLikeEventPort(), LikeFakeFriendshipApi())
                 .execute(LikeQuizCommand(USER, quiz.id.value))
             assertThat(result.isRight()).isTrue()
             assertThat((result as Either.Right).value.like.quizId).isEqualTo(quiz.id.value)
@@ -231,7 +297,7 @@ class LikeQuizUseCaseTest {
     @Test
     fun `fails to like a missing quiz`() {
         runBlocking {
-            val result = LikeQuizUseCase(PlayFakeFindQuizPort(null), FakeFindUserQuizLikePort(), FakeUserQuizLikeEventPort())
+            val result = LikeQuizUseCase(PlayFakeFindQuizPort(null), FakeFindUserQuizLikePort(), FakeUserQuizLikeEventPort(), LikeFakeFriendshipApi())
                 .execute(LikeQuizCommand(USER, QuizId.generate().value))
             assertThat((result as Either.Left).value).isInstanceOf(QuizNotFoundError::class)
         }
@@ -244,9 +310,116 @@ class LikeQuizUseCaseTest {
             val existing = either<ValidationErrors, UserQuizLike> {
                 UserQuizLike(UserQuizLikeId.generate(), UserId.of(USER), QuizId.of(quiz.id.value), LocalDateTime.now())
             }.getOrNull()!!
-            val result = LikeQuizUseCase(PlayFakeFindQuizPort(quiz), FakeFindUserQuizLikePort(existing = existing), FakeUserQuizLikeEventPort())
+            val result = LikeQuizUseCase(PlayFakeFindQuizPort(quiz), FakeFindUserQuizLikePort(existing = existing), FakeUserQuizLikeEventPort(), LikeFakeFriendshipApi())
                 .execute(LikeQuizCommand(USER, quiz.id.value))
             assertThat((result as Either.Left).value).isInstanceOf(QuizAlreadyLikedError::class)
+        }
+    }
+}
+
+class LikeQuizVisibilityTest {
+
+    private suspend fun like(
+        quiz: Quiz,
+        friendshipApi: LikeFakeFriendshipApi = LikeFakeFriendshipApi(),
+        existing: UserQuizLike? = null,
+        events: FakeUserQuizLikeEventPort = FakeUserQuizLikeEventPort(),
+    ) = LikeQuizUseCase(PlayFakeFindQuizPort(quiz), FakeFindUserQuizLikePort(existing = existing), events, friendshipApi)
+        .execute(LikeQuizCommand(USER, quiz.id.value))
+
+    @Test
+    fun `likes a global quiz of another author without resolving friends`() {
+        runBlocking {
+            val friendshipApi = LikeFakeFriendshipApi()
+            val result = like(registeredQuiz(QuizVisibility.GLOBAL, "author-1"), friendshipApi)
+            assertThat(result.isRight()).isTrue()
+            assertThat(friendshipApi.getFriendsCalls).isEqualTo(0)
+        }
+    }
+
+    @Test
+    fun `likes an own private quiz`() {
+        runBlocking {
+            assertThat(like(registeredQuiz(QuizVisibility.PRIVATE, USER)).isRight()).isTrue()
+        }
+    }
+
+    @Test
+    fun `likes a friend quiz of an accepted friend`() {
+        runBlocking {
+            val friendshipApi = LikeFakeFriendshipApi(listOf(friendship("friend-0001", FriendshipStatusDto.ACCEPTED)))
+            assertThat(like(registeredQuiz(QuizVisibility.FRIEND, "friend-0001"), friendshipApi).isRight()).isTrue()
+            assertThat(friendshipApi.getFriendsCalls).isEqualTo(1)
+        }
+    }
+
+    @Test
+    fun `refuses a friend quiz while the friend request is still pending`() {
+        runBlocking {
+            val friendshipApi = LikeFakeFriendshipApi(listOf(friendship("friend-0001", FriendshipStatusDto.PENDING)))
+            val result = like(registeredQuiz(QuizVisibility.FRIEND, "friend-0001"), friendshipApi)
+            assertThat((result as Either.Left).value).isInstanceOf(QuizNotFoundError::class)
+        }
+    }
+
+    @Test
+    fun `refuses private and unlisted quizzes of another author and does not persist`() {
+        runBlocking {
+            listOf(QuizVisibility.PRIVATE, QuizVisibility.UNLISTED).forEach { visibility ->
+                val events = FakeUserQuizLikeEventPort()
+                val result = like(registeredQuiz(visibility, "stranger-0001"), events = events)
+                assertThat((result as Either.Left).value).isInstanceOf(QuizNotFoundError::class)
+                assertThat(events.liked).isNull()
+            }
+        }
+    }
+
+    @Test
+    fun `refuses a system generated quiz, even for its recipient`() {
+        runBlocking {
+            val result = like(systemQuiz(USER))
+            assertThat((result as Either.Left).value).isInstanceOf(QuizNotFoundError::class)
+        }
+    }
+
+    @Test
+    fun `an invisible quiz gets the same error message as an unknown one`() {
+        runBlocking {
+            val quiz = registeredQuiz(QuizVisibility.PRIVATE, "stranger-0001")
+            val invisible = (like(quiz) as Either.Left).value
+            val unknown = (LikeQuizUseCase(PlayFakeFindQuizPort(null), FakeFindUserQuizLikePort(), FakeUserQuizLikeEventPort(), LikeFakeFriendshipApi())
+                .execute(LikeQuizCommand(USER, quiz.id.value)) as Either.Left).value
+            assertThat(invisible).isEqualTo(unknown)
+        }
+    }
+
+    @Test
+    fun `an existing like on a quiz that became invisible is still a conflict`() {
+        runBlocking {
+            val quiz = registeredQuiz(QuizVisibility.PRIVATE, "stranger-0001")
+            val result = like(quiz, existing = existingLike(quiz))
+            assertThat((result as Either.Left).value).isInstanceOf(QuizAlreadyLikedError::class)
+        }
+    }
+
+    @Test
+    fun `fails the like when the friends cannot be resolved`() {
+        runBlocking {
+            val events = FakeUserQuizLikeEventPort()
+            val result = like(registeredQuiz(QuizVisibility.FRIEND, "friend-0001"), LikeFakeFriendshipApi(failing = true), events = events)
+            assertThat(result.isLeft()).isTrue()
+            assertThat((result as Either.Left).value).isNotInstanceOf(QuizNotFoundError::class)
+            assertThat(events.liked).isNull()
+        }
+    }
+
+    @Test
+    fun `unliking stays possible whatever the visibility`() {
+        runBlocking {
+            val quiz = registeredQuiz(QuizVisibility.PRIVATE, "stranger-0001")
+            val result = UnlikeQuizUseCase(FakeFindUserQuizLikePort(existing = existingLike(quiz)), FakeUserQuizLikeEventPort())
+                .execute(UnlikeQuizCommand(USER, quiz.id.value))
+            assertThat(result.isRight()).isTrue()
         }
     }
 }

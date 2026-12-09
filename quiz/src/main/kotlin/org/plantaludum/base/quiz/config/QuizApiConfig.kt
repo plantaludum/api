@@ -72,8 +72,9 @@ class QuizApiConfig {
     findQuizPort: FindQuizPort,
     findUserQuizLikePort: FindUserQuizLikePort,
     quizLikeEventPort: UserQuizLikeEventPort,
+    friendshipApi: FriendshipApi,
   ): ModuleApiRegistration<UserQuizLikeApi> {
-    val likeQuizUseCase = LikeQuizUseCase(findQuizPort, findUserQuizLikePort, quizLikeEventPort)
+    val likeQuizUseCase = LikeQuizUseCase(findQuizPort, findUserQuizLikePort, quizLikeEventPort, friendshipApi)
     val unlikeQuizUseCase = UnlikeQuizUseCase(findUserQuizLikePort, quizLikeEventPort)
     val getLikedQuizzesUseCase = GetLikedQuizzesUseCase(findUserQuizLikePort)
 

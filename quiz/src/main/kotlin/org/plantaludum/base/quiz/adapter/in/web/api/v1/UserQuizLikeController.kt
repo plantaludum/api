@@ -38,7 +38,8 @@ class UserQuizLikeController(
     @Operation(
         operationId = "likeQuiz",
         summary = "Like a quiz",
-        description = "Records a like from the authenticated user on a quiz.",
+        description = "Records a like from the authenticated user on a quiz. Only a quiz the caller " +
+            "can see may be liked: GLOBAL, the caller's own, or FRIEND of an accepted friend.",
     )
     @ApiResponse(
         responseCode = "201",
@@ -48,6 +49,11 @@ class UserQuizLikeController(
     @ApiResponse(
         responseCode = "409",
         description = "The quiz is already liked.",
+        content = [Content(schema = Schema(implementation = ApplicationError::class))],
+    )
+    @ApiResponse(
+        responseCode = "404",
+        description = "No quiz with this id is visible to the caller (unknown or not visible).",
         content = [Content(schema = Schema(implementation = ApplicationError::class))],
     )
     @PostMapping(V1QuizPaths.LIKE_QUIZ)
@@ -77,7 +83,9 @@ class UserQuizLikeController(
     @Operation(
         operationId = "getLikedQuizzes",
         summary = "List liked quizzes",
-        description = "Returns the likes the authenticated user has placed on quizzes.",
+        description = "Returns the raw list of likes the authenticated user has placed on quizzes: " +
+            "not paginated, without quiz payload, order not guaranteed. To browse liked quizzes, " +
+            "use the quiz search with `liked=true`.",
     )
     @ApiResponse(
         responseCode = "200",

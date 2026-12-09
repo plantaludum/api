@@ -84,4 +84,9 @@ open class BaseWebTest {
       .contentType(ContentType.JSON)
       .body(body)
       .post(path)
+
+  protected fun delete(path: String, token: String? = null): Response =
+    RestAssured.given().baseUri("http://localhost:$port").apply {
+      token?.let { header("Authorization", "Bearer $it") }
+    }.delete(path)
 }

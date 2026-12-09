@@ -3,6 +3,7 @@ package org.plantaludum.base.quiz.application.workflows.like
 import org.plantaludum.base.quiz.application.workflows.mapQuizDomainError
 import org.plantaludum.base.quiz.application.workflows.QUIZ_ALREADY_LIKED_CODE
 import org.plantaludum.base.quiz.application.workflows.QUIZ_NOT_FOUND_CODE
+import org.plantaludum.base.quiz.application.workflows.acceptedFriendIds
 
 import arrow.core.Either
 import arrow.core.raise.either
@@ -13,9 +14,14 @@ import org.plantaludum.base.quiz.application.port.`in`.UserQuizLikedEvent
 import org.plantaludum.base.quiz.application.port.out.like.FindUserQuizLikePort
 import org.plantaludum.base.quiz.application.port.out.FindQuizPort
 import org.plantaludum.base.quiz.application.port.out.like.UserQuizLikeEventPort
+import org.plantaludum.base.quiz.domain.Quiz
+import org.plantaludum.base.quiz.domain.QuizVisibility
+import org.plantaludum.base.quiz.domain.UserRegisteredQuiz
+import org.plantaludum.base.quiz.domain.isVisibleTo
 import org.plantaludum.base.quiz.domain.like.UserQuizLike
 import org.plantaludum.base.quiz.domain.like.UserQuizLikeId
 import org.plantaludum.base.user.UserId
+import org.plantaludum.base.user.application.port.`in`.FriendshipApi
 import org.plantaludum.common.application.error.ApplicationError
 import org.plantaludum.common.application.error.toApplicationUseCaseEither
 import org.plantaludum.common.types.ValidationErrors
@@ -34,11 +40,12 @@ internal class LikeQuizUseCase(
     private val findQuizPort: FindQuizPort,
     private val findUserQuizLikePort: FindUserQuizLikePort,
     private val quizLikeEventPort: UserQuizLikeEventPort,
+    private val friendshipApi: FriendshipApi,
 ) {
 
     private val useCase = useCase<LikeQuizRequest> {
         startWith { request -> Either.Right(LikeState(request.userId, request.quizId)) }
-        then(BuildLikeStep("build-like", findQuizPort, findUserQuizLikePort))
+        then(BuildLikeStep("build-like", findQuizPort, findUserQuizLikePort, friendshipApi))
         then(PersistLikeStep("persist-like", quizLikeEventPort))
     }
 
@@ -57,21 +64,40 @@ internal class LikeQuizUseCase(
         override val id: String,
         private val findQuizPort: FindQuizPort,
         private val findUserQuizLikePort: FindUserQuizLikePort,
+        private val friendshipApi: FriendshipApi,
     ) : UseCaseWorkflow<LikeState, LikeBuiltState>() {
 
         override suspend fun executeWorkflow(
             input: LikeState,
             context: WorkflowContext,
         ): Either<UseCaseError, WorkflowResult<LikeBuiltState>> = either {
-            findQuizPort.findById(input.quizId).toUseCaseEither().bind()
-                ?: raise(UseCaseError.DomainError(QUIZ_NOT_FOUND_CODE, "No quiz found for id ${input.quizId}"))
+            val notFound = UseCaseError.DomainError(QUIZ_NOT_FOUND_CODE, "No quiz found for id ${input.quizId}")
+            val quiz = findQuizPort.findById(input.quizId).toUseCaseEither().bind() ?: raise(notFound)
 
+            // Checked before visibility so that a repeated like stays a 409, even on a quiz that
+            // has become invisible since: clients treat that 409 as a successful toggle.
             val existing = findUserQuizLikePort.findByUserAndQuiz(input.userId, input.quizId).toUseCaseEither().bind()
             if (existing != null) {
                 raise(UseCaseError.DomainError(QUIZ_ALREADY_LIKED_CODE, "This quiz is already liked"))
             }
+            // An invisible quiz gets the same error as an unknown id, so that its existence is not revealed.
+            if (!quiz.isVisibleTo(input.userId, friendIdsNeededFor(quiz, input.userId).bind())) raise(notFound)
             val like = buildLike(input.userId, input.quizId).bind()
             WorkflowResult(state = LikeBuiltState(like), context = context)
+        }
+
+        /**
+         * Friends only matter for a FRIEND quiz of another author, so the friendship lookup runs
+         * only then. A failed lookup fails the like: falling back to "no friends" would hide an
+         * outage, and falling back to "visible" would widen authorization.
+         */
+        private suspend fun friendIdsNeededFor(quiz: Quiz, userId: String): Either<UseCaseError, Set<String>> {
+            val needsFriends = quiz is UserRegisteredQuiz &&
+                quiz.visibility == QuizVisibility.FRIEND &&
+                quiz.author.value != userId
+            if (!needsFriends) return Either.Right(emptySet())
+            return acceptedFriendIds(friendshipApi, userId)
+                .mapLeft { UseCaseError.ExecutionError("Could not resolve the friends of $userId: ${it.message}") }
         }
 
         private fun buildLike(userId: String, quizId: String): Either<UseCaseError, UserQuizLike> =

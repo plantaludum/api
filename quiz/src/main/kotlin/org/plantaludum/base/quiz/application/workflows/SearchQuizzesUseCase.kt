@@ -16,9 +16,7 @@ import org.plantaludum.base.quiz.application.port.out.QuizSearchCriteria
 import org.plantaludum.base.quiz.domain.Quiz
 import org.plantaludum.base.quiz.domain.UserRegisteredQuiz
 import org.plantaludum.base.user.application.port.`in`.FriendshipApi
-import org.plantaludum.base.user.application.port.`in`.FriendshipStatusDto
 import org.plantaludum.base.user.application.port.`in`.FindUserIdsByNameQuery
-import org.plantaludum.base.user.application.port.`in`.GetFriendsQuery
 import org.plantaludum.base.user.application.port.`in`.GetUsernamesQuery
 import org.plantaludum.base.user.application.port.`in`.UserProfileApi
 import org.plantaludum.common.logging.LoggerDelegate
@@ -50,7 +48,7 @@ internal class SearchQuizzesUseCase(
   }
 
   suspend fun execute(query: SearchQuizzesQuery): Either<ApplicationError, QuizzesSearchedEvent> {
-    val friendIds = resolveFriendIds(query.callerId).fold({ return Either.Left(it) }, { it })
+    val friendIds = acceptedFriendIds(friendshipApi, query.callerId).fold({ return Either.Left(it) }, { it })
     val nameAuthors = resolveAuthorsMatchingName(query.name).fold({ return Either.Left(it) }, { it })
     val criteria = query.toCriteria(friendIds, nameAuthors)
     val page = useCase.executeProjected(
@@ -106,16 +104,6 @@ internal class SearchQuizzesUseCase(
     if (taxonIds.isEmpty()) return emptyMap()
     return observationApi.getPreviewImagesForTaxa(GetPreviewImagesForTaxaQuery(taxonIds))
       .fold({ emptyMap() }, { it.previews })
-  }
-
-  private suspend fun resolveFriendIds(callerId: String?): Either<ApplicationError, Set<String>> {
-    if (callerId == null) return Either.Right(emptySet())
-    return friendshipApi.getFriends(GetFriendsQuery(callerId)).map { event ->
-      event.friends
-        .filter { it.status == FriendshipStatusDto.ACCEPTED }
-        .map { if (it.userA == callerId) it.userB else it.userA }
-        .toSet()
-    }
   }
 
   private fun SearchQuizzesQuery.toCriteria(friendIds: Set<String>, nameAuthors: Set<String>) = QuizSearchCriteria(
