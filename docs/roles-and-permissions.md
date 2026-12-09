@@ -79,6 +79,43 @@ fun getUserInfo(@CurrentUser user: AuthenticatedUser) = user
 around Spring Security's `@AuthenticationPrincipal`; the principal is
 already the `AuthenticatedUser` built in step 4 above.
 
+## Quiz favorites (likes)
+
+The server says "like", the product says "favorite": a favorite of a signed-in
+user is a server-side like. The equivalence is defined once in
+`specs/EXP-05-quiz-favoris/spec.md` (FR-002); this section only lists the rules.
+
+| Endpoint | Access | Notes |
+|---|---|---|
+| `POST /api/v1/quiz-likes` | role `USER` | `201` created, `409 QUIZ_ALREADY_LIKED`, `404 QUIZ_NOT_FOUND` |
+| `DELETE /api/v1/quiz-likes/{quizId}` | role `USER` | `204` removed, `404 QUIZ_LIKE_NOT_FOUND` |
+| `GET /api/v1/quiz-likes` | role `USER` | raw list of the caller's likes, not paginated, order not guaranteed |
+| `GET /api/v1/quizzes/search?liked=true` | public route, but `liked` needs a token | `401` without a token |
+
+`UserQuizLikeController` carries `@PreAuthorize(HasRole.USER)`; an anonymous
+call gets `401` from the `.authenticated()` rule of `SecurityConfig`. There is
+no anonymous favorite on the server: the mobile app keeps those locally.
+
+**A like is bounded by visibility.** A user can like a quiz only if the search
+would show it to them: a `GLOBAL` quiz, one of their own quizzes (any
+visibility), or a `FRIEND` quiz of an accepted friend. Everything else,
+including an `UNLISTED` quiz of another user and a `SYSTEM_GENERATED` quiz,
+answers `404 QUIZ_NOT_FOUND` with the same message as an unknown id, so the
+existence of the quiz is not revealed. Order of the checks: unknown id (`404`),
+then already liked (`409`, even if the quiz is no longer visible), then
+visibility (`404`). Removing a like is always allowed.
+
+**The liked search.** `GET /api/v1/quizzes/search` stays `permitAll`, but
+`liked=true` and `sort=LIKED_AT` require an authenticated caller: `401` with
+`WWW-Authenticate: Bearer` otherwise. `sort=LIKED_AT` without `liked=true` is a
+`400`. The identity check comes first, so an anonymous `sort=LIKED_AT` gets
+`401`, not `400`. The `liked` predicate is ANDed with the visibility group, so
+a liked quiz that is no longer visible is not listed.
+
+No schema change backs these rules: `quiz_like` and its unique key
+`(user_id, quiz_id)` already existed, so `docs/liquibase-notes.md` is
+unchanged.
+
 ## Adding a new role
 
 1. Add the name to the `Role` enum in `user-api`.

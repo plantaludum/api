@@ -15,13 +15,37 @@ the API's [OpenAPI specification](http://localhost:8080/v3/api-docs) with
 - **Bearer auth built in** — supply a token provider and the client attaches the
   Keycloak-issued `Authorization` header automatically.
 
-Coordinates: `org.plantaludum:plantaludum-api-kotlin-sdk:0.4.0`
+Coordinates: `org.plantaludum:plantaludum-api-kotlin-sdk:0.5.0`
 (published to the [`plantaludum/api`](https://github.com/plantaludum/api) GitHub
 Packages registry).
 
 Everything related to the SDK lives in this `sdk/` directory — it is a standalone
 Gradle build nested inside the (Maven-based) `api` repository and does not interact
 with the application's `pom.xml`.
+
+## Version 0.5.0 — additive (EXP-05)
+
+0.5.0 is **additive**: a 0.4.0 client keeps working against the 0.5.0 API, because
+it never sends the new values.
+
+- `GET /api/v1/quizzes/search` gains an optional `liked` boolean (default
+  `false`): only the quizzes the caller has liked, still bounded by visibility.
+  It requires an authenticated caller (`401` otherwise).
+- `SortSearchQuizzes` gains **`LIKED_AT`** (when the caller liked the quiz). It is
+  only accepted with `liked=true` (`400` otherwise; an anonymous caller gets `401`
+  first) and is the default order of a `liked=true` search, even with `name`.
+  Ties: `created_at` in the same direction, then `id` ascending.
+- `POST /api/v1/quiz-likes` documents `404` for a quiz the caller cannot see; the
+  raw `GET /api/v1/quiz-likes` list is documented as unordered. No response model
+  changes.
+
+Server vocabulary stays "like" (`QuizLikesApi`); the product calls it "favorite".
+The equivalence is defined once in `specs/EXP-05-quiz-favoris/spec.md` (FR-002).
+
+Publishing: `sdk/build.gradle.kts` still carries `0.4.0`; `scripts/release.sh
+minor` bumps it to `0.5.0` and tags `sdk-v0.5.0`. Run it from `main` after the API
+merge. Deploy the API before shipping an app built on 0.5.0: an older API ignores
+`liked` and rejects `LIKED_AT`.
 
 ## Version 0.4.0 — additive (EXP-02C)
 
@@ -104,7 +128,7 @@ dependencyResolutionManagement {
 ```toml
 # gradle/libs.versions.toml
 [versions]
-plantaludum-sdk = "0.4.0"
+plantaludum-sdk = "0.5.0"
 
 [libraries]
 plantaludum-sdk = { module = "org.plantaludum:plantaludum-api-kotlin-sdk", version.ref = "plantaludum-sdk" }
@@ -124,8 +148,8 @@ kotlin {
 
 > If your Android Gradle setup reports `no matching variant … required
 > androidJvm, found jvm`, add the JVM artifact explicitly in
-> `androidMain.dependencies { implementation("org.plantaludum:plantaludum-api-kotlin-sdk-jvm:0.4.0") }`
-> and keep the native variant in `iosMain.dependencies { implementation("org.plantaludum:plantaludum-api-kotlin-sdk:0.4.0") }`.
+> `androidMain.dependencies { implementation("org.plantaludum:plantaludum-api-kotlin-sdk-jvm:0.5.0") }`
+> and keep the native variant in `iosMain.dependencies { implementation("org.plantaludum:plantaludum-api-kotlin-sdk:0.5.0") }`.
 
 ### Plain JVM (Gradle)
 
@@ -142,7 +166,7 @@ repositories {
 }
 
 dependencies {
-    implementation("org.plantaludum:plantaludum-api-kotlin-sdk:0.4.0")
+    implementation("org.plantaludum:plantaludum-api-kotlin-sdk:0.5.0")
 }
 ```
 
@@ -154,7 +178,7 @@ Maven does not read Gradle module metadata, so depend on the **`-jvm`** artifact
 <dependency>
     <groupId>org.plantaludum</groupId>
     <artifactId>plantaludum-api-kotlin-sdk-jvm</artifactId>
-    <version>0.4.0</version>
+    <version>0.5.0</version>
 </dependency>
 ```
 
@@ -192,8 +216,8 @@ dependencyResolutionManagement {
 ```
 
 > Tip: to make local builds unmistakable and avoid clashing with a real release,
-> override the version when publishing — `./gradlew publishToMavenLocal -PreleaseVersion=0.4.0-LOCAL`
-> — and point the consumer at `0.4.0-LOCAL`. Re-run after each regeneration; the
+> override the version when publishing — `./gradlew publishToMavenLocal -PreleaseVersion=0.5.0-LOCAL`
+> — and point the consumer at `0.5.0-LOCAL`. Re-run after each regeneration; the
 > consumer picks up the new jar on its next build.
 
 ### Option B — Gradle composite build (`includeBuild`) — recommended while iterating
@@ -215,7 +239,7 @@ Keep declaring the dependency exactly as in production:
 
 ```kotlin
 commonMain.dependencies {
-    implementation("org.plantaludum:plantaludum-api-kotlin-sdk:0.4.0")
+    implementation("org.plantaludum:plantaludum-api-kotlin-sdk:0.5.0")
     // or implementation(libs.plantaludum.sdk)
 }
 ```
