@@ -240,3 +240,8 @@ Rollback : revert du code (aucune donnée ni schéma modifiés) ; un SDK publié
 - **Curls §2 rejoués sur `:8081` avec de vrais jetons** (`dev-user-a`/`dev-user-b`) : anonymes 401 ×6 ; like 201, rejoué 409 ; like `PRIVATE` de B 404 ; quiz inconnu 404 ; B like son `PRIVATE` 201 ; liste brute 200 ; `liked=true&sort=LIKED_AT` 200 ordonné (like le plus récent d'abord) ; `sort=LIKED_AT` sans `liked` 400 ; unlike 204, rejoué 404 ; aucun `isLiked`. Avant correctif : `GET`/`POST /quiz-likes` 403. Likes de test nettoyés ; reste le quiz `PRIVATE` « EXP05 curl privé B » de `dev-user-b` et son like.
 - `mvn clean test` : **446** tests, 0 échec.
 
+## Validation et clôture (2026-12-09)
+
+- **Validé par l'utilisateur le 2026-12-09, scénarios partiellement rejoués, accord explicite** : « Je n'ai pas tout testé, mais je valide, tu peux merge […]. La feature est terminée. » Les scénarios non rejoués sont couverts par les tests automatisés, pas par une validation manuelle.
+- Merge en fast-forward de `feat/exp-05-quiz-favoris` sur `main` (habitude du dépôt : historique linéaire, branche feature conservée), push `origin/main`, puis T265 (`release.sh minor` ⇒ `sdk-v0.5.0`). Résultats consignés ci-dessous après la publication.
+
