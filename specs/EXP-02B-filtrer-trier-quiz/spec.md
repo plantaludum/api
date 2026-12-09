@@ -170,3 +170,9 @@
 - L'invariant « aucun nom d'auteur exposé » est **levé** : `QuizDtoOut` porte un champ plat nullable **`authorName`** (`username` de l'auteur), rempli seulement si `includeAuthor=true` (search **et** feed) pour un quiz `USER_REGISTERED` dont l'auteur est connu du miroir local `user_profile` ; **null** pour `EDITORIAL` et `SYSTEM_GENERATED`. SDK 0.4.0, montée additive.
 - `name` matche aussi le `username` de l'auteur ; un tri explicite (`POPULARITY`, `PLANT_COUNT`, …) s'applique à l'union titre ∪ auteur, autorisations inchangées.
 - Détail : `specs/EXP-02C-rechercher-quiz-par-auteur/`.
+
+## Révision — flow-back EXP-05 (2026-12-09, PLANT-18/PLANT-53)
+
+- `liked` rejoint les filtres de la branche SQL native (`sqlFilter`, prédicat `EXISTS` sur `quiz_like`, ANDé à l'autorisation) ; le chemin Criteria est inchangé.
+- `QuizSortField` gagne **`LIKED_AT`** (seulement avec `liked=true`, 400 sinon, 401 anonyme d'abord) ; départage commun `created_at` même direction puis `id ASC`. `POPULARITY`/`PLANT_COUNT` se combinent à `liked` sans changement. SDK 0.5.0 additif.
+- Détail : `specs/EXP-05-quiz-favoris/`.

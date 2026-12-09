@@ -134,9 +134,9 @@
 - [x] Contrat : anti-dérive enum (`LIKED_AT`) + paramètre `liked` booléen optionnel défaut `false` — plan §E.3
 - [x] Web : premier test d'intégration du contrôleur like (`QuizLikeTest`) — plan §F
 - [x] Archi : `DependencyRuleTests` sans modification — plan §F
-- [ ] **Aucun test automatisé de performance** : SC-006 repose sur un `EXPLAIN` manuel consigné (assumé, volume MVP)
+- [x] **Aucun test automatisé de performance** : SC-006 repose sur un `EXPLAIN` manuel — **consigné le 2026-12-09** dans `tasks.md` §Implémentation (aucun index, volume MVP)
 - [ ] **Publication SDK non automatisable** : gate manuelle `release.sh minor` + go utilisateur (assumé)
-- [ ] **A-5** : aucun test/guard planifié pour un appel de module `sort=LIKED_AT` **sans** `liked` (le 400 n'est porté que par le web) — voir §8
+- [x] **A-5** : résolu en implémentation (2026-12-09) — garde de module `LIKED_AT` sans `liked` ⇒ page vide dans `QuizPersistenceAdapter.search`, testée par `QuizPersistenceAdapterArrowContractTest` (tasks T258/T259)
 
 ### 8. Défauts constatés
 

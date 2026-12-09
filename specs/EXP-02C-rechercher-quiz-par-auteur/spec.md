@@ -237,3 +237,8 @@ Le module `user` maintient `user_profile` (id Keycloak + `username`) de sorte qu
 - Maquette Figma v3 (guide, pas interface finale) : page `0:1` Maquette, composant « Quiz Card », variante **`Style=Full` (97:3036)** — ligne auteur = icône `circle-user-round` + nom (mobile).
 - Constitution : `.specify/memory/constitution.md` (Liquibase + rollbacks, jamais au boot ; OpenAPI+SDK régénérés ensemble ; SDK publié avant validation mobile ; frontières de modules ; tests/flow-back).
 - claude-mem : observations des phases specify/clarify/plan.
+
+## Révision — flow-back EXP-05 (2026-12-09, PLANT-18/PLANT-53)
+
+- `liked=true` se combine à la recherche par titre ou auteur (`name`) et à `includeAuthor` ; l'ordre reste alors `LIKED_AT DESC` (il prime sur la pertinence). `authorName` et la règle « officiel sans nom » sont inchangés.
+- Détail : `specs/EXP-05-quiz-favoris/`.

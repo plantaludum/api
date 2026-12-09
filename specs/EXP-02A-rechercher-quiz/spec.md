@@ -243,3 +243,8 @@ Un développeur vérifie sur un jeu réaliste que le filtrage par titre peut uti
 - Ordre sans `sort` : correspondances titre d'abord (`ts_rank`), puis correspondances auteur seul par `created_at DESC, id ASC`. Sans auteur correspondant, le SQL est identique à celui de cette spec (« pres fleur » inchangé, testé).
 - La tokenisation SQL de cette tranche est désormais la **source unique** `common.persistence.FullTextSearch`, partagée avec le miroir des profils (refactor neutre).
 - Détail : `specs/EXP-02C-rechercher-quiz-par-auteur/` (spec, plan, tasks).
+
+## Révision — flow-back EXP-05 (2026-12-09, PLANT-18/PLANT-53)
+
+- `GET /api/v1/quizzes/search` accepte un filtre booléen **`liked`** (défaut `false`, identité requise, 401 sinon) : seuls les quiz likés par l'appelant, ANDés au groupe d'autorisation. Avec `liked=true` et sans `sort`, l'ordre est **`LIKED_AT DESC`, y compris avec `name`** : la pertinence FTS ne s'applique pas à la liste des favoris. Sans `liked`, la recherche par mots et sa pertinence sont inchangées.
+- Détail : `specs/EXP-05-quiz-favoris/`.
