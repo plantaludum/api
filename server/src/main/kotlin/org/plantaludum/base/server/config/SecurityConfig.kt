@@ -38,8 +38,12 @@ class SecurityConfig(
         .requestMatchers("/api/test/**").permitAll()
         // Public quiz discovery: search is visibility-scoped in the query itself (anonymous -> GLOBAL
         // only), so it's safe unauthenticated. Must precede the /api/** rule (matched top-down).
-        // NB: GET /api/v1/quizzes/{id} is deliberately NOT opened — it has no visibility scoping.
         .requestMatchers(HttpMethod.GET, "/api/v1/quizzes/search").permitAll()
+        // Public quiz detail: the use case applies the single-quiz read rule (anonymous -> GLOBAL
+        // and official only) and answers 404 for an unreadable quiz. GET /api/v1/quizzes/{id} has
+        // the same rule since EXP-04 but stays authenticated: no client needs it anonymously, the
+        // detail is the public read. Must precede the /api/** rule (matched top-down).
+        .requestMatchers(HttpMethod.GET, "/api/v1/quizzes/*/detail").permitAll()
         // Public feed: like search, the query is visibility-scoped (anonymous -> GLOBAL only), so
         // it's safe unauthenticated. Must precede the /api/** rule (matched top-down).
         .requestMatchers(HttpMethod.GET, "/api/v1/feed").permitAll()

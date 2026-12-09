@@ -23,6 +23,32 @@ Everything related to the SDK lives in this `sdk/` directory — it is a standal
 Gradle build nested inside the (Maven-based) `api` repository and does not interact
 with the application's `pom.xml`.
 
+## Version 0.6.0 — additive (EXP-04)
+
+0.6.0 is **additive**: a 0.5.0 client keeps working against the 0.6.0 API. No
+existing model changes.
+
+- New `QuizzesApi.getQuizDetail(id)` (`GET /api/v1/quizzes/{id}/detail`), public:
+  the quiz, its author name, and per species its names, an `observationsStatus`
+  and up to three observations (`QuizDetailDtoOut`, `QuizDetailSpeciesDtoOut`,
+  `SpeciesObservationDtoOut`, `SpeciesImageDtoOut`). Each observation carries one
+  reusable image with its credit, `eventDate`, an optional local `eventTime`
+  (`HH:mm:ss`), `countryCode` (localise the name on the client), `locality` (source
+  language) and `institutionCode`. No source URL, no author or recipient id.
+- `observationsStatus` is `READY`, `PENDING` (images are being fetched from GBIF:
+  call again a few seconds later) or `UNAVAILABLE`. An unknown future value decodes
+  as `UNKNOWN_DEFAULT_OPEN_API`; treat it as `UNAVAILABLE`.
+- `404` for an unknown quiz **or** a quiz the caller may not read (same body).
+  `getQuiz` (authenticated) follows the same visibility rule since 0.6.0.
+
+Publishing: **not published, deferred until the app ships** (same decision as
+0.5.0). `sdk/build.gradle.kts` still carries `0.5.0`; the mobile app declares
+`0.6.0` and builds this source through `includeBuild("../api/sdk")`. When
+publishing, tag 0.5.0 by hand first (see below), then `scripts/release.sh minor`
+produces `0.6.0`. Deploy the EXP-04 API (with its `observation-3`/`observation-4`
+migration) before shipping an app built on 0.6.0: an older API has no detail
+endpoint.
+
 ## Version 0.5.0 — additive (EXP-05)
 
 0.5.0 is **additive**: a 0.4.0 client keeps working against the 0.5.0 API, because

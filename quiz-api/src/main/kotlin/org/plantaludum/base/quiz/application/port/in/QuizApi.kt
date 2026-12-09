@@ -19,6 +19,9 @@ import java.time.LocalDateTime
  */
 data class GetQuizWithIdQuery(val quizId: String, val callerId: String? = null) : Query
 
+/** Same visibility rule and same 404 as [GetQuizWithIdQuery]; [callerId] is null for an anonymous caller. */
+data class GetQuizDetailQuery(val quizId: String, val callerId: String?) : Query
+
 data class CreateQuizCommand(
     val authorId: String,
     val quizDto: CreateQuizDtoIn,
@@ -90,6 +93,10 @@ data class QuizRetrievedEvent(
     val quizDto: QuizDtoOut,
 ) : AppEvent(), QuizEvent
 
+data class QuizDetailRetrievedEvent(
+    val detail: QuizDetailDtoOut,
+) : AppEvent(), QuizEvent
+
 data class QuizzesSearchedEvent(
     val result: PagedResult<QuizDtoOut>,
 ) : AppEvent(), QuizEvent
@@ -108,4 +115,10 @@ interface QuizApi {
     suspend fun getQuizWithId(query: GetQuizWithIdQuery): Either<ApplicationError, QuizRetrievedEvent>
     suspend fun createQuiz(command: CreateQuizCommand): Either<ApplicationError, QuizCreatedEvent>
     suspend fun searchQuizzes(query: SearchQuizzesQuery): Either<ApplicationError, QuizzesSearchedEvent>
+
+    /**
+     * The quiz detail: the quiz with, per species, its names and up to three observations to
+     * show. May fetch the media of a registered species from GBIF, bounded in time.
+     */
+    suspend fun getQuizDetail(query: GetQuizDetailQuery): Either<ApplicationError, QuizDetailRetrievedEvent>
 }

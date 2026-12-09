@@ -1,6 +1,8 @@
 package org.plantaludum.base.quiz.application.port.`in`
 
 import io.swagger.v3.oas.annotations.media.Schema
+import org.plantaludum.base.observation.application.port.`in`.ObservationsAvailability
+import org.plantaludum.base.observation.application.port.`in`.SpeciesObservationDtoOut
 import org.plantaludum.base.observation.application.port.`in`.MediaDtoOut
 import org.plantaludum.base.taxon.application.port.`in`.ClassificationDtoOut
 import java.time.LocalDateTime
@@ -140,4 +142,48 @@ data class QuizTaxonDtoOut(
         example = "Pâquerette",
     )
     val vernacularName: String? = null,
+)
+@Schema(
+    description = "A quiz as the detail screen shows it: its species with names and up to three " +
+        "observations each. No author or recipient id is exposed.",
+)
+data class QuizDetailDtoOut(
+    @get:Schema(description = "Unique quiz id.", example = "8a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d")
+    val id: String,
+    @get:Schema(description = "Display name of the quiz.", example = "Wildflowers of the Alps")
+    val name: String,
+    val type: QuizType,
+    @get:Schema(description = "Visibility of the quiz.", example = "GLOBAL")
+    val visibility: String,
+    @get:Schema(
+        description = "Username of the author of a USER_REGISTERED quiz; null when unknown, and always " +
+            "null for EDITORIAL and SYSTEM_GENERATED quizzes.",
+        nullable = true,
+    )
+    val authorName: String?,
+    @get:Schema(description = "Creation timestamp.")
+    val createdAt: LocalDateTime,
+    @get:Schema(description = "Species of the quiz, in the quiz order.")
+    val species: List<QuizDetailSpeciesDtoOut>,
+)
+
+@Schema(description = "One species of a quiz detail.")
+data class QuizDetailSpeciesDtoOut(
+    @get:Schema(description = "Taxon id of the species.", example = "5357013")
+    val taxonId: Long,
+    @get:Schema(description = "Scientific name; null when the taxon is not registered.", nullable = true, example = "Lotus corniculatus")
+    val scientificName: String?,
+    @get:Schema(
+        description = "Preferred French vernacular name; null when none is known. Clients fall back to the scientific name.",
+        nullable = true,
+        example = "Lotier corniculé",
+    )
+    val vernacularName: String?,
+    @get:Schema(
+        description = "READY: observations are served. PENDING: images are being fetched from GBIF, ask " +
+            "again in a few seconds. UNAVAILABLE: nothing to show, and asking again soon will not change that.",
+    )
+    val observationsStatus: ObservationsAvailability,
+    @get:Schema(description = "At most three observations, pinned ones first; one displayable image each.")
+    val observations: List<SpeciesObservationDtoOut>,
 )

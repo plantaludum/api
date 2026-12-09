@@ -25,6 +25,7 @@ package org.plantaludum.api.sdk.api
 
 import org.plantaludum.api.sdk.model.ApplicationError
 import org.plantaludum.api.sdk.model.CreateQuizDtoIn
+import org.plantaludum.api.sdk.model.QuizDetailDtoOut
 import org.plantaludum.api.sdk.model.QuizDtoOut
 import org.plantaludum.api.sdk.model.QuizSearchPageDtoOut
 
@@ -92,7 +93,7 @@ open class QuizzesApi : ApiClient {
 
     /**
      * Get a quiz by id
-     * Returns a single quiz with its species.
+     * Returns a single quiz with its species, if the caller may read it: GLOBAL and official quizzes, the caller&#39;s own quizzes, FRIEND quizzes of an accepted friend and system-generated quizzes assigned to the caller. Requires authentication; the public read of a quiz is getQuizDetail.
      * @param id Id of the quiz.
      * @return QuizDtoOut
      */
@@ -110,6 +111,39 @@ open class QuizzesApi : ApiClient {
         val localVariableConfig = RequestConfig<kotlin.Any?>(
             RequestMethod.GET,
             "/api/v1/quizzes/{id}".replace("{" + "id" + "}", "$id"),
+            query = localVariableQuery,
+            headers = localVariableHeaders,
+            requiresAuthentication = false,
+        )
+
+        return request(
+            localVariableConfig,
+            localVariableBody,
+            localVariableAuthNames
+        ).wrap()
+    }
+
+
+    /**
+     * Get the detail of a quiz
+     * Public read of a quiz for its detail screen: the quiz, its author name, and per species its names and up to three observations, each with one reusable image, the date, the local time, the country code, the place name and the publishing institution. Bounded by visibility: GLOBAL and official quizzes for anyone, plus, for a signed-in caller, their own quizzes, FRIEND quizzes of an accepted friend and system-generated quizzes assigned to them. A species whose images are still being fetched is PENDING: call again a few seconds later.
+     * @param id Id of the quiz.
+     * @return QuizDetailDtoOut
+     */
+    @Suppress("UNCHECKED_CAST")
+    open suspend fun getQuizDetail(id: kotlin.String): HttpResponse<QuizDetailDtoOut> {
+
+        val localVariableAuthNames = listOf<String>()
+
+        val localVariableBody = 
+            io.ktor.client.utils.EmptyContent
+
+        val localVariableQuery = mutableMapOf<String, List<String>>()
+        val localVariableHeaders = mutableMapOf<String, String>()
+
+        val localVariableConfig = RequestConfig<kotlin.Any?>(
+            RequestMethod.GET,
+            "/api/v1/quizzes/{id}/detail".replace("{" + "id" + "}", "$id"),
             query = localVariableQuery,
             headers = localVariableHeaders,
             requiresAuthentication = false,

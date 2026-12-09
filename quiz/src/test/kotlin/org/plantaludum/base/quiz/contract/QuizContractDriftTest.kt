@@ -5,6 +5,7 @@ import assertk.assertions.isEqualTo
 import assertk.assertions.isFalse
 import com.fasterxml.jackson.databind.ObjectMapper
 import org.junit.jupiter.api.Test
+import org.plantaludum.base.observation.application.port.`in`.ObservationsAvailability
 import org.plantaludum.base.quiz.application.port.`in`.QuizSortField
 import org.plantaludum.base.quiz.application.port.`in`.QuizType
 import java.nio.file.Files
@@ -118,5 +119,40 @@ class QuizContractDriftTest {
         val schema = liked["schema"] as Map<String, Any?>
         assertThat(schema["type"]).isEqualTo("boolean")
         assertThat(schema["default"]).isEqualTo(false)
+    }
+
+    @Suppress("UNCHECKED_CAST")
+    private fun schema(name: String): Map<String, Any?> =
+        ((apiDocs()["components"] as Map<String, Any?>)["schemas"] as Map<String, Any?>)[name] as Map<String, Any?>
+
+    @Suppress("UNCHECKED_CAST")
+    private fun properties(name: String): Map<String, Any?> = schema(name)["properties"] as Map<String, Any?>
+
+    @Test
+    fun `getQuizDetail takes the quiz id only`() {
+        @Suppress("UNCHECKED_CAST")
+        val paths = apiDocs()["paths"] as Map<String, Any?>
+        @Suppress("UNCHECKED_CAST")
+        val get = (paths.getValue("/api/v1/quizzes/{id}/detail") as Map<String, Any?>)["get"] as Map<String, Any?>
+        assertThat(get["operationId"]).isEqualTo("getQuizDetail")
+        @Suppress("UNCHECKED_CAST")
+        val parameters = get["parameters"] as List<Map<String, Any?>>
+        assertThat(parameters.map { it["name"] to it["in"] }).isEqualTo(listOf("id" to "path"))
+    }
+
+    @Test
+    fun `observationsStatus matches ObservationsAvailability`() {
+        @Suppress("UNCHECKED_CAST")
+        val status = properties("QuizDetailSpeciesDtoOut")["observationsStatus"] as Map<String, Any?>
+        assertThat(status["enum"] as List<*>).isEqualTo(ObservationsAvailability.entries.map { it.name })
+    }
+
+    @Test
+    fun `the detail exposes no source url and no author or recipient id`() {
+        assertThat(properties("SpeciesObservationDtoOut").containsKey("sourceUrl")).isFalse()
+        assertThat(properties("SpeciesImageDtoOut").containsKey("sourceUrl")).isFalse()
+        assertThat(properties("QuizDetailDtoOut").containsKey("author")).isFalse()
+        assertThat(properties("QuizDetailDtoOut").containsKey("assignedTo")).isFalse()
+        assertThat(properties("SpeciesObservationDtoOut").containsKey("countryCode")).isEqualTo(true)
     }
 }

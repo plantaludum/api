@@ -576,7 +576,7 @@
           "quizzes"
         ],
         "summary": "Get a quiz by id",
-        "description": "Returns a single quiz with its species.",
+        "description": "Returns a single quiz with its species, if the caller may read it: GLOBAL and official quizzes, the caller's own quizzes, FRIEND quizzes of an accepted friend and system-generated quizzes assigned to the caller. Requires authentication; the public read of a quiz is getQuizDetail.",
         "operationId": "getQuiz",
         "parameters": [
           {
@@ -601,7 +601,60 @@
             }
           },
           "404": {
-            "description": "No quiz with this id.",
+            "description": "No quiz with this id, or the quiz is not visible to the caller.",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApplicationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/quizzes/{id}/detail": {
+      "get": {
+        "tags": [
+          "quizzes"
+        ],
+        "summary": "Get the detail of a quiz",
+        "description": "Public read of a quiz for its detail screen: the quiz, its author name, and per species its names and up to three observations, each with one reusable image, the date, the local time, the country code, the place name and the publishing institution. Bounded by visibility: GLOBAL and official quizzes for anyone, plus, for a signed-in caller, their own quizzes, FRIEND quizzes of an accepted friend and system-generated quizzes assigned to them. A species whose images are still being fetched is PENDING: call again a few seconds later.",
+        "operationId": "getQuizDetail",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Id of the quiz.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The quiz detail.",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/QuizDetailDtoOut"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No quiz with this id, or the quiz is not visible to the caller.",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApplicationError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The visibility of the quiz could not be decided (for example, friends could not be resolved).",
             "content": {
               "*/*": {
                 "schema": {
@@ -2092,6 +2145,182 @@
           "gbifReference",
           "id",
           "scientificName"
+        ]
+      },
+      "QuizDetailDtoOut": {
+        "type": "object",
+        "description": "A quiz as the detail screen shows it: its species with names and up to three observations each. No author or recipient id is exposed.",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Unique quiz id.",
+            "example": "8a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d"
+          },
+          "name": {
+            "type": "string",
+            "description": "Display name of the quiz.",
+            "example": "Wildflowers of the Alps"
+          },
+          "type": {
+            "type": "string",
+            "description": "USER_REGISTERED: created by a player (community). EDITORIAL: official Plantaludum quiz, always GLOBAL. SYSTEM_GENERATED: personal quiz generated for one user, never listed.",
+            "enum": [
+              "USER_REGISTERED",
+              "EDITORIAL",
+              "SYSTEM_GENERATED"
+            ]
+          },
+          "visibility": {
+            "type": "string",
+            "description": "Visibility of the quiz.",
+            "example": "GLOBAL"
+          },
+          "authorName": {
+            "type": "string",
+            "description": "Username of the author of a USER_REGISTERED quiz; null when unknown, and always null for EDITORIAL and SYSTEM_GENERATED quizzes."
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Creation timestamp."
+          },
+          "species": {
+            "type": "array",
+            "description": "Species of the quiz, in the quiz order.",
+            "items": {
+              "$ref": "#/components/schemas/QuizDetailSpeciesDtoOut"
+            }
+          }
+        },
+        "required": [
+          "createdAt",
+          "id",
+          "name",
+          "species",
+          "type",
+          "visibility"
+        ]
+      },
+      "QuizDetailSpeciesDtoOut": {
+        "type": "object",
+        "description": "One species of a quiz detail.",
+        "properties": {
+          "taxonId": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Taxon id of the species.",
+            "example": 5357013
+          },
+          "scientificName": {
+            "type": "string",
+            "description": "Scientific name; null when the taxon is not registered.",
+            "example": "Lotus corniculatus"
+          },
+          "vernacularName": {
+            "type": "string",
+            "description": "Preferred French vernacular name; null when none is known. Clients fall back to the scientific name.",
+            "example": "Lotier corniculé"
+          },
+          "observationsStatus": {
+            "type": "string",
+            "description": "READY: observations are served. PENDING: images are being fetched from GBIF, ask again in a few seconds. UNAVAILABLE: nothing to show, and asking again soon will not change that.",
+            "enum": [
+              "READY",
+              "PENDING",
+              "UNAVAILABLE"
+            ]
+          },
+          "observations": {
+            "type": "array",
+            "description": "At most three observations, pinned ones first; one displayable image each.",
+            "items": {
+              "$ref": "#/components/schemas/SpeciesObservationDtoOut"
+            }
+          }
+        },
+        "required": [
+          "observations",
+          "observationsStatus",
+          "taxonId"
+        ]
+      },
+      "SpeciesImageDtoOut": {
+        "type": "object",
+        "description": "A reuse-permitting image with its credit.",
+        "properties": {
+          "url": {
+            "type": "string",
+            "description": "Direct URL to the image.",
+            "example": "https://inaturalist-open-data.s3.amazonaws.com/photos/1/original.jpg"
+          },
+          "attributionText": {
+            "type": "string",
+            "description": "Attribution text to display alongside the image.",
+            "example": "Alex — CC_BY_NC"
+          },
+          "licenseType": {
+            "type": "string",
+            "description": "License identifier.",
+            "example": "CC_BY_NC"
+          },
+          "creator": {
+            "type": "string",
+            "description": "Creator of the image, when provided."
+          },
+          "rightsHolder": {
+            "type": "string",
+            "description": "Rights holder of the image, when provided."
+          }
+        },
+        "required": [
+          "attributionText",
+          "licenseType",
+          "url"
+        ]
+      },
+      "SpeciesObservationDtoOut": {
+        "type": "object",
+        "description": "One observation of a species: one displayable image and where and when it was taken.",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Observation id.",
+            "example": 201
+          },
+          "image": {
+            "$ref": "#/components/schemas/SpeciesImageDtoOut"
+          },
+          "eventDate": {
+            "type": "string",
+            "description": "Date of the observation (ISO 8601).",
+            "example": "2021-05-21"
+          },
+          "eventTime": {
+            "type": "string",
+            "description": "Local time at the place of observation (HH:mm:ss), without offset; often absent.",
+            "example": "10:59:13"
+          },
+          "countryCode": {
+            "type": "string",
+            "description": "ISO 3166-1 alpha-2 code; clients localise the country name.",
+            "example": "ES"
+          },
+          "locality": {
+            "type": "string",
+            "description": "Most precise place name, in the language of the source, never translated.",
+            "example": "Marroquina, 28030 Madrid, España"
+          },
+          "institutionCode": {
+            "type": "string",
+            "description": "Institution that published the record.",
+            "example": "iNaturalist"
+          }
+        },
+        "required": [
+          "eventDate",
+          "id",
+          "image"
         ]
       },
       "QuizSearchPageDtoOut": {

@@ -28,6 +28,7 @@ private class RecordingQuizApi(private val result: PagedResult<QuizDtoOut>) : Qu
   var lastQuery: SearchQuizzesQuery? = null
   override suspend fun getQuizWithId(query: GetQuizWithIdQuery) = TODO()
   override suspend fun createQuiz(command: CreateQuizCommand) = TODO()
+  override suspend fun getQuizDetail(query: org.plantaludum.base.quiz.application.port.`in`.GetQuizDetailQuery) = TODO()
   override suspend fun searchQuizzes(query: SearchQuizzesQuery): Either<ApplicationError, QuizzesSearchedEvent> {
     lastQuery = query
     return QuizzesSearchedEvent(result).right()

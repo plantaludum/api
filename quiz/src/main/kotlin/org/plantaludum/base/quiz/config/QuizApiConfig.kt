@@ -4,6 +4,7 @@ import org.plantaludum.base.quiz.application.port.`in`.CreateQuizCommand
 import org.plantaludum.base.quiz.application.port.`in`.GetLikedQuizzesQuery
 import org.plantaludum.base.quiz.application.port.`in`.GetUserQuizGameHistoryQuery
 import org.plantaludum.base.quiz.application.port.`in`.GetUserQuizProgressionQuery
+import org.plantaludum.base.quiz.application.port.`in`.GetQuizDetailQuery
 import org.plantaludum.base.quiz.application.port.`in`.GetQuizWithIdQuery
 import org.plantaludum.base.quiz.application.port.`in`.LikeQuizCommand
 import org.plantaludum.base.quiz.application.port.`in`.QuizApi
@@ -25,6 +26,7 @@ import org.plantaludum.base.quiz.application.workflows.CreateQuizUseCase
 import org.plantaludum.base.quiz.application.workflows.like.GetLikedQuizzesUseCase
 import org.plantaludum.base.quiz.application.workflows.game.GetUserQuizGameHistoryUseCase
 import org.plantaludum.base.quiz.application.workflows.progression.GetUserQuizProgressionUseCase
+import org.plantaludum.base.quiz.application.workflows.GetQuizDetailUseCase
 import org.plantaludum.base.quiz.application.workflows.GetQuizUseCase
 import org.plantaludum.base.quiz.application.workflows.like.LikeQuizUseCase
 import org.plantaludum.base.quiz.application.workflows.game.RecordUserQuizGameUseCase
@@ -54,6 +56,7 @@ class QuizApiConfig {
     val getQuizUseCase = GetQuizUseCase(findQuizPort, friendshipApi)
     val createQuizUseCase = CreateQuizUseCase(quizEventPort)
     val searchQuizzesUseCase = SearchQuizzesUseCase(findQuizPort, friendshipApi, observationApi, taxonApi, userProfileApi)
+    val getQuizDetailUseCase = GetQuizDetailUseCase(getQuizUseCase, taxonApi, userProfileApi, observationApi)
 
     return ModuleApiRegistry.register(QuizApi::class, object : QuizApi {
       override suspend fun getQuizWithId(query: GetQuizWithIdQuery) =
@@ -64,6 +67,9 @@ class QuizApiConfig {
 
       override suspend fun searchQuizzes(query: SearchQuizzesQuery) =
         searchQuizzesUseCase.execute(query)
+
+      override suspend fun getQuizDetail(query: GetQuizDetailQuery) =
+        getQuizDetailUseCase.execute(query)
     })
   }
 

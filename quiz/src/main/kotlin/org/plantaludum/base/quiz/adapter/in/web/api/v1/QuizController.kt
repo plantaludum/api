@@ -10,8 +10,10 @@ import org.plantaludum.base.quiz.adapter.`in`.web.V1QuizPaths
 import org.plantaludum.base.quiz.application.mappers.toPageDtoOut
 import org.plantaludum.base.quiz.application.port.`in`.CreateQuizCommand
 import org.plantaludum.base.quiz.application.port.`in`.CreateQuizDtoIn
+import org.plantaludum.base.quiz.application.port.`in`.GetQuizDetailQuery
 import org.plantaludum.base.quiz.application.port.`in`.GetQuizWithIdQuery
 import org.plantaludum.base.quiz.application.port.`in`.QuizApi
+import org.plantaludum.base.quiz.application.port.`in`.QuizDetailDtoOut
 import org.plantaludum.base.quiz.application.port.`in`.QuizDtoOut
 import org.plantaludum.base.quiz.application.port.`in`.QuizSortField
 import org.plantaludum.base.quiz.application.port.`in`.QuizSearchPageDtoOut
@@ -87,6 +89,40 @@ class QuizController(
   ): ResponseEntity<*> =
     quizApi.getQuizWithId(GetQuizWithIdQuery(id, callerId = user?.id))
       .fold({ it.toErrorResponse() }, { ResponseEntity.ok(it.quizDto) })
+
+  @Operation(
+    operationId = "getQuizDetail",
+    summary = "Get the detail of a quiz",
+    description = "Public read of a quiz for its detail screen: the quiz, its author name, and per " +
+      "species its names and up to three observations, each with one reusable image, the date, " +
+      "the local time, the country code, the place name and the publishing institution. " +
+      "Bounded by visibility: GLOBAL and official quizzes for anyone, plus, for a signed-in " +
+      "caller, their own quizzes, FRIEND quizzes of an accepted friend and system-generated " +
+      "quizzes assigned to them. A species whose images are still being fetched is PENDING: " +
+      "call again a few seconds later.",
+  )
+  @ApiResponse(
+    responseCode = "200",
+    description = "The quiz detail.",
+    content = [Content(schema = Schema(implementation = QuizDetailDtoOut::class))],
+  )
+  @ApiResponse(
+    responseCode = "404",
+    description = "No quiz with this id, or the quiz is not visible to the caller.",
+    content = [Content(schema = Schema(implementation = ApplicationError::class))],
+  )
+  @ApiResponse(
+    responseCode = "500",
+    description = "The visibility of the quiz could not be decided (for example, friends could not be resolved).",
+    content = [Content(schema = Schema(implementation = ApplicationError::class))],
+  )
+  @GetMapping(V1QuizPaths.GET_QUIZ_DETAIL)
+  suspend fun getDetail(
+    @CurrentUser user: AuthenticatedUser?,
+    @Parameter(description = "Id of the quiz.") @PathVariable id: String,
+  ): ResponseEntity<*> =
+    quizApi.getQuizDetail(GetQuizDetailQuery(id, callerId = user?.id))
+      .fold({ it.toErrorResponse() }, { ResponseEntity.ok(it.detail) })
 
   @Operation(
     operationId = "searchQuizzes",
