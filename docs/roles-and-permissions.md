@@ -31,6 +31,17 @@ plain username/password, not Keycloak, and doesn't apply here).
 5. Spring Security evaluates those authorities against whatever
    authorization rule protects the endpoint — see below.
 
+**Dev realm setup.** A fresh Keycloak realm has neither the `USER` role nor the
+flat `roles` claim: its tokens then carry only `realm_access.roles`, the converter
+grants no authority, and every `HasRole.USER` endpoint answers `403` to a valid
+token. `dev/keycloak-dev-setup.sh` fixes the dev realm idempotently: it creates the
+realm role `USER`, adds it to `default-roles-plantaludum` (existing and new users),
+and adds the mapper "flat realm roles" (claim `roles`, multivalued, access token)
+to the `roles` client scope. With `DEV_ACCOUNTS=1` it also creates the test users
+`dev-user-a`/`dev-user-b` and the password-grant client `plantaludum-dev-cli`, and
+checks that a fresh token carries `USER`. Any other environment needs the same
+role, default-role composite and mapper.
+
 `Role` (`user-api`) is the single source of truth for valid role names —
 they must match the Keycloak realm role names exactly, since step 4 does an
 exact-name lookup.

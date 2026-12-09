@@ -111,4 +111,17 @@ class QuizLikeTest : BaseWebTest() {
         get("/api/v1/quizzes/search?sort=LIKED_AT").then().statusCode(401)
         get("/api/v1/quizzes/search?sort=LIKED_AT", fan).then().statusCode(400)
     }
+
+    @Test
+    fun `a valid token without the USER role is refused with 403 but can still read the liked search`() {
+        val author = user("norole-author")
+        val quizId = createQuiz(author, "Like no role quiz")
+        // A real Keycloak token whose realm does not map USER into the flat `roles` claim.
+        val noRole = tokenFor("token-like-norole", subject = "like-norole-0001", roles = emptyList())
+
+        like(quizId, noRole).then().statusCode(403)
+        get("/api/v1/quiz-likes", noRole).then().statusCode(403)
+        get("/api/v1/quizzes/search?liked=true", noRole).then().statusCode(200)
+    }
 }
+
