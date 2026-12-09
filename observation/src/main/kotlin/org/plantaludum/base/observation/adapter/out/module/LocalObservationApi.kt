@@ -1,6 +1,7 @@
 package org.plantaludum.base.observation.adapter.out.module
 
 import org.plantaludum.base.observation.application.port.`in`.GetImagesForTaxonQuery
+import org.plantaludum.base.observation.application.port.`in`.GetObservationsForTaxaQuery
 import org.plantaludum.base.observation.application.port.`in`.GetPreviewImagesForTaxaQuery
 import org.plantaludum.base.observation.application.port.`in`.IngestObservationsForTaxonCommand
 import org.plantaludum.base.observation.application.port.`in`.ObservationApi
@@ -19,4 +20,7 @@ class LocalObservationApi : ObservationApi {
 
   override suspend fun refreshTaxonMedia(command: RefreshTaxonMediaCommand) =
     ModuleApiRegistry.require(ObservationApi::class).refreshTaxonMedia(command)
+
+  override suspend fun getObservationsForTaxa(query: GetObservationsForTaxaQuery) =
+    ModuleApiRegistry.require(ObservationApi::class).getObservationsForTaxa(query)
 }

@@ -21,6 +21,7 @@ class DependencyRuleTests {
       .outgoing("out.persistence")
       .outgoing("out.module")
       .outgoing("out.gbif")
+      .outgoing("out.async")
       .and()
 
       .withApplicationLayer("application")

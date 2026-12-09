@@ -52,6 +52,17 @@ internal class FakeObservationStore(
   override suspend fun findByTaxonId(taxonId: Long): Either<WorkflowError, List<Observation>> =
     Either.Right(observations.filter { it.taxonId.value == taxonId })
 
+  var findByTaxonIdsCalls: Int = 0
+    private set
+
+  override suspend fun findByTaxonIds(taxonIds: Collection<Long>): Either<WorkflowError, List<Observation>> {
+    findByTaxonIdsCalls++
+    return Either.Right(observations.filter { it.taxonId.value in taxonIds })
+  }
+
+  override suspend fun findByIds(ids: Collection<Long>): Either<WorkflowError, List<Observation>> =
+    Either.Right(observations.filter { it.id.value in ids })
+
   override suspend fun findImagesByTaxonId(taxonId: Long, limit: Int, reuse: MediaReusePolicy): Either<WorkflowError, List<MediaItem>> =
     Either.Right(
       observations

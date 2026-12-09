@@ -71,7 +71,11 @@ internal class RefreshTaxonMediaUseCase(
         }
       }
 
-      gbifOccurrenceClientPort.fetchObservationsPaged(command.taxonId, MEDIA_TARGET).fold(
+      gbifOccurrenceClientPort.fetchObservationsPaged(
+        taxonId = command.taxonId,
+        target = command.fetchTarget ?: MEDIA_TARGET,
+        maxPages = command.fetchPages ?: MAX_PAGES,
+      ).fold(
         { error ->
           log.warn("Media refresh failed for taxonId=${command.taxonId}: ${error.message}")
           record(command.taxonId, now, RefreshOutcome.FAILED, 0, 0)

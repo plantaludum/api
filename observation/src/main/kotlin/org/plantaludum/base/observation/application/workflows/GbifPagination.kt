@@ -40,4 +40,4 @@ internal suspend fun GbifOccurrenceClientPort.fetchObservationsPaged(
 private const val GBIF_MAX_PAGE_SIZE = 300
 
 /** Three pages is enough to find usable media without turning a cold taxon into a crawl. */
-private const val MAX_PAGES = 3
+internal const val MAX_PAGES = 3

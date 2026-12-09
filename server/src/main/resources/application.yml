@@ -43,6 +43,23 @@ observation:
       failed-retry-ttl: 1h
       # Keep the cache small: previews need one image, listings load these rows per search.
       max-observations-per-taxon: 10
+    # Quiz detail read-through (EXP-04): species without images are filled from GBIF on demand.
+    detail:
+      # false serves the detail from the cache only.
+      enabled: true
+      # Observations asked from GBIF per filled taxon; one fill gives a choice of images.
+      top-up-target: 20
+      # Fill a taxon that has fewer observations to show than this (1 = only taxa without images).
+      top-up-below: 1
+      # A detail read waits this long for its fills, then answers PENDING for the others.
+      wait-budget: 4s
+      # One GBIF occurrence call at a time for the whole process, spaced by at least this.
+      gbif-min-interval: 350ms
+      max-taxa-per-request: 10
+      max-queue: 50
+      # Failed fills in a row that pause every fill for breaker-cooldown.
+      breaker-failures: 3
+      breaker-cooldown: 60s
 
 taxon:
   enrichment:

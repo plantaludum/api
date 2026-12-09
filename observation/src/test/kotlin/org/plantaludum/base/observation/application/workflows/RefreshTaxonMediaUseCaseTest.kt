@@ -280,4 +280,33 @@ class RefreshTaxonMediaUseCaseTest {
       assertThat(store.findByTaxonId(1L).getOrNull()!!.single().media.single().license.type).isEqualTo(LicenseType.CC_BY)
     }
   }
+
+  @Test
+  fun `the read path asks GBIF for its own target and page count`() {
+    runBlocking {
+      val gbif = FakeGbifOccurrenceClientPort(
+        result = Either.Right(listOf(anObservation(1L))),
+        subsequentPages = listOf(listOf(anObservation(2L)), listOf(anObservation(3L))),
+      )
+      useCase(gbif, FakeObservationStore(), FakeMediaRefreshStatePort())
+        .execute(RefreshTaxonMediaCommand(taxonId = 1L, fetchTarget = 20, fetchPages = 2))
+
+      assertThat(gbif.calls.map { it.limit }.distinct()).isEqualTo(listOf(20))
+      assertThat(gbif.calls).hasSize(2)
+    }
+  }
+
+  @Test
+  fun `the CLI defaults still read up to three pages of 300`() {
+    runBlocking {
+      val gbif = FakeGbifOccurrenceClientPort(
+        result = Either.Right(listOf(anObservation(1L))),
+        subsequentPages = listOf(listOf(anObservation(2L)), listOf(anObservation(3L)), listOf(anObservation(4L))),
+      )
+      useCase(gbif, FakeObservationStore(), FakeMediaRefreshStatePort()).execute(RefreshTaxonMediaCommand(taxonId = 1L))
+
+      assertThat(gbif.calls.map { it.limit }.distinct()).isEqualTo(listOf(300))
+      assertThat(gbif.calls).hasSize(3)
+    }
+  }
 }

@@ -26,6 +26,21 @@ data class GetPreviewImagesForTaxaQuery(
 ): Query
 
 /**
+ * Observations to show for the species of one quiz.
+ *
+ * [fetchableTaxonIds] are the taxa that may be filled from GBIF: the caller passes only taxa it
+ * knows are registered, so an unknown id never reaches GBIF. [pinned] maps a taxon to the
+ * observation ids that the quiz author chose for it, in their order. [perTaxon] caps the
+ * observations returned per taxon.
+ */
+data class GetObservationsForTaxaQuery(
+    val taxonIds: List<Long>,
+    val fetchableTaxonIds: Set<Long> = emptySet(),
+    val pinned: Map<Long, List<Long>> = emptyMap(),
+    val perTaxon: Int = 3,
+): Query
+
+/**
  * Refreshes everything the observation cache knows about one taxon in a single GBIF pass:
  * missing observations (media backfill) and the licences of already-cached media.
  *
@@ -34,11 +49,16 @@ data class GetPreviewImagesForTaxaQuery(
  * [maxNewObservations] overrides the per-taxon ceiling of new observations for this call only
  * (the admin ingestion endpoint keeps its historical `limit` parameter); null uses the configured
  * ceiling.
+ * [fetchTarget] and [fetchPages] bound the GBIF search for this call: the usable observations to
+ * collect and the pages to read for them. Null keeps the defaults of the CLI backfill (300 and 3);
+ * the quiz detail read-through asks for less.
  */
 data class RefreshTaxonMediaCommand(
     val taxonId: Long,
     val force: Boolean = false,
     val maxNewObservations: Int? = null,
+    val fetchTarget: Int? = null,
+    val fetchPages: Int? = null,
 ): Command
 
 // Events
@@ -57,6 +77,8 @@ data class TaxonMediaRefreshedEvent(
     /** Cached observations that GBIF no longer returned in the refresh window. */
     val mediaNotRefreshed: Int = 0,
     val detail: String? = null,
+    /** Cached observations whose time, place name, institution or source URL changed. */
+    val occurrencesDetailUpdated: Int = 0,
 ): AppEvent(), ObservationEvent
 
 data class ImagesRetrievedEvent(
@@ -67,6 +89,11 @@ data class ImagesRetrievedEvent(
 /** One reusable preview image per taxon; taxa with no cached reusable media are simply absent. */
 data class PreviewImagesRetrievedEvent(
     val previews: Map<Long, MediaDtoOut>,
+): AppEvent(), ObservationEvent
+
+/** One entry per requested taxon. */
+data class ObservationsForTaxaRetrievedEvent(
+    val byTaxon: Map<Long, TaxonObservationsDto>,
 ): AppEvent(), ObservationEvent
 
 // Errors
@@ -100,4 +127,14 @@ interface ObservationApi {
      * thrown exception, so a batch caller can keep going.
      */
     suspend fun refreshTaxonMedia(command: RefreshTaxonMediaCommand): Either<ApplicationError, TaxonMediaRefreshedEvent>
+
+    /**
+     * Up to [GetObservationsForTaxaQuery.perTaxon] observations per taxon, each with one
+     * displayable image: pinned first, then the cache by ascending id. A fetchable taxon with
+     * nothing to show is filled from GBIF in the background, guarded by the anti-retry TTLs and
+     * paced for the whole process; the call waits for it a bounded time and otherwise answers
+     * PENDING. Unlike [getPreviewImagesForTaxa] (cache only) it may write the cache; unlike
+     * [getImagesForTaxon] its GBIF calls are guarded.
+     */
+    suspend fun getObservationsForTaxa(query: GetObservationsForTaxaQuery): Either<ApplicationError, ObservationsForTaxaRetrievedEvent>
 }

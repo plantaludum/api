@@ -41,6 +41,20 @@ internal class ObservationPersistenceAdapter(
         }
     }
 
+    override suspend fun findByTaxonIds(taxonIds: Collection<Long>): Either<WorkflowError, List<Observation>> = withContextIO {
+        either {
+            if (taxonIds.isEmpty()) return@either emptyList()
+            workflowBoundary { observationRepository.findByTaxonIdIn(taxonIds.toSet()) }.map { it.toDomain().bind() }
+        }
+    }
+
+    override suspend fun findByIds(ids: Collection<Long>): Either<WorkflowError, List<Observation>> = withContextIO {
+        either {
+            if (ids.isEmpty()) return@either emptyList()
+            workflowBoundary { observationRepository.findAllById(ids.toSet()) }.map { it.toDomain().bind() }
+        }
+    }
+
     override suspend fun findImagesByTaxonId(taxonId: Long, limit: Int, reuse: MediaReusePolicy): Either<WorkflowError, List<MediaItem>> =
         withContextIO {
             either {

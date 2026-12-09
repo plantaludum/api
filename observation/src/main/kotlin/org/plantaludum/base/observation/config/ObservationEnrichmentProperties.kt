@@ -11,6 +11,7 @@ import java.time.Duration
 @ConfigurationProperties(prefix = "observation.enrichment")
 class ObservationEnrichmentProperties(
   val media: MediaProperties = MediaProperties(),
+  val detail: DetailProperties = DetailProperties(),
 ) {
   class MediaProperties(
     val guardTtl: Duration = Duration.ofDays(30),
@@ -21,5 +22,36 @@ class ObservationEnrichmentProperties(
      * growth would make every `search` load hundreds of observations per taxon.
      */
     val maxObservationsPerTaxon: Int = 10,
+  )
+
+  /**
+   * GBIF read-through of the quiz detail: a species with nothing to show gets its media fetched
+   * on demand, in the background, at a pace that keeps GBIF from blocking the server.
+   */
+  class DetailProperties(
+    /** false turns the read-through off: the detail serves the cache only. */
+    val enabled: Boolean = true,
+    /**
+     * Observations asked from GBIF for a taxon filled on demand. Higher than the CLI ceiling
+     * ([MediaProperties.maxObservationsPerTaxon]) so that one fill gives a choice of images.
+     */
+    val topUpTarget: Int = 20,
+    /**
+     * A taxon is filled when it has fewer observations to show than this. 1 fills only taxa
+     * without any image; 3 would also complete taxa that have one or two.
+     */
+    val topUpBelow: Int = 1,
+    /** How long a detail read waits for its fills before answering with PENDING species. */
+    val waitBudget: Duration = Duration.ofSeconds(4),
+    /** Minimum pause between two GBIF occurrence calls of the whole process. */
+    val gbifMinInterval: Duration = Duration.ofMillis(350),
+    /** Fills one detail read may ask for; the other taxa stay PENDING until a later read. */
+    val maxTaxaPerRequest: Int = 10,
+    /** Taxa queued or running at once; past it, a fill is skipped. */
+    val maxQueue: Int = 50,
+    /** Failed fills in a row that open the circuit breaker. */
+    val breakerFailures: Int = 3,
+    /** How long an open circuit breaker skips every fill. */
+    val breakerCooldown: Duration = Duration.ofSeconds(60),
   )
 }

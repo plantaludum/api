@@ -1,20 +1,23 @@
 package org.plantaludum.base.observation.config
 
+import org.plantaludum.base.observation.adapter.out.async.MediaFillScheduler
+import org.plantaludum.base.observation.adapter.out.gbif.GbifOccurrenceClientAdapter
+import org.plantaludum.base.observation.adapter.out.gbif.PacedGbifOccurrenceClient
 import org.plantaludum.base.observation.application.port.`in`.GetImagesForTaxonQuery
+import org.plantaludum.base.observation.application.port.`in`.GetObservationsForTaxaQuery
 import org.plantaludum.base.observation.application.port.`in`.GetPreviewImagesForTaxaQuery
 import org.plantaludum.base.observation.application.port.`in`.IngestObservationsForTaxonCommand
 import org.plantaludum.base.observation.application.port.`in`.ObservationApi
 import org.plantaludum.base.observation.application.port.`in`.RefreshTaxonMediaCommand
 import org.plantaludum.base.observation.application.port.out.FindMediaPort
 import org.plantaludum.base.observation.application.port.out.FindObservationPort
-import org.plantaludum.base.observation.application.port.out.GbifOccurrenceClientPort
 import org.plantaludum.base.observation.application.port.out.MediaRefreshStatePort
 import org.plantaludum.base.observation.application.port.out.ObservationEventPort
 import org.plantaludum.base.observation.application.workflows.GetImagesForTaxonUseCase
+import org.plantaludum.base.observation.application.workflows.GetObservationsForTaxaUseCase
 import org.plantaludum.base.observation.application.workflows.GetPreviewImagesForTaxaUseCase
 import org.plantaludum.base.observation.application.workflows.IngestObservationsForTaxonUseCase
 import org.plantaludum.base.observation.application.workflows.RefreshTaxonMediaUseCase
-import org.plantaludum.base.observation.config.ObservationEnrichmentProperties
 import org.plantaludum.common.context.ModuleApiRegistration
 import org.plantaludum.common.context.ModuleApiRegistry
 import org.springframework.context.annotation.Bean
@@ -24,28 +27,82 @@ import java.time.Clock
 @Configuration
 class ObservationApiConfig {
 
+  /**
+   * The only GBIF occurrence client that use cases receive: every server-side call shares one
+   * pace, whatever its use case. Injected by its concrete type, because the raw adapter is a bean
+   * of the same port type.
+   */
   @Bean
-  internal fun observationApiRegistration(
-    gbifOccurrenceClientPort: GbifOccurrenceClientPort,
+  internal fun pacedGbifOccurrenceClient(
+    gbifOccurrenceClientAdapter: GbifOccurrenceClientAdapter,
+    enrichmentProperties: ObservationEnrichmentProperties,
+  ): PacedGbifOccurrenceClient =
+    PacedGbifOccurrenceClient(gbifOccurrenceClientAdapter, enrichmentProperties.detail.gbifMinInterval)
+
+  @Bean
+  internal fun refreshTaxonMediaUseCase(
+    pacedGbifOccurrenceClient: PacedGbifOccurrenceClient,
     findObservationPort: FindObservationPort,
-    findMediaPort: FindMediaPort,
     observationEventPort: ObservationEventPort,
     mediaRefreshStatePort: MediaRefreshStatePort,
     enrichmentProperties: ObservationEnrichmentProperties,
     clock: Clock,
+  ): RefreshTaxonMediaUseCase = RefreshTaxonMediaUseCase(
+    gbifOccurrenceClientPort = pacedGbifOccurrenceClient,
+    findObservationPort = findObservationPort,
+    observationEventPort = observationEventPort,
+    mediaRefreshStatePort = mediaRefreshStatePort,
+    guardTtl = enrichmentProperties.media.guardTtl,
+    failedRetryTtl = enrichmentProperties.media.failedRetryTtl,
+    maxCachedObservations = enrichmentProperties.media.maxObservationsPerTaxon,
+    clock = clock,
+  )
+
+  /** Closed with the context, which cancels the fills still queued. */
+  @Bean(destroyMethod = "close")
+  internal fun mediaFillScheduler(
+    refreshTaxonMediaUseCase: RefreshTaxonMediaUseCase,
+    enrichmentProperties: ObservationEnrichmentProperties,
+  ): MediaFillScheduler {
+    val detail = enrichmentProperties.detail
+    return MediaFillScheduler(
+      refresh = refreshTaxonMediaUseCase::execute,
+      settings = MediaFillScheduler.Settings(
+        enabled = detail.enabled,
+        fetchTarget = detail.topUpTarget,
+        // Two pages of `topUpTarget` cover a page of records that GBIF returns without usable media.
+        fetchPages = 2,
+        maxQueue = detail.maxQueue,
+        breakerFailures = detail.breakerFailures,
+        breakerCooldown = detail.breakerCooldown,
+      ),
+    )
+  }
+
+  @Bean
+  internal fun observationApiRegistration(
+    pacedGbifOccurrenceClient: PacedGbifOccurrenceClient,
+    findObservationPort: FindObservationPort,
+    findMediaPort: FindMediaPort,
+    observationEventPort: ObservationEventPort,
+    refreshTaxonMediaUseCase: RefreshTaxonMediaUseCase,
+    mediaFillScheduler: MediaFillScheduler,
+    enrichmentProperties: ObservationEnrichmentProperties,
   ): ModuleApiRegistration<ObservationApi> {
-    val ingestObservationsForTaxonUseCase = IngestObservationsForTaxonUseCase(gbifOccurrenceClientPort, findObservationPort, observationEventPort)
+    val detail = enrichmentProperties.detail
+    val ingestObservationsForTaxonUseCase =
+      IngestObservationsForTaxonUseCase(pacedGbifOccurrenceClient, findObservationPort, observationEventPort)
     val getImagesForTaxonUseCase = GetImagesForTaxonUseCase(findMediaPort, ingestObservationsForTaxonUseCase)
     val getPreviewImagesForTaxaUseCase = GetPreviewImagesForTaxaUseCase(findMediaPort)
-    val refreshTaxonMediaUseCase = RefreshTaxonMediaUseCase(
-      gbifOccurrenceClientPort = gbifOccurrenceClientPort,
+    val getObservationsForTaxaUseCase = GetObservationsForTaxaUseCase(
       findObservationPort = findObservationPort,
-      observationEventPort = observationEventPort,
-      mediaRefreshStatePort = mediaRefreshStatePort,
-      guardTtl = enrichmentProperties.media.guardTtl,
-      failedRetryTtl = enrichmentProperties.media.failedRetryTtl,
-      maxCachedObservations = enrichmentProperties.media.maxObservationsPerTaxon,
-      clock = clock,
+      mediaFillPort = mediaFillScheduler,
+      settings = GetObservationsForTaxaUseCase.Settings(
+        enabled = detail.enabled,
+        topUpBelow = detail.topUpBelow,
+        maxTaxaPerRequest = detail.maxTaxaPerRequest,
+        waitBudget = detail.waitBudget,
+      ),
     )
 
     return ModuleApiRegistry.register(ObservationApi::class, object : ObservationApi {
@@ -60,6 +117,9 @@ class ObservationApiConfig {
 
       override suspend fun refreshTaxonMedia(command: RefreshTaxonMediaCommand) =
         refreshTaxonMediaUseCase.execute(command)
+
+      override suspend fun getObservationsForTaxa(query: GetObservationsForTaxaQuery) =
+        getObservationsForTaxaUseCase.execute(query)
     })
   }
 }
