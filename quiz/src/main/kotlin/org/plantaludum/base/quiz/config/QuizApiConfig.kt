@@ -51,7 +51,7 @@ class QuizApiConfig {
     taxonApi: TaxonApi,
     userProfileApi: UserProfileApi,
   ): ModuleApiRegistration<QuizApi> {
-    val getQuizUseCase = GetQuizUseCase(findQuizPort)
+    val getQuizUseCase = GetQuizUseCase(findQuizPort, friendshipApi)
     val createQuizUseCase = CreateQuizUseCase(quizEventPort)
     val searchQuizzesUseCase = SearchQuizzesUseCase(findQuizPort, friendshipApi, observationApi, taxonApi, userProfileApi)
 

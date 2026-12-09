@@ -65,7 +65,10 @@ class QuizController(
   @Operation(
     operationId = "getQuiz",
     summary = "Get a quiz by id",
-    description = "Returns a single quiz with its species.",
+    description = "Returns a single quiz with its species, if the caller may read it: GLOBAL and " +
+      "official quizzes, the caller's own quizzes, FRIEND quizzes of an accepted friend and " +
+      "system-generated quizzes assigned to the caller. Requires authentication; the public " +
+      "read of a quiz is getQuizDetail.",
   )
   @ApiResponse(
     responseCode = "200",
@@ -74,14 +77,15 @@ class QuizController(
   )
   @ApiResponse(
     responseCode = "404",
-    description = "No quiz with this id.",
+    description = "No quiz with this id, or the quiz is not visible to the caller.",
     content = [Content(schema = Schema(implementation = ApplicationError::class))],
   )
   @GetMapping(V1QuizPaths.GET_QUIZ)
   suspend fun getById(
+    @CurrentUser user: AuthenticatedUser?,
     @Parameter(description = "Id of the quiz.") @PathVariable id: String,
   ): ResponseEntity<*> =
-    quizApi.getQuizWithId(GetQuizWithIdQuery(id))
+    quizApi.getQuizWithId(GetQuizWithIdQuery(id, callerId = user?.id))
       .fold({ it.toErrorResponse() }, { ResponseEntity.ok(it.quizDto) })
 
   @Operation(

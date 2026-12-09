@@ -13,7 +13,11 @@ import org.plantaludum.common.usecase.Query
 import java.time.LocalDateTime
 
 // Inputs
-data class GetQuizWithIdQuery(val quizId: String) : Query
+/**
+ * [callerId] is the authenticated caller, or null for an anonymous one. The default is the most
+ * restrictive case: an anonymous caller only reads GLOBAL and editorial quizzes.
+ */
+data class GetQuizWithIdQuery(val quizId: String, val callerId: String? = null) : Query
 
 data class CreateQuizCommand(
     val authorId: String,

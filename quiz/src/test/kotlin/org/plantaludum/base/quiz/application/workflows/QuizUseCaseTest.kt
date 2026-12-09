@@ -5,6 +5,7 @@ import arrow.core.raise.either
 import assertk.assertThat
 import assertk.assertions.isEqualTo
 import assertk.assertions.isInstanceOf
+import assertk.assertions.isNotInstanceOf
 import assertk.assertions.isTrue
 import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.Test
@@ -22,6 +23,7 @@ import org.plantaludum.base.quiz.application.port.out.QuizSearchCriteria
 import org.plantaludum.base.quiz.domain.Quiz
 import org.plantaludum.base.quiz.domain.QuizSpecies
 import org.plantaludum.base.quiz.domain.QuizVisibility
+import org.plantaludum.base.quiz.domain.SystemGeneratedQuiz
 import org.plantaludum.base.quiz.domain.UserRegisteredQuiz
 import org.plantaludum.base.user.UserId
 import org.plantaludum.common.application.error.ApplicationError
@@ -89,37 +91,111 @@ class CreateQuizUseCaseTest {
 
 class GetQuizUseCaseTest {
 
-  private fun sampleQuiz(): Quiz = either<ValidationErrors, UserRegisteredQuiz> {
+  private val stranger = "stranger-0001"
+  private val friend = "friend-0001"
+
+  private fun registered(visibility: QuizVisibility = QuizVisibility.GLOBAL, author: String = AUTHOR): Quiz =
+    either<ValidationErrors, UserRegisteredQuiz> {
+      val now = LocalDateTime.now()
+      UserRegisteredQuiz.of(
+        id = QuizId.generate(),
+        name = "Flore des prés".toNonEmptyString(),
+        visibility = visibility,
+        author = UserId.of(author),
+        species = (1..4).map { QuizSpecies.of(it.toLong(), emptyList()) },
+        createdAt = now,
+        updatedAt = now,
+      )
+    }.getOrNull()!!
+
+  private fun systemGenerated(recipient: String): Quiz = either<ValidationErrors, Quiz> {
     val now = LocalDateTime.now()
-    UserRegisteredQuiz.of(
-      id = QuizId.generate(),
-      name = "Flore des prés".toNonEmptyString(),
-      visibility = QuizVisibility.GLOBAL,
-      author = UserId.of(AUTHOR),
-      species = (1..4).map { QuizSpecies.of(it.toLong(), emptyList()) },
-      createdAt = now,
-      updatedAt = now,
+    SystemGeneratedQuiz.of(
+      QuizId.generate(), "Perso".toNonEmptyString(), UserId.of(recipient),
+      (1..4).map { QuizSpecies.of(it.toLong(), emptyList()) }, now, now,
     )
   }.getOrNull()!!
 
+  private fun get(
+    quiz: Quiz?,
+    callerId: String?,
+    friendshipApi: ReadFakeFriendshipApi = ReadFakeFriendshipApi(),
+  ) = runBlocking {
+    GetQuizUseCase(FakeFindQuizPort(quiz), friendshipApi)
+      .execute(GetQuizWithIdQuery(quiz?.id?.value ?: UUID.randomUUID().toString(), callerId))
+  }
+
+  private fun assertNotFound(result: Either<ApplicationError, *>) {
+    assertThat(result.isLeft()).isTrue()
+    val error = (result as Either.Left).value
+    assertThat(error).isInstanceOf(QuizNotFoundError::class)
+  }
+
   @Test
   fun `returns the quiz when found`() {
-    runBlocking {
-      val quiz = sampleQuiz()
-      val result = GetQuizUseCase(FakeFindQuizPort(quiz)).execute(GetQuizWithIdQuery(quiz.id.value))
+    val quiz = registered()
+    val result = get(quiz, callerId = null)
 
-      assertThat(result.isRight()).isTrue()
-      assertThat((result as Either.Right).value.quizDto.id).isEqualTo(quiz.id.value)
-    }
+    assertThat(result.isRight()).isTrue()
+    assertThat((result as Either.Right).value.quizDto.id).isEqualTo(quiz.id.value)
   }
 
   @Test
   fun `returns not found when the quiz is missing`() {
-    runBlocking {
-      val result = GetQuizUseCase(FakeFindQuizPort(null)).execute(GetQuizWithIdQuery(UUID.randomUUID().toString()))
+    assertNotFound(get(null, callerId = AUTHOR))
+  }
 
-      assertThat(result.isLeft()).isTrue()
-      assertThat((result as Either.Left).value).isInstanceOf(QuizNotFoundError::class)
-    }
+  @Test
+  fun `an unreadable quiz gets the same error as an unknown id`() {
+    val unknown = (get(null, callerId = stranger) as Either.Left).value
+    val hidden = (get(registered(QuizVisibility.PRIVATE), callerId = stranger) as Either.Left).value
+
+    assertThat(hidden).isInstanceOf(QuizNotFoundError::class)
+    assertThat(hidden.code).isEqualTo(unknown.code)
+    assertThat(hidden.message.substringBefore(" for id")).isEqualTo(unknown.message.substringBefore(" for id"))
+  }
+
+  @Test
+  fun `private, unlisted and system quizzes of others are not readable`() {
+    assertNotFound(get(registered(QuizVisibility.PRIVATE), callerId = stranger))
+    assertNotFound(get(registered(QuizVisibility.UNLISTED), callerId = stranger))
+    assertNotFound(get(systemGenerated(AUTHOR), callerId = stranger))
+    assertNotFound(get(registered(QuizVisibility.FRIEND), callerId = stranger))
+  }
+
+  @Test
+  fun `an anonymous caller reads global quizzes only`() {
+    assertThat(get(registered(QuizVisibility.GLOBAL), callerId = null).isRight()).isTrue()
+    assertNotFound(get(registered(QuizVisibility.UNLISTED), callerId = null))
+    assertNotFound(get(registered(QuizVisibility.FRIEND), callerId = null))
+  }
+
+  @Test
+  fun `the author, an accepted friend and the recipient read their quizzes`() {
+    assertThat(get(registered(QuizVisibility.PRIVATE), callerId = AUTHOR).isRight()).isTrue()
+    val friends = ReadFakeFriendshipApi(mapOf(friend to setOf(AUTHOR)))
+    assertThat(get(registered(QuizVisibility.FRIEND), callerId = friend, friendshipApi = friends).isRight()).isTrue()
+    assertThat(get(systemGenerated(stranger), callerId = stranger).isRight()).isTrue()
+  }
+
+  @Test
+  fun `friends are only resolved for a friend quiz of another author`() {
+    val friendshipApi = ReadFakeFriendshipApi()
+    get(registered(QuizVisibility.GLOBAL), callerId = stranger, friendshipApi = friendshipApi)
+    get(registered(QuizVisibility.FRIEND), callerId = AUTHOR, friendshipApi = friendshipApi)
+    get(registered(QuizVisibility.FRIEND), callerId = null, friendshipApi = friendshipApi)
+    get(systemGenerated(stranger), callerId = stranger, friendshipApi = friendshipApi)
+    assertThat(friendshipApi.getFriendsCalls).isEqualTo(0)
+
+    get(registered(QuizVisibility.FRIEND), callerId = stranger, friendshipApi = friendshipApi)
+    assertThat(friendshipApi.getFriendsCalls).isEqualTo(1)
+  }
+
+  @Test
+  fun `a friendship outage fails the read instead of answering not found`() {
+    val result = get(registered(QuizVisibility.FRIEND), callerId = stranger, friendshipApi = ReadFakeFriendshipApi(failing = true))
+
+    assertThat(result.isLeft()).isTrue()
+    assertThat((result as Either.Left).value).isNotInstanceOf(QuizNotFoundError::class)
   }
 }

@@ -130,6 +130,9 @@ internal data class SystemGeneratedQuiz(
  * search ANDs onto every query: GLOBAL for anyone, the caller's own quizzes, and FRIEND quizzes
  * of an accepted friend. A system-generated quiz is never listed, so it is never visible here,
  * even to its recipient.
+ *
+ * This is the rule for liking. Reading a single quiz uses [isReadableBy], which differs on
+ * purpose: a recipient can read its system-generated quiz but cannot like it.
  */
 internal fun Quiz.isVisibleTo(userId: String, friendIds: Set<String>): Boolean = when (this) {
     is EditorialQuiz -> true
@@ -138,4 +141,23 @@ internal fun Quiz.isVisibleTo(userId: String, friendIds: Set<String>): Boolean =
             author.value == userId ||
             (visibility == QuizVisibility.FRIEND && author.value in friendIds)
     is SystemGeneratedQuiz -> false
+}
+
+/**
+ * Whether [callerId] may read this single quiz (detail and get-by-id). An anonymous caller
+ * (`null`) reads GLOBAL and editorial quizzes only. A signed-in caller also reads their own
+ * quizzes, the FRIEND quizzes of an accepted friend, and the system-generated quizzes assigned to
+ * them. UNLISTED and PRIVATE quizzes of another author are not readable.
+ *
+ * A caller who cannot read a quiz must get the same 404 as for an unknown id, so that the API
+ * never reveals that the quiz exists. [isVisibleTo] stays the rule for liking.
+ */
+internal fun Quiz.isReadableBy(callerId: String?, friendIds: Set<String>): Boolean = when (this) {
+    is EditorialQuiz -> true
+    is UserRegisteredQuiz ->
+        visibility == QuizVisibility.GLOBAL ||
+            (callerId != null &&
+                (author.value == callerId ||
+                    (visibility == QuizVisibility.FRIEND && author.value in friendIds)))
+    is SystemGeneratedQuiz -> callerId != null && assignedTo.value == callerId
 }

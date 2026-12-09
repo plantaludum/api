@@ -3,7 +3,7 @@ package org.plantaludum.base.quiz.application.workflows.like
 import org.plantaludum.base.quiz.application.workflows.mapQuizDomainError
 import org.plantaludum.base.quiz.application.workflows.QUIZ_ALREADY_LIKED_CODE
 import org.plantaludum.base.quiz.application.workflows.QUIZ_NOT_FOUND_CODE
-import org.plantaludum.base.quiz.application.workflows.acceptedFriendIds
+import org.plantaludum.base.quiz.application.workflows.friendIdsNeededFor
 
 import arrow.core.Either
 import arrow.core.raise.either
@@ -14,9 +14,6 @@ import org.plantaludum.base.quiz.application.port.`in`.UserQuizLikedEvent
 import org.plantaludum.base.quiz.application.port.out.like.FindUserQuizLikePort
 import org.plantaludum.base.quiz.application.port.out.FindQuizPort
 import org.plantaludum.base.quiz.application.port.out.like.UserQuizLikeEventPort
-import org.plantaludum.base.quiz.domain.Quiz
-import org.plantaludum.base.quiz.domain.QuizVisibility
-import org.plantaludum.base.quiz.domain.UserRegisteredQuiz
 import org.plantaludum.base.quiz.domain.isVisibleTo
 import org.plantaludum.base.quiz.domain.like.UserQuizLike
 import org.plantaludum.base.quiz.domain.like.UserQuizLikeId
@@ -81,23 +78,12 @@ internal class LikeQuizUseCase(
                 raise(UseCaseError.DomainError(QUIZ_ALREADY_LIKED_CODE, "This quiz is already liked"))
             }
             // An invisible quiz gets the same error as an unknown id, so that its existence is not revealed.
-            if (!quiz.isVisibleTo(input.userId, friendIdsNeededFor(quiz, input.userId).bind())) raise(notFound)
+            val friendIds = friendIdsNeededFor(friendshipApi, quiz, input.userId)
+                .mapLeft { UseCaseError.ExecutionError("Could not resolve the friends of ${input.userId}: ${it.message}") }
+                .bind()
+            if (!quiz.isVisibleTo(input.userId, friendIds)) raise(notFound)
             val like = buildLike(input.userId, input.quizId).bind()
             WorkflowResult(state = LikeBuiltState(like), context = context)
-        }
-
-        /**
-         * Friends only matter for a FRIEND quiz of another author, so the friendship lookup runs
-         * only then. A failed lookup fails the like: falling back to "no friends" would hide an
-         * outage, and falling back to "visible" would widen authorization.
-         */
-        private suspend fun friendIdsNeededFor(quiz: Quiz, userId: String): Either<UseCaseError, Set<String>> {
-            val needsFriends = quiz is UserRegisteredQuiz &&
-                quiz.visibility == QuizVisibility.FRIEND &&
-                quiz.author.value != userId
-            if (!needsFriends) return Either.Right(emptySet())
-            return acceptedFriendIds(friendshipApi, userId)
-                .mapLeft { UseCaseError.ExecutionError("Could not resolve the friends of $userId: ${it.message}") }
         }
 
         private fun buildLike(userId: String, quizId: String): Either<UseCaseError, UserQuizLike> =
