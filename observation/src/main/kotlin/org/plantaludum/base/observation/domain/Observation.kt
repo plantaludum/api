@@ -5,12 +5,15 @@ import org.plantaludum.base.observation.ObservationId
 import org.plantaludum.base.taxon.TaxonId
 import org.plantaludum.common.types.ValidationErrors
 import java.time.LocalDate
+import java.time.LocalTime
 
 internal interface ObservationFields {
     val id: ObservationId
     val taxonId: TaxonId
     val gbifRef: GbifReference
     val eventDate: LocalDate
+    /** Local time at the place of observation, without offset; often absent at the source. */
+    val eventTime: LocalTime?
     val recordedBy: String?
     val location: Location
     val identification: Identification
@@ -23,6 +26,7 @@ internal data class ObservationData(
     override val taxonId: TaxonId,
     override val gbifRef: GbifReference,
     override val eventDate: LocalDate,
+    override val eventTime: LocalTime?,
     override val recordedBy: String?,
     override val location: Location,
     override val identification: Identification,
@@ -38,6 +42,22 @@ internal sealed class Observation : ObservationFields {
 
     /** Same observation (same id, same GBIF identity) with its media list replaced by a refresh. */
     abstract fun withMedia(media: List<MediaItem>): Observation
+
+    /**
+     * Same observation with the occurrence detail (time, place name, institution, source URL) of
+     * [fresh], a newer copy of the same GBIF record. A value that [fresh] lacks keeps the stored
+     * one: GBIF can omit a field it used to publish, and that omission must not erase what is known.
+     */
+    abstract fun withOccurrenceDetail(fresh: Observation): Observation
+
+    /** Whether [withOccurrenceDetail] with [fresh] would change anything. */
+    fun occurrenceDetailDiffersFrom(fresh: Observation): Boolean {
+        val merged = withOccurrenceDetail(fresh)
+        return merged.eventTime != eventTime ||
+            merged.location.locality != location.locality ||
+            merged.gbifRef.institutionCode != gbifRef.institutionCode ||
+            merged.gbifRef.sourceUrl != gbifRef.sourceUrl
+    }
     fun primaryImage(): MediaItem? = images().firstOrNull()
     fun isVerified(): Boolean = identification.verificationStatus == VerificationStatus.VERIFIED
 
@@ -60,11 +80,13 @@ internal sealed class Observation : ObservationFields {
             identification: Identification,
             media: List<MediaItem>,
             remarks: String?,
+            eventTime: LocalTime? = null,
         ) = ObservationData(
             ObservationId.of(id),
             TaxonId.of(taxonId),
             gbifRef,
             eventDate,
+            eventTime,
             recordedBy,
             location,
             identification,
@@ -78,6 +100,17 @@ internal sealed class Observation : ObservationFields {
 internal data class CachedObservation(private val data: ObservationData) : Observation(), ObservationFields by data {
     override fun withMedia(media: List<MediaItem>): Observation = CachedObservation(data.copy(media = media))
 
+    override fun withOccurrenceDetail(fresh: Observation): Observation = CachedObservation(
+        data.copy(
+            eventTime = fresh.eventTime ?: eventTime,
+            location = location.copy(locality = fresh.location.locality ?: location.locality),
+            gbifRef = gbifRef.withDetail(
+                institutionCode = fresh.gbifRef.institutionCode ?: gbifRef.institutionCode,
+                sourceUrl = fresh.gbifRef.sourceUrl ?: gbifRef.sourceUrl,
+            ),
+        )
+    )
+
     companion object {
         context(_: Raise<ValidationErrors>)
         fun of(
@@ -90,8 +123,9 @@ internal data class CachedObservation(private val data: ObservationData) : Obser
             media: List<MediaItem>,
             recordedBy: String? = null,
             remarks: String? = null,
+            eventTime: LocalTime? = null,
         ) = CachedObservation(
-            newObservationData(id, taxonId, gbifRef, eventDate, recordedBy, location, identification, media, remarks)
+            newObservationData(id, taxonId, gbifRef, eventDate, recordedBy, location, identification, media, remarks, eventTime)
         )
     }
 }

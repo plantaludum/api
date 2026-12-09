@@ -41,6 +41,7 @@ import org.testcontainers.junit.jupiter.Container
 import org.testcontainers.junit.jupiter.Testcontainers
 import java.sql.DriverManager
 import java.time.LocalDate
+import java.time.LocalTime
 
 // Boots a minimal local context instead of ObservationModuleConfig (in the config package) so
 // this adapter-package test doesn't cross the "adapter must not depend on config" ArchUnit boundary.
@@ -104,7 +105,7 @@ class ObservationPersistenceAdapterArrowContractTest {
       gbifRef = GbifReference.of(gbifId),
       eventDate = LocalDate.of(2024, 5, 1),
       recordedBy = "jdoe",
-      location = Location(decimalLatitude = 48.85, decimalLongitude = 2.35, country = "France", countryCode = "FR"),
+      location = Location(decimalLatitude = 48.85, decimalLongitude = 2.35, countryCode = "FR"),
       identification = Identification(identifiedBy = "asmith"),
       media = listOf(
         MediaItem.of(
@@ -213,6 +214,50 @@ class ObservationPersistenceAdapterArrowContractTest {
 
       assertThat(attempt.at).isEqualTo(at)
       assertThat(attempt.outcome).isEqualTo(RefreshOutcome.NOTHING_AT_SOURCE)
+    }
+  }
+
+  @Test
+  fun `stores and reads back the occurrence detail`() {
+    runBlocking {
+      val gbifId = 9200L
+      val base = observationFixture(gbifId, taxonId = 505L)
+      val detailed = base.withOccurrenceDetail(
+        either {
+          CachedObservation.of(
+            id = 0L,
+            taxonId = 505L,
+            gbifRef = GbifReference.of(gbifId, institutionCode = "iNaturalist", sourceUrl = "https://example.org/o/9200"),
+            eventDate = LocalDate.of(2024, 5, 1),
+            location = Location(locality = "Marroquina, 28030 Madrid, España"),
+            identification = Identification(),
+            media = base.media,
+            eventTime = LocalTime.of(10, 59, 13),
+          )
+        }.getOrNull()!!,
+      )
+      observationPersistenceAdapter.saveAll(listOf(detailed)).onLeft { throw AssertionError(it.message) }
+
+      val reread = (observationPersistenceAdapter.findByGbifId(gbifId) as Either.Right).value!!
+      assertThat(reread.eventTime).isEqualTo(LocalTime.of(10, 59, 13))
+      assertThat(reread.location.locality).isEqualTo("Marroquina, 28030 Madrid, España")
+      assertThat(reread.location.countryCode).isEqualTo("FR")
+      assertThat(reread.gbifRef.institutionCode).isEqualTo("iNaturalist")
+      assertThat(reread.gbifRef.sourceUrl).isEqualTo("https://example.org/o/9200")
+    }
+  }
+
+  @Test
+  fun `an observation without detail is stored with null columns`() {
+    runBlocking {
+      val gbifId = 9201L
+      observationPersistenceAdapter.saveAll(listOf(observationFixture(gbifId, taxonId = 506L))).onLeft { throw AssertionError(it.message) }
+
+      val reread = (observationPersistenceAdapter.findByGbifId(gbifId) as Either.Right).value!!
+      assertThat(reread.eventTime).isNull()
+      assertThat(reread.location.locality).isNull()
+      assertThat(reread.gbifRef.institutionCode).isNull()
+      assertThat(reread.gbifRef.sourceUrl).isNull()
     }
   }
 }

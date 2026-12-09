@@ -4,6 +4,7 @@ import arrow.core.Either
 import assertk.assertThat
 import assertk.assertions.hasSize
 import assertk.assertions.isEqualTo
+import assertk.assertions.isNull
 import assertk.assertions.isTrue
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
@@ -15,6 +16,7 @@ import org.junit.jupiter.api.Test
 import org.plantaludum.base.observation.domain.LicenseType
 import org.plantaludum.base.observation.domain.MediaType
 import org.plantaludum.gbif.sdk.GbifClient
+import java.time.LocalTime
 
 class GbifOccurrenceClientAdapterTest {
 
@@ -270,5 +272,69 @@ class GbifOccurrenceClientAdapterTest {
 
       assertThat(result.isLeft()).isTrue()
     }
+  }
+
+  // Real records saved from GBIF on 2026-12-09 (also used by the GBIF SDK contract test).
+  private fun fixture(name: String): String =
+    requireNotNull(javaClass.getResource("/gbif/$name")) { "missing fixture $name" }.readText()
+
+  private fun searchResponse(vararg occurrences: String): String =
+    """{"count": ${occurrences.size}, "endOfRecords": true, "results": [${occurrences.joinToString(",")}]}"""
+
+  private fun single(body: String) = runBlocking {
+    (adapterWithResponse(body).fetchObservations(taxonId = 42L, limit = 10) as Either.Right).value.single()
+  }
+
+  @Test
+  fun `maps the occurrence detail of a real iNaturalist record`() {
+    val observation = single(searchResponse(fixture("inaturalist-5153030374.json")))
+
+    assertThat(observation.eventTime).isEqualTo(LocalTime.of(10, 59, 13))
+    assertThat(observation.location.locality).isEqualTo("Marroquina, 28030 Madrid, España")
+    assertThat(observation.location.countryCode).isEqualTo("ES")
+    assertThat(observation.gbifRef.institutionCode).isEqualTo("iNaturalist")
+    assertThat(observation.gbifRef.sourceUrl).isEqualTo("https://www.inaturalist.org/observations/79620063")
+  }
+
+  @Test
+  fun `prefers locality, reads an hour without seconds and falls back to the occurrence id`() {
+    val observation = single(searchResponse(fixture("observation-org-6150465267.json")))
+
+    assertThat(observation.location.locality).isEqualTo("Krimpen aan den IJssel - EZH-bos")
+    assertThat(observation.eventTime).isEqualTo(LocalTime.of(14, 35))
+    assertThat(observation.gbifRef.institutionCode).isNull()
+    assertThat(observation.gbifRef.sourceUrl).isEqualTo("https://observation.org/observation/384231526")
+  }
+
+  @Test
+  fun `leaves the detail empty for a sparse record, without failing`() {
+    val sparse = fixture("sparse.json").replace("\"2021-05-21T10:59:13\"", "\"2021-05-21\"")
+    val observation = single(searchResponse(sparse))
+
+    assertThat(observation.eventTime).isNull()
+    assertThat(observation.location.locality).isNull()
+    assertThat(observation.gbifRef.institutionCode).isNull()
+    assertThat(observation.gbifRef.sourceUrl).isNull()
+  }
+
+  @Test
+  fun `takes the time of eventDate when eventTime is absent, but not a midnight placeholder`() {
+    val withTime = single(searchResponse(fixture("sparse.json")))
+    assertThat(withTime.eventTime).isEqualTo(LocalTime.of(10, 59, 13))
+
+    val midnight = fixture("sparse.json").replace("\"2021-05-21T10:59:13\"", "\"2021-05-21T00:00:00\"")
+    assertThat(single(searchResponse(midnight)).eventTime).isNull()
+  }
+
+  @Test
+  fun `falls back to stateProvince for the place and keeps only web urls as source`() {
+    val record = fixture("inaturalist-5153030374.json")
+      .replace("\"verbatimLocality\": \"Marroquina, 28030 Madrid, España\"", "\"verbatimLocality\": \"  \"")
+      .replace("\"references\": \"https://www.inaturalist.org/observations/79620063\"", "\"references\": \"urn:catalog:inat:79620063\"")
+      .replace("\"occurrenceID\": \"https://www.inaturalist.org/observations/79620063\"", "\"occurrenceID\": \"urn:uuid:1\"")
+    val observation = single(searchResponse(record))
+
+    assertThat(observation.location.locality).isEqualTo("Comunidad de Madrid")
+    assertThat(observation.gbifRef.sourceUrl).isNull()
   }
 }

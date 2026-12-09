@@ -16,11 +16,23 @@ import org.valiktor.validate
 internal class GbifReference private constructor(
     val gbifId: Long,
     val datasetKey: String?,
+    /** Publisher of the record, for example `iNaturalist`. */
+    val institutionCode: String?,
+    /** Page of the record on the publisher's site; stored but not exposed by the API. */
+    val sourceUrl: String?,
 ) {
+    fun withDetail(institutionCode: String?, sourceUrl: String?): GbifReference =
+        GbifReference(gbifId, datasetKey, institutionCode, sourceUrl)
+
     companion object {
         context(_: Raise<ValidationErrors>)
-        fun of(gbifId: Long, datasetKey: String? = null): GbifReference = ensure {
-            validate(GbifReference(gbifId, datasetKey)) {
+        fun of(
+            gbifId: Long,
+            datasetKey: String? = null,
+            institutionCode: String? = null,
+            sourceUrl: String? = null,
+        ): GbifReference = ensure {
+            validate(GbifReference(gbifId, datasetKey, institutionCode, sourceUrl)) {
                 validate(GbifReference::gbifId).isPositive()
             }
         }.bind()

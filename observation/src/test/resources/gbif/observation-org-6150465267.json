@@ -1,0 +1,259 @@
+{
+ "key": 6150465267,
+ "datasetKey": "8a863029-f435-446a-821e-275f4f641165",
+ "publishingOrgKey": "c8d737e0-2ff8-42e8-b8fc-6b805d26fc5f",
+ "installationKey": "a0e05292-3d09-4eae-9f83-02ae3516283c",
+ "hostingOrganizationKey": "c8d737e0-2ff8-42e8-b8fc-6b805d26fc5f",
+ "publishingCountry": "NL",
+ "protocol": "DWC_ARCHIVE",
+ "lastCrawled": "2026-12-08T12:42:08.185+00:00",
+ "lastParsed": "2026-12-08T16:45:18.038+00:00",
+ "crawlId": 246,
+ "extensions": {
+  "http://rs.tdwg.org/ac/terms/Multimedia": [
+   {
+    "http://rs.tdwg.org/ac/terms/accessURI": "https://observation.org/photos/143253450.jpg",
+    "http://purl.org/dc/elements/1.1/creator": "Dick Vuik",
+    "http://purl.org/dc/terms/identifier": "https://observation.org/photos/143253450",
+    "http://ns.adobe.com/xap/1.0/rights/Owner": "Dick Vuik",
+    "http://purl.org/dc/elements/1.1/rights": "http://creativecommons.org/licenses/by-nc-nd/4.0/legalcode",
+    "http://purl.org/dc/elements/1.1/format": "image/jpeg",
+    "http://purl.org/dc/elements/1.1/type": "StillImage",
+    "http://rs.tdwg.org/ac/terms/variantLiteral": "Best Quality"
+   }
+  ]
+ },
+ "basisOfRecord": "HUMAN_OBSERVATION",
+ "individualCount": 1,
+ "occurrenceStatus": "DETECTED",
+ "lifeStage": "Unknown",
+ "classifications": {
+  "7ddf754f-d193-4cc9-b351-99906754a03b": {
+   "usage": {
+    "key": "3W7ZK",
+    "name": "Lotus corniculatus L.",
+    "rank": "SPECIES",
+    "code": "BOTANICAL",
+    "authorship": "L.",
+    "genericName": "Lotus",
+    "specificEpithet": "corniculatus",
+    "formattedName": "<i>Lotus</i> <i>corniculatus</i> L."
+   },
+   "acceptedUsage": {
+    "key": "3W7ZK",
+    "name": "Lotus corniculatus L.",
+    "rank": "SPECIES",
+    "code": "BOTANICAL",
+    "authorship": "L.",
+    "genericName": "Lotus",
+    "specificEpithet": "corniculatus",
+    "formattedName": "<i>Lotus</i> <i>corniculatus</i> L."
+   },
+   "taxonomicStatus": "ACCEPTED",
+   "classification": [
+    {
+     "key": "CS5HF",
+     "name": "Eukaryota",
+     "rank": "DOMAIN"
+    },
+    {
+     "key": "P",
+     "name": "Plantae",
+     "rank": "KINGDOM"
+    },
+    {
+     "key": "CMQ8S",
+     "name": "Pteridobiotina",
+     "rank": "SUBKINGDOM"
+    },
+    {
+     "key": "TP",
+     "name": "Tracheophyta",
+     "rank": "PHYLUM"
+    },
+    {
+     "key": "MG",
+     "name": "Magnoliopsida",
+     "rank": "CLASS"
+    },
+    {
+     "key": "383",
+     "name": "Fabales",
+     "rank": "ORDER"
+    },
+    {
+     "key": "623QT",
+     "name": "Fabaceae",
+     "rank": "FAMILY"
+    },
+    {
+     "key": "9CL83",
+     "name": "Lotus",
+     "rank": "GENUS"
+    },
+    {
+     "key": "3W7ZK",
+     "name": "Lotus corniculatus",
+     "rank": "SPECIES"
+    }
+   ],
+   "iucnRedListCategoryCode": "NE",
+   "environments": [],
+   "issues": []
+  },
+  "d7dddbf4-2cf0-4f39-9b2a-bb099caae36c": {
+   "usage": {
+    "key": "5357013",
+    "name": "Lotus corniculatus L.",
+    "rank": "SPECIES",
+    "code": "BOTANICAL",
+    "authorship": "L.",
+    "genericName": "Lotus",
+    "specificEpithet": "corniculatus",
+    "formattedName": "<i>Lotus</i> <i>corniculatus</i> L."
+   },
+   "acceptedUsage": {
+    "key": "5357013",
+    "name": "Lotus corniculatus L.",
+    "rank": "SPECIES",
+    "code": "BOTANICAL",
+    "authorship": "L.",
+    "genericName": "Lotus",
+    "specificEpithet": "corniculatus",
+    "formattedName": "<i>Lotus</i> <i>corniculatus</i> L."
+   },
+   "taxonomicStatus": "ACCEPTED",
+   "classification": [
+    {
+     "key": "6",
+     "name": "Plantae",
+     "rank": "KINGDOM"
+    },
+    {
+     "key": "7707728",
+     "name": "Tracheophyta",
+     "rank": "PHYLUM"
+    },
+    {
+     "key": "220",
+     "name": "Magnoliopsida",
+     "rank": "CLASS"
+    },
+    {
+     "key": "1370",
+     "name": "Fabales",
+     "rank": "ORDER"
+    },
+    {
+     "key": "5386",
+     "name": "Fabaceae",
+     "rank": "FAMILY"
+    },
+    {
+     "key": "10220564",
+     "name": "Lotus",
+     "rank": "GENUS"
+    },
+    {
+     "key": "5357013",
+     "name": "Lotus corniculatus",
+     "rank": "SPECIES"
+    }
+   ],
+   "iucnRedListCategoryCode": "NE",
+   "environments": [],
+   "issues": []
+  }
+ },
+ "taxonKey": 5357013,
+ "kingdomKey": 6,
+ "phylumKey": 7707728,
+ "classKey": 220,
+ "orderKey": 1370,
+ "familyKey": 5386,
+ "genusKey": 10220564,
+ "speciesKey": 5357013,
+ "acceptedTaxonKey": 5357013,
+ "scientificName": "Lotus corniculatus L.",
+ "scientificNameAuthorship": "L.",
+ "acceptedScientificName": "Lotus corniculatus L.",
+ "kingdom": "Plantae",
+ "phylum": "Tracheophyta",
+ "order": "Fabales",
+ "family": "Fabaceae",
+ "genus": "Lotus",
+ "species": "Lotus corniculatus",
+ "genericName": "Lotus",
+ "specificEpithet": "corniculatus",
+ "taxonRank": "SPECIES",
+ "taxonomicStatus": "ACCEPTED",
+ "iucnRedListCategory": "NE",
+ "decimalLatitude": 51.910619,
+ "decimalLongitude": 4.628167,
+ "continent": "EUROPE",
+ "stateProvince": "Zuid-Holland",
+ "gadm": {
+  "level0": {
+   "gid": "NLD",
+   "name": "Netherlands"
+  },
+  "level1": {
+   "gid": "NLD.14_1",
+   "name": "Zuid-Holland"
+  },
+  "level2": {
+   "gid": "NLD.14.36_1",
+   "name": "Krimpen aan den IJssel"
+  }
+ },
+ "year": 2026,
+ "month": 1,
+ "day": 16,
+ "eventDate": "2026-01-16",
+ "startDayOfYear": 16,
+ "endDayOfYear": 16,
+ "issues": [],
+ "modified": "2026-01-16T17:22:00.000+00:00",
+ "lastInterpreted": "2026-12-08T16:45:18.038+00:00",
+ "license": "http://creativecommons.org/licenses/by-nc/4.0/legalcode",
+ "isSequenced": false,
+ "identifiers": [
+  {
+   "identifier": "384231526"
+  }
+ ],
+ "media": [
+  {
+   "type": "StillImage",
+   "format": "image/jpeg",
+   "creator": "Dick Vuik",
+   "license": "http://creativecommons.org/licenses/by-nc-nd/4.0/",
+   "rightsHolder": "Dick Vuik",
+   "identifier": "https://observation.org/photos/143253450.jpg"
+  }
+ ],
+ "facts": [],
+ "relations": [],
+ "isInCluster": false,
+ "recordedBy": "User 959958",
+ "samplingProtocol": "unknown",
+ "dnaSequenceID": [],
+ "nucleotideSequence": [],
+ "geodeticDatum": "WGS84",
+ "class": "Magnoliopsida",
+ "countryCode": "NL",
+ "recordedByIDs": [],
+ "identifiedByIDs": [],
+ "gbifRegion": "EUROPE",
+ "country": "Netherlands",
+ "publishedByGbifRegion": "EUROPE",
+ "rightsHolder": "Stichting Observation International",
+ "identifier": "384231526",
+ "habitat": "unknown",
+ "vernacularName": "Common Bird's-foot-trefoil",
+ "eventTime": "14:35",
+ "locality": "Krimpen aan den IJssel - EZH-bos",
+ "identificationVerificationStatus": "Approved | Automated",
+ "gbifID": "6150465267",
+ "occurrenceID": "https://observation.org/observation/384231526"
+}

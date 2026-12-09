@@ -175,3 +175,74 @@ databaseChangeLog:
       rollback:
         - dropTable:
             tableName: taxon_media_refresh
+
+  # PLANT-59 / EXP-04: occurrence detail shown in the quiz detail panel, plus the two indexes that
+  # the detail read path needs (one batch read by taxon, then the media of those observations).
+  # Additive only, so it can be rolled back or redeployed independently of observation-4.
+  - changeSet:
+      id: observation-3-occurrence-detail
+      author: celestin.besson
+      changes:
+        - addColumn:
+            tableName: observation
+            columns:
+              - column:
+                  # Local time at the place of observation; GBIF's offset is dropped.
+                  name: event_time
+                  type: TIME
+              - column:
+                  name: institution_code
+                  type: TEXT
+              - column:
+                  # GBIF `references` (else `occurrenceID`), kept only when it is an http(s) URL.
+                  # Stored, not exposed by the API.
+                  name: source_url
+                  type: TEXT
+        - createIndex:
+            indexName: idx_observation_taxon_id
+            tableName: observation
+            columns:
+              - column:
+                  name: taxon_id
+        - createIndex:
+            indexName: idx_observation_media_observation_id
+            tableName: observation_media
+            columns:
+              - column:
+                  name: observation_id
+      rollback:
+        - dropIndex:
+            indexName: idx_observation_media_observation_id
+            tableName: observation_media
+        - dropIndex:
+            indexName: idx_observation_taxon_id
+            tableName: observation
+        - dropColumn:
+            tableName: observation
+            columnName: source_url
+        - dropColumn:
+            tableName: observation
+            columnName: institution_code
+        - dropColumn:
+            tableName: observation
+            columnName: event_time
+
+  # `country` held GBIF's English country name, which nothing reads: the app localises the name
+  # from `country_code`. Destructive, so it is a separate changeSet. The previous application code
+  # still writes `country`, so this changeSet and the code that stops writing it deploy together.
+  # The rollback restores an empty, nullable column: the old values are lost, and the previous
+  # code fills the column again only for observations it saves afterwards.
+  - changeSet:
+      id: observation-4-drop-observation-country
+      author: celestin.besson
+      changes:
+        - dropColumn:
+            tableName: observation
+            columnName: country
+      rollback:
+        - addColumn:
+            tableName: observation
+            columns:
+              - column:
+                  name: country
+                  type: TEXT

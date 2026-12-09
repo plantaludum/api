@@ -7,6 +7,7 @@ import assertk.assertions.isFalse
 import assertk.assertions.isTrue
 import org.junit.jupiter.api.Test
 import java.time.LocalDate
+import java.time.LocalTime
 
 class ObservationTest {
 
@@ -130,5 +131,54 @@ class ObservationTest {
     val image = aCreditedImage(rightsHolder = "Natural History Museum", creator = "A. Photographer")
 
     assertThat(image.attributionText()).isEqualTo("Natural History Museum — CC_BY_NC")
+  }
+
+  private fun withDetail(
+    id: Long = 1L,
+    eventTime: LocalTime? = null,
+    locality: String? = null,
+    institutionCode: String? = null,
+    sourceUrl: String? = null,
+  ): Observation = either {
+    CachedObservation.of(
+      id = id,
+      taxonId = 1L,
+      gbifRef = GbifReference.of(gbifId = 42L, institutionCode = institutionCode, sourceUrl = sourceUrl),
+      eventDate = LocalDate.of(2024, 5, 1),
+      location = Location(countryCode = "FR", locality = locality),
+      identification = Identification(),
+      media = listOf(aStillImage()),
+      eventTime = eventTime,
+    )
+  }.getOrNull()!!
+
+  @Test
+  fun `withOccurrenceDetail copies the fresh detail and keeps the identity`() {
+    val stored = withDetail(id = 7L)
+    val fresh = withDetail(id = 0L, eventTime = LocalTime.of(10, 59, 13), locality = "Madrid", institutionCode = "iNaturalist", sourceUrl = "https://example.org/o/1")
+
+    val merged = stored.withOccurrenceDetail(fresh)
+
+    assertThat(merged.id.value).isEqualTo(7L)
+    assertThat(merged.eventTime).isEqualTo(LocalTime.of(10, 59, 13))
+    assertThat(merged.location.locality).isEqualTo("Madrid")
+    assertThat(merged.location.countryCode).isEqualTo("FR")
+    assertThat(merged.gbifRef.institutionCode).isEqualTo("iNaturalist")
+    assertThat(merged.gbifRef.sourceUrl).isEqualTo("https://example.org/o/1")
+    assertThat(stored.occurrenceDetailDiffersFrom(fresh)).isTrue()
+  }
+
+  @Test
+  fun `withOccurrenceDetail never erases a known value with an absent one`() {
+    val stored = withDetail(eventTime = LocalTime.NOON, locality = "Madrid", institutionCode = "iNaturalist", sourceUrl = "https://example.org/o/1")
+    val fresh = withDetail()
+
+    val merged = stored.withOccurrenceDetail(fresh)
+
+    assertThat(merged.eventTime).isEqualTo(LocalTime.NOON)
+    assertThat(merged.location.locality).isEqualTo("Madrid")
+    assertThat(merged.gbifRef.institutionCode).isEqualTo("iNaturalist")
+    assertThat(merged.gbifRef.sourceUrl).isEqualTo("https://example.org/o/1")
+    assertThat(stored.occurrenceDetailDiffersFrom(fresh)).isFalse()
   }
 }
