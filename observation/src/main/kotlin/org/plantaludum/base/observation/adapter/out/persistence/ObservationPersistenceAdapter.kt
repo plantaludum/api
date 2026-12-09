@@ -1,6 +1,7 @@
 package org.plantaludum.base.observation.adapter.out.persistence
 
 import arrow.core.Either
+import arrow.core.nonEmptyListOf
 import arrow.core.raise.either
 import org.plantaludum.base.observation.application.port.out.FindMediaPort
 import org.plantaludum.base.observation.application.port.out.FindObservationPort
@@ -18,6 +19,7 @@ import org.plantaludum.base.observation.domain.Observation
 import org.plantaludum.base.observation.domain.VerificationStatus
 import org.plantaludum.common.ext.withContextIO
 import org.plantaludum.common.ext.workflowBoundary
+import org.plantaludum.common.types.ValidationError
 import org.plantaludum.common.types.ValidationErrors
 import org.plantaludum.common.workflow.WorkflowError
 import org.plantaludum.common.workflow.WorkflowValidationError
@@ -77,6 +79,7 @@ internal class ObservationPersistenceAdapter(
 
     override suspend fun saveAll(observations: List<Observation>): Either<WorkflowError, List<Observation>> = withContextIO {
         either {
+            ensureDisplayableMedia(observations).bind()
             observations.map { observation ->
                 val saved = workflowBoundary { observationRepository.save(observation.toEntity()) }
                 saved.toDomain().bind()
@@ -86,11 +89,31 @@ internal class ObservationPersistenceAdapter(
 
     override suspend fun refreshAll(observations: List<Observation>): Either<WorkflowError, List<Observation>> = withContextIO {
         either {
+            ensureDisplayableMedia(observations).bind()
             observations.map { observation ->
                 val saved = workflowBoundary { observationRepository.save(observation.toEntity(id = observation.id.value)) }
                 saved.toDomain().bind()
             }
         }
+    }
+
+    /**
+     * Last line of the media-only rule: an observation is stored only with at least one image
+     * that the app may show. The earlier lines are the GBIF query filter (`StillImage` and
+     * reusable licences), `toObservation` dropping records without an image, and the use cases
+     * filtering on [Observation.hasUsableMedia]. The whole batch is checked before the first
+     * write, so a rejected batch writes nothing.
+     *
+     * Rows already stored are not checked here: an observation that lost its usable media before
+     * this rule existed stays as it is until it is written again.
+     */
+    private fun ensureDisplayableMedia(observations: List<Observation>): Either<WorkflowError, Unit> {
+        val withoutMedia = observations.filterNot { it.hasUsableMedia() }
+        if (withoutMedia.isEmpty()) return Either.Right(Unit)
+        val gbifIds = withoutMedia.joinToString { it.gbifRef.gbifId.toString() }
+        return Either.Left(
+            WorkflowValidationError(nonEmptyListOf(ValidationError("observations without a displayable image: $gbifIds"))),
+        )
     }
 
     private fun ObservationEntity.toDomain(): Either<WorkflowError, Observation> =

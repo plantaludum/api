@@ -263,4 +263,21 @@ class RefreshTaxonMediaUseCaseTest {
       assertThat(store.refreshAllCalls).isEqualTo(1)
     }
   }
+
+  @Test
+  fun `keeps a cached observation whose refreshed media would have no displayable image`() {
+    runBlocking {
+      val store = FakeObservationStore().apply { seed(anObservation(1L, id = 201L, licenseType = LicenseType.CC_BY)) }
+      val state = FakeMediaRefreshStatePort()
+      val degraded = anObservation(1L, licenseType = LicenseType.ALL_RIGHTS_RESERVED)
+      val gbif = FakeGbifOccurrenceClientPort(result = Either.Right(listOf(degraded)))
+
+      val event = useCase(gbif, store, state).execute(RefreshTaxonMediaCommand(taxonId = 1L, force = true)).getOrNull()!!
+
+      assertThat(event.outcome).isEqualTo(RefreshOutcome.UP_TO_DATE)
+      assertThat(event.mediaNotRefreshed).isEqualTo(1)
+      assertThat(store.refreshAllCalls).isEqualTo(0)
+      assertThat(store.findByTaxonId(1L).getOrNull()!!.single().media.single().license.type).isEqualTo(LicenseType.CC_BY)
+    }
+  }
 }

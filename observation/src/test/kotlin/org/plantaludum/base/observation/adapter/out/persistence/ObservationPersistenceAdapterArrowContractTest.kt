@@ -98,6 +98,9 @@ class ObservationPersistenceAdapterArrowContractTest {
   @Autowired
   private lateinit var mediaRefreshStateAdapter: MediaRefreshStateAdapter
 
+  @Autowired
+  private lateinit var jdbcClient: JdbcClient
+
   private fun observationFixture(gbifId: Long, taxonId: Long = 1L) = either {
     CachedObservation.of(
       id = 0L,
@@ -258,6 +261,58 @@ class ObservationPersistenceAdapterArrowContractTest {
       assertThat(reread.location.locality).isNull()
       assertThat(reread.gbifRef.institutionCode).isNull()
       assertThat(reread.gbifRef.sourceUrl).isNull()
+    }
+  }
+
+  private fun withOnlyLockedMedia(observation: Observation): Observation = observation.withMedia(
+    observation.media.map {
+      either {
+        MediaItem.of(id = 0L, taxonId = it.taxonId.value, type = MediaType.STILL_IMAGE, url = it.url.value, license = License(type = LicenseType.ALL_RIGHTS_RESERVED))
+      }.getOrNull()!!
+    },
+  )
+
+  private fun countByGbifId(gbifIds: List<Long>): Int = runBlocking {
+    gbifIds.count { (observationPersistenceAdapter.findByGbifId(it) as Either.Right).value != null }
+  }
+
+  @Test
+  fun `saveAll refuses a batch holding an observation without a displayable image and writes nothing`() {
+    runBlocking {
+      val usable = observationFixture(gbifId = 9300L, taxonId = 507L)
+      val locked = withOnlyLockedMedia(observationFixture(gbifId = 9301L, taxonId = 507L))
+
+      val result = observationPersistenceAdapter.saveAll(listOf(usable, locked))
+
+      assertThat(result.isLeft()).isTrue()
+      assertThat(countByGbifId(listOf(9300L, 9301L))).isEqualTo(0)
+    }
+  }
+
+  @Test
+  fun `refreshAll refuses a rewrite that would leave an observation without a displayable image`() {
+    runBlocking {
+      val saved = (observationPersistenceAdapter.saveAll(listOf(observationFixture(9302L, 508L))) as Either.Right).value.first()
+
+      val result = observationPersistenceAdapter.refreshAll(listOf(withOnlyLockedMedia(saved)))
+
+      assertThat(result.isLeft()).isTrue()
+      val reread = (observationPersistenceAdapter.findByGbifId(9302L) as Either.Right).value!!
+      assertThat(reread.hasUsableMedia()).isTrue()
+    }
+  }
+
+  @Test
+  fun `a stored row without a displayable image stays readable and untouched`() {
+    runBlocking {
+      // Rows such as observation 201 predate the rule: they are read like any other row.
+      val saved = (observationPersistenceAdapter.saveAll(listOf(observationFixture(9303L, 509L))) as Either.Right).value.first()
+      jdbcClient.sql("update observation_media set license_type = 'ALL_RIGHTS_RESERVED' where observation_id = :id")
+        .param("id", saved.id.value).update()
+
+      val reread = (observationPersistenceAdapter.findByTaxonId(509L) as Either.Right).value.single()
+      assertThat(reread.id.value).isEqualTo(saved.id.value)
+      assertThat(reread.hasUsableMedia()).isEqualTo(false)
     }
   }
 }
