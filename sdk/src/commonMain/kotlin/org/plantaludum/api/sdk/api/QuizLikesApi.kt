@@ -58,7 +58,7 @@ open class QuizLikesApi : ApiClient {
 
     /**
      * List liked quizzes
-     * Returns the likes the authenticated user has placed on quizzes.
+     * Returns the raw list of likes the authenticated user has placed on quizzes: not paginated, without quiz payload, order not guaranteed. To browse liked quizzes, use the quiz search with &#x60;liked&#x3D;true&#x60;.
      * @return kotlin.collections.List<UserQuizLikeDtoOut>
      */
     @Suppress("UNCHECKED_CAST")
@@ -99,7 +99,7 @@ open class QuizLikesApi : ApiClient {
 
     /**
      * Like a quiz
-     * Records a like from the authenticated user on a quiz.
+     * Records a like from the authenticated user on a quiz. Only a quiz the caller can see may be liked: GLOBAL, the caller&#39;s own, or FRIEND of an accepted friend.
      * @param likeQuizDtoIn 
      * @return UserQuizLikeDtoOut
      */

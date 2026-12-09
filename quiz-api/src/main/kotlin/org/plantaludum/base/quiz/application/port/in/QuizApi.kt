@@ -24,14 +24,16 @@ data class CreateQuizCommand(
  * Whitelisted sortable fields for quiz search.
  *
  * `NAME` and `CREATED_AT` sort a column; `POPULARITY` (completed games) and `PLANT_COUNT`
- * (distinct species) are aggregates computed by the native SQL branch.
+ * (distinct species) are aggregates computed by the native SQL branch. `LIKED_AT` orders by the
+ * time the caller liked each quiz, so it is only accepted together with `liked = true`.
  */
 @Schema(
     description = "Sort field. Absent: relevance when `name` is given, otherwise CREATED_AT. " +
         "POPULARITY = completed games; PLANT_COUNT = distinct species. " +
+        "LIKED_AT = when the caller liked the quiz, only with `liked=true` (its default order). " +
         "Ties: created_at in the same direction, then id ascending.",
 )
-enum class QuizSortField { NAME, CREATED_AT, POPULARITY, PLANT_COUNT }
+enum class QuizSortField { NAME, CREATED_AT, POPULARITY, PLANT_COUNT, LIKED_AT }
 
 /**
  * Advanced quiz search. All filter fields are optional and combined with AND. Results are always
@@ -66,6 +68,11 @@ data class SearchQuizzesQuery(
      * not read at all.
      */
     val includeAuthor: Boolean = false,
+    /**
+     * When true, only the quizzes that [callerId] has liked, still bounded by visibility. It needs
+     * an identity: with a null [callerId] the search returns an empty page.
+     */
+    val liked: Boolean = false,
 ) : Query
 
 // Events

@@ -23,6 +23,7 @@ import org.plantaludum.common.application.error.ApplicationError
 import org.plantaludum.common.application.pagination.PageQuery
 import org.plantaludum.common.application.pagination.SortDirection
 import org.plantaludum.common.security.auth.CurrentUser
+import org.springframework.http.HttpHeaders
 import org.springframework.http.HttpStatus
 import org.springframework.http.ResponseEntity
 import org.springframework.security.access.prepost.PreAuthorize
@@ -90,13 +91,23 @@ class QuizController(
       "(USER_REGISTERED/EDITORIAL/SYSTEM_GENERATED), author, species and creation date, with " +
       "whitelisted sorting (including POPULARITY and PLANT_COUNT) and offset pagination. Results " +
       "are bounded by visibility: GLOBAL to anyone, plus the caller's own quizzes and " +
-      "FRIEND-visible quizzes of the caller's friends. Without `sort`, a name search is ranked by " +
-      "relevance and any other search uses CREATED_AT DESC.",
+      "FRIEND-visible quizzes of the caller's friends. Without `sort`, `liked=true` uses LIKED_AT DESC, " +
+      "a name search is ranked by relevance and any other search uses CREATED_AT DESC.",
   )
   @ApiResponse(
     responseCode = "200",
     description = "A page of matching quizzes.",
     content = [Content(schema = Schema(implementation = QuizSearchPageDtoOut::class))],
+  )
+  @ApiResponse(
+    responseCode = "400",
+    description = "`sort=LIKED_AT` without `liked=true`.",
+    content = [Content(schema = Schema(implementation = ApplicationError::class))],
+  )
+  @ApiResponse(
+    responseCode = "401",
+    description = "`liked=true` or `sort=LIKED_AT` without an authenticated caller.",
+    content = [Content(schema = Schema(implementation = ApplicationError::class))],
   )
   @GetMapping(V1QuizPaths.SEARCH_QUIZZES)
   suspend fun search(
@@ -125,8 +136,9 @@ class QuizController(
     @Parameter(description = "Only quizzes created at or before this timestamp.")
     @RequestParam(required = false) createdBefore: LocalDateTime?,
     @Parameter(
-      description = "Sort field. Absent: relevance when `name` is given, otherwise CREATED_AT. " +
-        "POPULARITY = completed games; PLANT_COUNT = distinct species. " +
+      description = "Sort field. Absent: LIKED_AT with `liked=true`, relevance when `name` is given, " +
+        "otherwise CREATED_AT. POPULARITY = completed games; PLANT_COUNT = distinct species; " +
+        "LIKED_AT = when the caller liked the quiz, only with `liked=true`. " +
         "Ties: created_at in the same direction, then id ascending.",
     )
     @RequestParam(required = false) sort: QuizSortField?,
@@ -149,14 +161,30 @@ class QuizController(
         "for official and system quizzes and for unknown authors.",
     )
     @RequestParam(required = false, defaultValue = "false") includeAuthor: Boolean = false,
-  ): ResponseEntity<*> =
-    quizApi.searchQuizzes(
+    @Parameter(
+      description = "Only the quizzes the caller has liked, still bounded by visibility. Requires an " +
+        "authenticated caller (401 otherwise). Default false.",
+    )
+    @RequestParam(required = false, defaultValue = "false") liked: Boolean = false,
+  ): ResponseEntity<*> {
+    // Identity is checked first: an anonymous `sort=LIKED_AT` without `liked` gets 401, not 400.
+    if ((liked || sort == QuizSortField.LIKED_AT) && user == null) {
+      return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+        .header(HttpHeaders.WWW_AUTHENTICATE, "Bearer")
+        .body(ApplicationError.Unauthorized(message = "Liked quizzes require an authenticated caller"))
+    }
+    if (sort == QuizSortField.LIKED_AT && !liked) {
+      return ResponseEntity.badRequest()
+        .body(ApplicationError.Validation(message = "sort=LIKED_AT requires liked=true"))
+    }
+    return quizApi.searchQuizzes(
       SearchQuizzesQuery(
         callerId = user?.id, name = name, visibility = visibility, type = type,
         authorId = author, taxonId = taxonId, createdAfter = createdAfter,
         createdBefore = createdBefore, sort = sort, direction = direction,
         page = PageQuery(page = page, size = size), includeTaxonPreview = includeTaxonPreview,
-        includeTaxon = includeTaxon, includeAuthor = includeAuthor,
+        includeTaxon = includeTaxon, includeAuthor = includeAuthor, liked = liked,
       ),
     ).fold({ it.toErrorResponse() }, { ResponseEntity.ok(it.result.toPageDtoOut()) })
+  }
 }

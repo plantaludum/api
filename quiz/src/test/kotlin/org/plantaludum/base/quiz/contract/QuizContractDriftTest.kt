@@ -109,4 +109,14 @@ class QuizContractDriftTest {
         val required = (dto["required"] as List<*>?).orEmpty()
         assertThat(required.contains("authorName")).isFalse()
     }
+
+    @Test
+    fun `liked is an optional boolean defaulting to false on search`() {
+        val liked = searchParameters(apiDocs()).getValue("liked")
+        assertThat(liked["required"]).isEqualTo(false)
+        @Suppress("UNCHECKED_CAST")
+        val schema = liked["schema"] as Map<String, Any?>
+        assertThat(schema["type"]).isEqualTo("boolean")
+        assertThat(schema["default"]).isEqualTo(false)
+    }
 }

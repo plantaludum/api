@@ -116,6 +116,7 @@ class QuizPersistenceAdapterArrowContractTest {
   fun cleanQuizTable() {
     // quiz_game has no FK to quiz, so it would otherwise leak between tests.
     namedParameterJdbcTemplate.jdbcTemplate.execute("DELETE FROM quiz_game")
+    namedParameterJdbcTemplate.jdbcTemplate.execute("DELETE FROM quiz_like")
     namedParameterJdbcTemplate.jdbcTemplate.execute("DELETE FROM quiz")
   }
 
@@ -266,10 +267,11 @@ class QuizPersistenceAdapterArrowContractTest {
     sort: QuizSortField? = null,
     direction: SortDirection = SortDirection.DESC,
     nameAuthors: Set<String> = emptySet(),
+    liked: Boolean = false,
   ) = QuizSearchCriteria(
     callerId, friendIds, name, visibility, type, authorId, taxonId,
     createdAfter = null, createdBefore = null, sort = sort, direction = direction, page = page,
-    authorIdsMatchingName = nameAuthors,
+    authorIdsMatchingName = nameAuthors, liked = liked,
   )
 
   @Test
@@ -1012,5 +1014,133 @@ class QuizPersistenceAdapterArrowContractTest {
     val withUnrelated = names(criteria(name = "pres fleur", nameAuthors = setOf("nobody")))
     assertThat(withUnrelated.items.map { it.name.value }).containsExactly("Les fleurs des prés")
     assertThat(withUnrelated.totalElements).isEqualTo(1L)
+  }
+
+  // Liked filter and LIKED_AT order. quiz_like has no FK to quiz, so likes are planted in JDBC.
+
+  private val liker = "liker-00001"
+
+  private fun insertLike(quizId: String, likedAt: LocalDateTime, userId: String = liker) {
+    namedParameterJdbcTemplate.update(
+      "INSERT INTO quiz_like (id, user_id, quiz_id, liked_at) VALUES (:id, :userId, :quizId, :likedAt)",
+      mapOf("id" to UUID.randomUUID().toString(), "userId" to userId, "quizId" to quizId, "likedAt" to likedAt),
+    )
+  }
+
+  private fun likedIds(c: QuizSearchCriteria) = names(c).items.map { it.id.value }
+
+  @Test
+  fun `liked returns exactly the caller's liked quizzes, ignoring other users' likes`() {
+    val base = LocalDateTime.of(2026, 6, 1, 12, 0)
+    val mine = persist(name = "Aimé", visibility = "GLOBAL", author = "author-1")
+    val theirs = persist(name = "Aimé par un autre", visibility = "GLOBAL", author = "author-1")
+    persist(name = "Jamais aimé", visibility = "GLOBAL", author = "author-1")
+    insertLike(mine, base)
+    insertLike(theirs, base, userId = "someone-else-1")
+
+    val page = names(criteria(callerId = liker, liked = true))
+    assertThat(page.items.map { it.id.value }).containsExactly(mine)
+    assertThat(page.totalElements).isEqualTo(1L)
+  }
+
+  @Test
+  fun `a liked quiz that is no longer visible is not returned`() {
+    val base = LocalDateTime.of(2026, 6, 1, 12, 0)
+    val visible = persist(name = "Public", visibility = "GLOBAL", author = "author-1")
+    val hidden = persist(name = "Devenu privé", visibility = "PRIVATE", author = "author-1")
+    val friendOnly = persist(name = "Amis", visibility = "FRIEND", author = "friend-0001")
+    insertLike(visible, base)
+    insertLike(hidden, base.plusMinutes(1))
+    insertLike(friendOnly, base.plusMinutes(2))
+
+    assertThat(likedIds(criteria(callerId = liker, liked = true))).containsExactly(visible)
+    assertThat(likedIds(criteria(callerId = liker, friendIds = setOf("friend-0001"), liked = true)))
+      .containsExactly(friendOnly, visible)
+    assertThat(names(criteria(callerId = liker, liked = true)).totalElements).isEqualTo(1L)
+  }
+
+  @Test
+  fun `liked defaults to liked_at DESC, ties broken by created_at DESC then id ASC`() {
+    val base = LocalDateTime.of(2026, 6, 1, 12, 0)
+    val older = persist(name = "Ancien", visibility = "GLOBAL", author = "author-1", createdAt = base.minusDays(5))
+    val newer = persist(name = "Récent", visibility = "GLOBAL", author = "author-1", createdAt = base.minusDays(1))
+    val first = persist(name = "Premier aimé", visibility = "GLOBAL", author = "author-1", createdAt = base.minusDays(3))
+    val tiedA = persist(name = "Égal A", visibility = "GLOBAL", author = "author-1", createdAt = base.minusDays(2),
+      id = "00000000-0000-0000-0000-00000000000a")
+    val tiedB = persist(name = "Égal B", visibility = "GLOBAL", author = "author-1", createdAt = base.minusDays(2),
+      id = "00000000-0000-0000-0000-00000000000b")
+    insertLike(first, base.minusHours(5))
+    // Same second for three likes: created_at DESC, then id ASC decide.
+    listOf(older, newer, tiedA, tiedB).forEach { insertLike(it, base) }
+
+    assertThat(likedIds(criteria(callerId = liker, liked = true)))
+      .containsExactly(newer, tiedA, tiedB, older, first)
+    assertThat(likedIds(criteria(callerId = liker, liked = true, sort = QuizSortField.LIKED_AT, direction = SortDirection.ASC)))
+      .containsExactly(first, older, tiedA, tiedB, newer)
+    // Without an explicit sort the direction is normalized to DESC.
+    assertThat(likedIds(criteria(callerId = liker, liked = true, direction = SortDirection.ASC)))
+      .containsExactly(newer, tiedA, tiedB, older, first)
+  }
+
+  @Test
+  fun `liked with a name keeps the liked order instead of relevance`() {
+    val base = LocalDateTime.of(2026, 6, 1, 12, 0)
+    val dense = persist(name = "Fleurs fleurs fleurs", visibility = "GLOBAL", author = "author-1")
+    val sparse = persist(name = "Quelques fleurs des champs", visibility = "GLOBAL", author = "author-1")
+    persist(name = "Fleurs non aimées", visibility = "GLOBAL", author = "author-1")
+    insertLike(dense, base)
+    insertLike(sparse, base.plusMinutes(1))
+
+    val page = names(criteria(callerId = liker, liked = true, name = "fleur"))
+    assertThat(page.items.map { it.id.value }).containsExactly(sparse, dense)
+    assertThat(page.totalElements).isEqualTo(2L)
+  }
+
+  @Test
+  fun `liked pages cover every liked quiz once`() {
+    val base = LocalDateTime.of(2026, 6, 1, 12, 0)
+    val ids = (1..7).map { i ->
+      persist(name = "Aimé $i", visibility = "GLOBAL", author = "author-1", createdAt = base.minusDays(i.toLong()))
+        .also { insertLike(it, base.minusMinutes((i % 3).toLong())) }
+    }
+    val seen = (0..2).flatMap { p -> likedIds(criteria(callerId = liker, liked = true, page = PageQuery(page = p, size = 3))) }
+    assertThat(seen).hasSize(7)
+    assertThat(seen.toSet()).isEqualTo(ids.toSet())
+    assertThat(names(criteria(callerId = liker, liked = true, page = PageQuery(page = 0, size = 3))).totalElements).isEqualTo(7L)
+  }
+
+  @Test
+  fun `liked combines with type, taxon and aggregate sorts`() {
+    val base = LocalDateTime.of(2026, 6, 1, 12, 0)
+    val editorial = persist(name = "Officiel", visibility = "GLOBAL", author = "editorial-author", type = QuizType.EDITORIAL,
+      createdAt = base.minusDays(1))
+    val community = persist(name = "Communauté", visibility = "GLOBAL", author = "author-1",
+      taxonIds = listOf(1L, 2L, 3L, 4L, 5L, 6L), createdAt = base.minusDays(2))
+    val notLiked = persist(name = "Non aimé", visibility = "GLOBAL", author = "author-1", taxonIds = listOf(9L, 2L, 3L, 4L))
+    insertLike(editorial, base)
+    insertLike(community, base)
+    repeat(2) { insertGame(editorial, "COMPLETED") }
+    repeat(3) { insertGame(notLiked, "COMPLETED") }
+
+    assertThat(likedIds(criteria(callerId = liker, liked = true, type = QuizType.EDITORIAL))).containsExactly(editorial)
+    assertThat(likedIds(criteria(callerId = liker, liked = true, taxonId = 6L))).containsExactly(community)
+    assertThat(likedIds(criteria(callerId = liker, liked = true, sort = QuizSortField.POPULARITY)))
+      .containsExactly(editorial, community)
+    assertThat(likedIds(criteria(callerId = liker, liked = true, sort = QuizSortField.PLANT_COUNT)))
+      .containsExactly(community, editorial)
+  }
+
+  @Test
+  fun `liked without a caller and LIKED_AT without liked return an empty page`() {
+    val quiz = persist(name = "Aimé", visibility = "GLOBAL", author = "author-1")
+    insertLike(quiz, LocalDateTime.of(2026, 6, 1, 12, 0))
+
+    val anonymous = names(criteria(callerId = null, liked = true))
+    assertThat(anonymous.items).isEmpty()
+    assertThat(anonymous.totalElements).isEqualTo(0L)
+
+    val likedAtAlone = names(criteria(callerId = liker, sort = QuizSortField.LIKED_AT))
+    assertThat(likedAtAlone.items).isEmpty()
+    assertThat(likedAtAlone.totalElements).isEqualTo(0L)
   }
 }

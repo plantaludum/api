@@ -59,9 +59,13 @@ internal class QuizPersistenceAdapter(
     /**
      * Search routing:
      * - when no explicit `sort` is given, `direction` is normalized to DESC first, so the default
-     *   order (relevance for a name search, CREATED_AT otherwise) is fixed on **both** paths;
-     * - no name and `sort` in {null, NAME, CREATED_AT} keeps the historical Criteria path untouched;
-     * - otherwise the unified native branch runs: full-text predicate and/or aggregate ordering.
+     *   order (LIKED_AT for a liked search, relevance for a name search, CREATED_AT otherwise) is
+     *   fixed on **both** paths; a liked search orders by LIKED_AT even with a name;
+     * - a liked search without a caller, or LIKED_AT without a liked search, returns an empty page:
+     *   the web layer already answers 401/400, and without a caller there is no `:likedBy` to bind;
+     * - no name, no liked filter and `sort` in {null, NAME, CREATED_AT} keeps the historical
+     *   Criteria path untouched;
+     * - otherwise the unified native branch runs: full-text, liked predicate and/or aggregate ordering.
      *
      * A name search is word-based and ranked (ts_rank), which neither the Criteria API nor a Sort
      * can express; POPULARITY/PLANT_COUNT are aggregates, likewise out of reach. Both share the same
@@ -70,10 +74,20 @@ internal class QuizPersistenceAdapter(
     override suspend fun search(criteria: QuizSearchCriteria): Either<WorkflowError, PagedResult<Quiz>> =
         withContextIO {
             either {
-                val effective =
-                    if (criteria.sort == null) criteria.copy(direction = SortDirection.DESC) else criteria
+                val effective = when {
+                    criteria.liked && criteria.sort == null ->
+                        criteria.copy(sort = QuizSortField.LIKED_AT, direction = SortDirection.DESC)
+                    criteria.sort == null -> criteria.copy(direction = SortDirection.DESC)
+                    else -> criteria
+                }
+                if ((effective.liked && effective.callerId == null) ||
+                    (effective.sort == QuizSortField.LIKED_AT && !effective.liked)
+                ) {
+                    return@either PagedResult.of(emptyList<Quiz>(), effective.page, 0L)
+                }
 
                 if (effective.name != null ||
+                    effective.liked ||
                     effective.sort == QuizSortField.POPULARITY ||
                     effective.sort == QuizSortField.PLANT_COUNT
                 ) {
@@ -214,6 +228,10 @@ internal class QuizPersistenceAdapter(
             clauses += "q.id IN (SELECT quiz_id FROM quiz_species WHERE taxon_id = :taxonId)"
             params["taxonId"] = it
         }
+        if (criteria.liked) {
+            clauses += "EXISTS (SELECT 1 FROM quiz_like ql WHERE ql.quiz_id = q.id AND ql.user_id = :likedBy)"
+            params["likedBy"] = checkNotNull(criteria.callerId) { "search() returns early for a liked search without caller" }
+        }
 
         var authorization = "q.visibility = 'GLOBAL'"
         if (criteria.callerId != null) {
@@ -235,6 +253,11 @@ internal class QuizPersistenceAdapter(
         QuizSortField.PLANT_COUNT ->
             " LEFT JOIN (SELECT quiz_id, COUNT(DISTINCT taxon_id) AS score FROM quiz_species " +
                 "GROUP BY quiz_id) m ON m.quiz_id = q.id"
+        // One row per quiz because of uq_quiz_like_user_quiz; `:likedBy` is bound by the liked filter,
+        // which search() guarantees whenever LIKED_AT reaches this point.
+        QuizSortField.LIKED_AT ->
+            " LEFT JOIN (SELECT quiz_id, liked_at AS score FROM quiz_like WHERE user_id = :likedBy) m " +
+                "ON m.quiz_id = q.id"
         else -> ""
     }
 
@@ -256,6 +279,7 @@ internal class QuizPersistenceAdapter(
             QuizSortField.NAME -> "q.name $dir"
             QuizSortField.CREATED_AT -> "q.created_at $dir"
             QuizSortField.POPULARITY, QuizSortField.PLANT_COUNT -> "COALESCE(m.score, 0) $dir"
+            QuizSortField.LIKED_AT -> "m.score $dir"
         }
         return "$primary, q.created_at $dir, q.id ASC"
     }
@@ -299,7 +323,7 @@ internal class QuizPersistenceAdapter(
         QuizSortField.NAME -> "name"
         QuizSortField.CREATED_AT -> "createdAt"
         // Routing in search() sends these to the native branch; reaching here is a programming error.
-        QuizSortField.POPULARITY, QuizSortField.PLANT_COUNT ->
+        QuizSortField.POPULARITY, QuizSortField.PLANT_COUNT, QuizSortField.LIKED_AT ->
             error("$field is handled by the native branch")
     }
 

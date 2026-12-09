@@ -30,4 +30,9 @@ internal data class QuizSearchCriteria(
      * inside the full-text clause, never outside the authorization group.
      */
     val authorIdsMatchingName: Set<String> = emptySet(),
+    /**
+     * Restricts the results to the quizzes liked by [callerId]. The adapter ANDs this predicate with
+     * the authorization group, so a liked quiz that is no longer visible is not returned.
+     */
+    val liked: Boolean = false,
 )

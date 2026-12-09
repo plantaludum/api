@@ -143,7 +143,7 @@
           "quiz-likes"
         ],
         "summary": "List liked quizzes",
-        "description": "Returns the likes the authenticated user has placed on quizzes.",
+        "description": "Returns the raw list of likes the authenticated user has placed on quizzes: not paginated, without quiz payload, order not guaranteed. To browse liked quizzes, use the quiz search with `liked=true`.",
         "operationId": "getLikedQuizzes",
         "responses": {
           "200": {
@@ -166,7 +166,7 @@
           "quiz-likes"
         ],
         "summary": "Like a quiz",
-        "description": "Records a like from the authenticated user on a quiz.",
+        "description": "Records a like from the authenticated user on a quiz. Only a quiz the caller can see may be liked: GLOBAL, the caller's own, or FRIEND of an accepted friend.",
         "operationId": "likeQuiz",
         "requestBody": {
           "content": {
@@ -191,6 +191,16 @@
           },
           "409": {
             "description": "The quiz is already liked.",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApplicationError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No quiz with this id is visible to the caller (unknown or not visible).",
             "content": {
               "*/*": {
                 "schema": {
@@ -609,7 +619,7 @@
           "quizzes"
         ],
         "summary": "Search quizzes",
-        "description": "Filters quizzes by name (word-based full-text search), visibility, type (USER_REGISTERED/EDITORIAL/SYSTEM_GENERATED), author, species and creation date, with whitelisted sorting (including POPULARITY and PLANT_COUNT) and offset pagination. Results are bounded by visibility: GLOBAL to anyone, plus the caller's own quizzes and FRIEND-visible quizzes of the caller's friends. Without `sort`, a name search is ranked by relevance and any other search uses CREATED_AT DESC.",
+        "description": "Filters quizzes by name (word-based full-text search), visibility, type (USER_REGISTERED/EDITORIAL/SYSTEM_GENERATED), author, species and creation date, with whitelisted sorting (including POPULARITY and PLANT_COUNT) and offset pagination. Results are bounded by visibility: GLOBAL to anyone, plus the caller's own quizzes and FRIEND-visible quizzes of the caller's friends. Without `sort`, `liked=true` uses LIKED_AT DESC, a name search is ranked by relevance and any other search uses CREATED_AT DESC.",
         "operationId": "searchQuizzes",
         "parameters": [
           {
@@ -687,16 +697,17 @@
           {
             "name": "sort",
             "in": "query",
-            "description": "Sort field. Absent: relevance when `name` is given, otherwise CREATED_AT. POPULARITY = completed games; PLANT_COUNT = distinct species. Ties: created_at in the same direction, then id ascending.",
+            "description": "Sort field. Absent: LIKED_AT with `liked=true`, relevance when `name` is given, otherwise CREATED_AT. POPULARITY = completed games; PLANT_COUNT = distinct species; LIKED_AT = when the caller liked the quiz, only with `liked=true`. Ties: created_at in the same direction, then id ascending.",
             "required": false,
             "schema": {
               "type": "string",
-              "description": "Sort field. Absent: relevance when `name` is given, otherwise CREATED_AT. POPULARITY = completed games; PLANT_COUNT = distinct species. Ties: created_at in the same direction, then id ascending.",
+              "description": "Sort field. Absent: relevance when `name` is given, otherwise CREATED_AT. POPULARITY = completed games; PLANT_COUNT = distinct species. LIKED_AT = when the caller liked the quiz, only with `liked=true` (its default order). Ties: created_at in the same direction, then id ascending.",
               "enum": [
                 "NAME",
                 "CREATED_AT",
                 "POPULARITY",
-                "PLANT_COUNT"
+                "PLANT_COUNT",
+                "LIKED_AT"
               ]
             }
           },
@@ -765,6 +776,16 @@
               "type": "boolean",
               "default": false
             }
+          },
+          {
+            "name": "liked",
+            "in": "query",
+            "description": "Only the quizzes the caller has liked, still bounded by visibility. Requires an authenticated caller (401 otherwise). Default false.",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false
+            }
           }
         ],
         "responses": {
@@ -774,6 +795,26 @@
               "*/*": {
                 "schema": {
                   "$ref": "#/components/schemas/QuizSearchPageDtoOut"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`sort=LIKED_AT` without `liked=true`.",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApplicationError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`liked=true` or `sort=LIKED_AT` without an authenticated caller.",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApplicationError"
                 }
               }
             }

@@ -17,6 +17,9 @@ import org.plantaludum.base.quiz.application.port.`in`.QuizSortField
 import org.plantaludum.base.quiz.application.port.`in`.QuizzesSearchedEvent
 import org.plantaludum.base.quiz.application.port.`in`.SearchQuizzesQuery
 import org.plantaludum.common.application.error.ApplicationError
+import org.plantaludum.base.user.application.port.`in`.AuthenticatedUser
+import org.springframework.http.HttpHeaders
+import org.springframework.http.HttpStatus
 import org.plantaludum.common.application.pagination.PagedResult
 import org.plantaludum.common.application.pagination.SortDirection
 
@@ -146,4 +149,73 @@ class QuizSearchControllerTest {
             assertThat(captured!!.includeAuthor).isEqualTo(true)
         }
     }
+
+    private val caller = AuthenticatedUser(
+        id = "caller-0001", email = "c@example.org", emailVerified = true, username = "caller",
+        givenName = "C", familyName = "D", roles = emptySet(),
+    )
+
+    private suspend fun searchLiked(
+        user: AuthenticatedUser?,
+        liked: Boolean,
+        sort: QuizSortField?,
+        api: QuizApi,
+    ) = QuizController(api).search(
+        user = user, name = null, visibility = null, type = null, author = null,
+        taxonId = null, createdAfter = null, createdBefore = null,
+        sort = sort, direction = SortDirection.DESC,
+        page = 0, size = 20, includeTaxonPreview = false, includeTaxon = false, liked = liked,
+    )
+
+    @Test
+    fun `liked and LIKED_AT are relayed for an authenticated caller`() {
+        runBlocking {
+            var captured: SearchQuizzesQuery? = null
+            val response = searchLiked(caller, liked = true, sort = QuizSortField.LIKED_AT, api = capturing { captured = it })
+            assertThat(response.statusCode).isEqualTo(HttpStatus.OK)
+            assertThat(captured!!.liked).isEqualTo(true)
+            assertThat(captured!!.sort).isEqualTo(QuizSortField.LIKED_AT)
+            assertThat(captured!!.callerId).isEqualTo("caller-0001")
+        }
+    }
+
+    @Test
+    fun `liked defaults to false`() {
+        runBlocking {
+            var captured: SearchQuizzesQuery? = null
+            QuizController(capturing { captured = it }).search(
+                user = null, name = null, visibility = null, type = null, author = null,
+                taxonId = null, createdAfter = null, createdBefore = null,
+                sort = null, direction = SortDirection.DESC,
+                page = 0, size = 20, includeTaxonPreview = false, includeTaxon = false,
+            )
+            assertThat(captured!!.liked).isEqualTo(false)
+        }
+    }
+
+    @Test
+    fun `anonymous liked or LIKED_AT gets 401 without calling the module`() {
+        runBlocking {
+            var calls = 0
+            listOf(true to null, true to QuizSortField.LIKED_AT, false to QuizSortField.LIKED_AT).forEach { (liked, sort) ->
+                val response = searchLiked(null, liked, sort, capturing { calls++ })
+                assertThat(response.statusCode).isEqualTo(HttpStatus.UNAUTHORIZED)
+                assertThat(response.headers.getFirst(HttpHeaders.WWW_AUTHENTICATE)).isEqualTo("Bearer")
+                assertThat(requireNotNull(response.body) as Any).isInstanceOf(ApplicationError.Unauthorized::class)
+            }
+            assertThat(calls).isEqualTo(0)
+        }
+    }
+
+    @Test
+    fun `LIKED_AT without liked gets 400 for an authenticated caller without calling the module`() {
+        runBlocking {
+            var calls = 0
+            val response = searchLiked(caller, liked = false, sort = QuizSortField.LIKED_AT, api = capturing { calls++ })
+            assertThat(response.statusCode).isEqualTo(HttpStatus.BAD_REQUEST)
+            assertThat(requireNotNull(response.body) as Any).isInstanceOf(ApplicationError.Validation::class)
+            assertThat(calls).isEqualTo(0)
+        }
+    }
 }
+

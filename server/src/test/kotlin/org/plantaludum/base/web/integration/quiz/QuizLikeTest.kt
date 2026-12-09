@@ -90,4 +90,25 @@ class QuizLikeTest : BaseWebTest() {
     fun `an unknown quiz cannot be liked`() {
         like("00000000-0000-0000-0000-000000000000", user("unknown-fan")).then().statusCode(404)
     }
+
+    @Test
+    fun `the liked search lists the caller's likes, most recent first, and needs a token`() {
+        val author = user("search-author")
+        val fan = user("search-fan")
+        val first = createQuiz(author, "Liked search first")
+        val second = createQuiz(author, "Liked search second")
+        createQuiz(author, "Liked search ignored")
+        like(first, fan).then().statusCode(201)
+        // liked_at has a sub-second precision, so a short pause is enough to order the two likes.
+        Thread.sleep(20)
+        like(second, fan).then().statusCode(201)
+
+        val res = get("/api/v1/quizzes/search?liked=true&sort=LIKED_AT", fan).then().statusCode(200).extract()
+        assertThat(res.jsonPath().getList<String>("items.id")).containsExactly(second, first)
+        assertThat(res.jsonPath().getLong("totalElements")).isEqualTo(2L)
+
+        get("/api/v1/quizzes/search?liked=true").then().statusCode(401)
+        get("/api/v1/quizzes/search?sort=LIKED_AT").then().statusCode(401)
+        get("/api/v1/quizzes/search?sort=LIKED_AT", fan).then().statusCode(400)
+    }
 }
