@@ -6,7 +6,7 @@
 
 **Created**: 2026-12-08 | **Updated**: 2026-12-09 (amendements post-checklist A-1..A-4 ; phase `speckit-tasks`)
 
-**Status**: **Approved** — décisions utilisateur du **2026-12-08** intégrées (**A aux six questions**, § Décisions normatives) ; `plan.md` écrit et **approuvé le 2026-12-09** (gate 2) ; `tasks.md` écrit puis **implémenté le 2026-12-09** ; **validé par l'utilisateur le 2026-12-09 (scénarios partiellement rejoués, accord explicite)**, mergé sur `main`, SDK 0.5.0 publié. Aucune migration.
+**Status**: **Approved** — décisions utilisateur du **2026-12-08** intégrées (**A aux six questions**, § Décisions normatives) ; `plan.md` écrit et **approuvé le 2026-12-09** (gate 2) ; `tasks.md` écrit puis **implémenté le 2026-12-09** ; **validé par l'utilisateur le 2026-12-09 (scénarios partiellement rejoués, accord explicite)**, mergé sur `main` ; SDK 0.5.0 **non publié** (décision utilisateur du 2026-12-09 : publication différée jusqu'à la mise en production de l'app). Aucune migration.
 
 **Input**: Linear PLANT-18 — « En tant qu'utilisateur connecté, je veux ajouter un quiz à mes favoris afin de le retrouver facilement sans avoir à le rechercher à nouveau. » Critères : (1) chaque quiz propose une action ajouter/retirer des favoris ; (2) les quiz favoris accessibles depuis une section dédiée (PLANT-53) ; (3) l'état favori est sauvegardé entre les sessions ; (4) **il est possible de mettre des quiz en favoris sans être connecté**. Linear PLANT-53 — « En tant qu'utilisateur, je veux parcourir les quiz que j'ai mis en favoris afin de retrouver les quiz que j'aime rapidement. »
 

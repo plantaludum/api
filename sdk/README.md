@@ -44,7 +44,7 @@ The equivalence is defined once in `specs/EXP-05-quiz-favoris/spec.md` (FR-002).
 
 Publishing: `sdk/build.gradle.kts` still carries `0.4.0`; `scripts/release.sh
 minor` bumps it to `0.5.0` and tags `sdk-v0.5.0`. Run it from `main` after the API
-merge. Deploy the API before shipping an app built on 0.5.0: an older API ignores
+merge. **Deferred (2026-12-09):** not published while the app is not in production; the mobile app builds 0.5.0 through `includeBuild("../api/sdk")`. `build.gradle.kts` already carries `0.5.0`, so tag `sdk-v0.5.0` by hand when publishing (running `release.sh minor` again would produce 0.6.0). Deploy the API before shipping an app built on 0.5.0: an older API ignores
 `liked` and rejects `LIKED_AT`.
 
 ## Version 0.4.0 — additive (EXP-02C)
