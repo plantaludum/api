@@ -231,3 +231,12 @@ git ls-remote --tags origin sdk-v0.5.0 && gh release view sdk-v0.5.0
 4. Seulement ensuite : bump mobile `0.5.0` et distribution de l'app (une API ancienne ignore `liked` et répond 400 à `LIKED_AT`).
 
 Rollback : revert du code (aucune donnée ni schéma modifiés) ; un SDK publié ne se dépublie pas, le mobile revient à 0.4.0.
+
+## Retour de validation utilisateur (2026-12-09)
+
+- `:8081` servait bien la branche EXP-05 (jar `~/.m2` du 10:27 contenant `LIKED_AT` ; `search?liked=true` anonyme ⇒ 401).
+- **403 avec un vrai jeton** sur `POST`/`GET /quiz-likes` : le realm de dev n'avait ni rôle `USER` ni mapper du claim plat `roles` (documentés dans `docs/roles-and-permissions.md` mais absents du realm). `QuizLikeTest` passait car `FakeJwtDecoder` injecte `roles: ["USER"]`. Aucune modification de la sécurité de l'API (l'élargir aurait accordé les endpoints `USER` sans rôle).
+- **Correctif** `7a4361b fix(dev): give the dev realm the USER role and the flat roles claim` : `dev/keycloak-dev-setup.sh` (idempotent, rejoué deux fois), doc, et tests de non-régression : `KeycloackJwtAuthenticationConverterTest` (jeton au format Keycloak réel, avec et sans claim `roles`) et `QuizLikeTest` (jeton valide sans `USER` ⇒ 403 sur like/liste brute, 200 sur `search?liked=true`).
+- **Curls §2 rejoués sur `:8081` avec de vrais jetons** (`dev-user-a`/`dev-user-b`) : anonymes 401 ×6 ; like 201, rejoué 409 ; like `PRIVATE` de B 404 ; quiz inconnu 404 ; B like son `PRIVATE` 201 ; liste brute 200 ; `liked=true&sort=LIKED_AT` 200 ordonné (like le plus récent d'abord) ; `sort=LIKED_AT` sans `liked` 400 ; unlike 204, rejoué 404 ; aucun `isLiked`. Avant correctif : `GET`/`POST /quiz-likes` 403. Likes de test nettoyés ; reste le quiz `PRIVATE` « EXP05 curl privé B » de `dev-user-b` et son like.
+- `mvn clean test` : **446** tests, 0 échec.
+
