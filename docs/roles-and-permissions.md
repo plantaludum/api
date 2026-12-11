@@ -154,6 +154,45 @@ The detail exposes no author or recipient id, only `authorName`. Its read-throug
 can write the observation cache from a public request; GBIF is only asked about
 registered taxa and is paced for the whole process (see `docs/enrichment.md`).
 
+## Creating a quiz
+
+| Endpoint | Access | Notes |
+|---|---|---|
+| `POST /api/v1/quizzes` | role `USER` | `201 QuizDtoOut`; `400` invalid payload; `401` without a token; `403` without the `USER` role |
+| `GET /api/v1/quizzes/search?author=<caller>` | public route | "my quizzes": every quiz of the caller, any visibility; other callers see only what the search already shows them |
+
+`QuizController.create` carries `@PreAuthorize(HasRole.USER)`. An anonymous call
+gets `401` from the `.authenticated()` rule of `SecurityConfig`; a token without
+the `USER` role gets `403`.
+
+**The author comes from the token.** The body has no author and no type: a user
+always creates a `USER_REGISTERED` quiz owned by the token subject.
+`SYSTEM_GENERATED` quizzes are never created through this endpoint. Unknown body
+fields are ignored, so an `author` field in the body has no effect.
+
+**Validation.** The request answers `400` when the name is
+empty, the visibility is not one of `GLOBAL`, `UNLISTED`, `FRIEND`, `PRIVATE`, or
+the quiz has fewer than 4 species (`MIN_SPECIES`). The checks run in that order and
+stop at the first failure, so the body carries one reason only. What is **not**
+checked:
+
+- a name made of spaces only is accepted (only the empty name is rejected);
+- the name has no maximum length and does not have to be unique;
+- `taxonId` values are not checked against the `taxon` table, and `observationIds`
+  are not checked against observations.
+
+**Visibility.** A `GLOBAL` quiz is visible to everyone (feed, search, detail). A
+`PRIVATE` quiz is visible to its author only: another caller does not find it in
+the search and gets `404` on the detail. `FRIEND` and `UNLISTED` follow the read
+rule above. The mobile app offers `GLOBAL` and `PRIVATE` only, with `PRIVATE` as
+the default.
+
+**My quizzes.** The author filter of the search is ANDed with the visibility group,
+which includes `author = caller`. So `search?author=<caller>` returns all the
+caller's quizzes, and the same request from another user returns only the `GLOBAL`
+ones. This is the contract for the future "Created" tab of the profile
+(`specs/007-creer-quiz`, FR-004).
+
 ## Adding a new role
 
 1. Add the name to the `Role` enum in `user-api`.

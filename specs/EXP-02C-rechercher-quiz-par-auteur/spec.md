@@ -242,3 +242,9 @@ Le module `user` maintient `user_profile` (id Keycloak + `username`) de sorte qu
 
 - `liked=true` se combine à la recherche par titre ou auteur (`name`) et à `includeAuthor` ; l'ordre reste alors `LIKED_AT DESC` (il prime sur la pertinence). `authorName` et la règle « officiel sans nom » sont inchangés.
 - Détail : `specs/EXP-05-quiz-favoris/`.
+
+## Révision — note croisée 007-creer-quiz (2026-12-11, PLANT-30)
+
+- Le filtre `author=<caller>` est la référence de contrat du futur onglet « Créés » du profil : l'appelant y voit tous ses quiz, toutes visibilités (y compris `PRIVATE`) ; un tiers et un anonyme n'y voient que les `GLOBAL`.
+- EXP-02C couvrait `author=` au niveau adapter ; `QuizCreateTest` (cas « the author search returns every quiz of the caller… ») en ajoute la preuve web. Aucune FR, aucun scénario ni aucune décision d'EXP-02C ne change.
+- Détail : `specs/007-creer-quiz/` (FR-004).
