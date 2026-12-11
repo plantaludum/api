@@ -54,7 +54,8 @@ Un helper local `body(name, visibility, species)` ; sujets de jeton propres à c
 
 | # | Cas | Attendu |
 |---|---|---|
-| 1 | Payload valide, rôle `USER`, `PRIVATE`, 4 espèces dans un ordre non trié ; **aucun champ `author` dans le corps** (l'auteur vient du jeton) | `201` ; `type = USER_REGISTERED` ; `author` = sujet du jeton ; `assignedTo` **absent du JSON** (`NON_NULL`) ; `species[].taxonId` dans l'ordre envoyé ; `createdAt == updatedAt` |
+| 1 | Payload valide, rôle `USER`, `PRIVATE`, 4 espèces dans un ordre non trié ; **aucun champ `author` dans le corps** (l'auteur vient du jeton) | `201` ; `type = USER_REGISTERED` ; `author` = sujet du jeton ; `assignedTo` **présent et `null`** (constaté au premier run : la réponse du `POST` n'applique pas `NON_NULL`) ; `species[].taxonId` dans l'ordre envoyé ; `createdAt == updatedAt` |
+| 1 bis | Même payload + un champ `author` étranger (sonde T392, retenue) | `201` ; le champ est ignoré, `author` = sujet du jeton |
 | 2 | `name = ""` | `400` |
 | 3 | 3 espèces | `400`, message « at least 4 species » |
 | 4 | `visibility = "NOPE"` | `400` |
@@ -67,7 +68,7 @@ Les `taxonId` factices (absents de `taxon`) servent dans tous les cas valides : 
 
 Non repris ici car déjà couverts : détail `404` d'un `PRIVATE` tiers (`QuizDetailTest`), like refusé (`QuizLikeTest`). Non figé volontairement : l'acceptation d'un nom blanc (documentée, pas à graver dans un test).
 
-Aucun test unitaire nouveau : `CreateQuizUseCaseTest` couvre déjà les rejets de domaine.
+Aucun test unitaire nouveau. `CreateQuizUseCaseTest` couvre la création valide, `< 4` espèces et la visibilité inconnue, **pas** le nom vide : le 400 nom vide n'est prouvé que par le cas 2 web (checklist A-1).
 
 ## Documentation (FR-003)
 

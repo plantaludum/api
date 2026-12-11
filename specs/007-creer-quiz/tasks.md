@@ -46,7 +46,7 @@
 
 ## Phase 1: Setup
 
-- [ ] T390 [api] **Préalable de tranche** : créer `feat/007-creer-quiz` depuis `main@4310cb7` (arbre propre : seuls `.specify/presets/`, `.specify/workflows/.cache/` et `specs/007-creer-quiz/` non trackés — **jamais indexés** ; `git add` par chemins explicites), committer `specs/007-creer-quiz/` (spec, plan, checklist, tasks) puis établir la baseline `mvn -q -pl quiz -am test`. Vérifier : `git status --porcelain sdk/` **vide** (baseline SDK byte-identique, FR-005) ; **aucun** fichier de `src/main` à modifier (FR-001/FR-006) ; **aucun** changeSet Liquibase à créer. Consigner la note A-6 : le SDK local déclare `0.5.0` par défaut (`sdk/build.gradle.kts`), le mobile `0.6.0` — `includeBuild("../api/sdk")` substitue le build local, **aucun bump ni publication** ici ; ne pas confondre version publiée et défaut local. *(plan §Branche et commits ; FR-005 ; A-6)*
+- [x] T390 [api] **Préalable de tranche** : créer `feat/007-creer-quiz` depuis `main@4310cb7` (arbre propre : seuls `.specify/presets/`, `.specify/workflows/.cache/` et `specs/007-creer-quiz/` non trackés — **jamais indexés** ; `git add` par chemins explicites), committer `specs/007-creer-quiz/` (spec, plan, checklist, tasks) puis établir la baseline `mvn -q -pl quiz -am test`. Vérifier : `git status --porcelain sdk/` **vide** (baseline SDK byte-identique, FR-005) ; **aucun** fichier de `src/main` à modifier (FR-001/FR-006) ; **aucun** changeSet Liquibase à créer. Consigner la note A-6 : le SDK local déclare `0.5.0` par défaut (`sdk/build.gradle.kts`), le mobile `0.6.0` — `includeBuild("../api/sdk")` substitue le build local, **aucun bump ni publication** ici ; ne pas confondre version publiée et défaut local. *(plan §Branche et commits ; FR-005 ; A-6)*
 
 **Checkpoint** : branche créée, baseline verte, SDK byte-identique, périmètre « test + docs seulement » confirmé.
 
@@ -56,7 +56,7 @@
 
 **Goal** : figer par un test web dédié le comportement **actuel** de `POST /api/v1/quizzes` — forme de la réponse, validations, accès, et « mes quiz, toutes visibilités » — sans toucher au contrat.
 
-- [ ] T391 [US1] [api] **`QuizCreateTest`** (NOUVEAU) : `server/src/test/kotlin/org/plantaludum/base/web/integration/quiz/QuizCreateTest.kt`, sur `BaseWebTest` (`server/src/test/kotlin/org/plantaludum/base/test/BaseWebTest.kt`), motif `QuizSearchTest` (`post`, `get`, `tokenFor(subject = …)`). Helper local `body(name, visibility, species)` ; **sujets de jeton uniques par cas** (base Testcontainers partagée entre classes) ; assertions sur les ids créés. Les huit cas :
+- [x] T391 [US1] [api] **`QuizCreateTest`** (NOUVEAU) : `server/src/test/kotlin/org/plantaludum/base/web/integration/quiz/QuizCreateTest.kt`, sur `BaseWebTest` (`server/src/test/kotlin/org/plantaludum/base/test/BaseWebTest.kt`), motif `QuizSearchTest` (`post`, `get`, `tokenFor(subject = …)`). Helper local `body(name, visibility, species)` ; **sujets de jeton uniques par cas** (base Testcontainers partagée entre classes) ; assertions sur les ids créés. Les huit cas :
   1. **Payload valide** : rôle `USER`, `PRIVATE`, 4 espèces dont les `taxonId` sont **dans un ordre non trié** (et **absents de `taxon`** — les ids factices couvrent à eux seuls US1 #5 / FR-002 (h)) ; **le corps ne porte PAS de champ `author`** (A-2) ⇒ `201` ; `type = USER_REGISTERED` ; `author = sujet du jeton` ; **`assignedTo` absent du JSON** (A-3, `NON_NULL`) ; `species[].taxonId` dans l'ordre envoyé ; `createdAt == updatedAt` (comparaison des chaînes) ; `visibility = PRIVATE`.
   2. **`name = ""`** ⇒ `400` `ValidationApplicationError`. **Seule preuve du nom vide** : `CreateQuizUseCaseTest` n'a pas ce cas (A-1) — le consigner dans le test (commentaire bref) et en T396. Ne pas ajouter de test unitaire (hors plan).
   3. **3 espèces** ⇒ `400`, message « at least 4 species » (`MIN_SPECIES = 4`).
@@ -67,7 +67,7 @@
   8. **« Mes quiz » (FR-004)** : un auteur crée un `GLOBAL` et un `PRIVATE` ; `GET /api/v1/quizzes/search?author=<lui>` par **l'auteur** ⇒ les deux ; par un **tiers** et **anonyme** ⇒ le `GLOBAL` seul. `author` est un `@RequestParam` réel (`QuizController`).
   Gate : `mvn -pl server -am test -Dtest=QuizCreateTest`. Ne rien changer dans `quiz/src/main`, `quiz-api`, `server/src/main` ni `SecurityConfig` : un écart révélé par le test se **consigne** (flow-back spec) et tout durcissement de validation repasse par l'utilisateur. *(plan §Tests ; FR-001/FR-002/FR-004/FR-006 ; US1..US4 ; A-1/A-2/A-3)*
 
-- [ ] T392 *[faible priorité, non bloquante pour le merge]* [api] **Sonde « champ inconnu » (optionnelle)** : si le lead veut connaître le comportement réel plutôt que le supposer, ajouter **temporairement** au `QuizCreateTest` un corps portant `author` et vérifier au premier run s'il sort `201` (champ ignoré) ou `400` (mapper nu, A-2). **Aucun changement de `CreateQuizDtoIn`, de `JacksonConfig` ni de contrat n'est autorisé** quel que soit le résultat. Si `400` : retirer la sonde, consigner « les champs inconnus sont rejetés » dans ce fichier et en T396, et clore. Si `201` : la garder comme cas dédié avec un **nom explicite** (« unknown body fields are tolerated ») et l'ajouter à la couverture FR-001. Ne pas laisser ce cas dans le corps du cas 1. *(checklist A-2 ; FR-001)*
+- [x] T392 *[faible priorité, non bloquante pour le merge]* [api] **Sonde « champ inconnu » (optionnelle)** : si le lead veut connaître le comportement réel plutôt que le supposer, ajouter **temporairement** au `QuizCreateTest` un corps portant `author` et vérifier au premier run s'il sort `201` (champ ignoré) ou `400` (mapper nu, A-2). **Aucun changement de `CreateQuizDtoIn`, de `JacksonConfig` ni de contrat n'est autorisé** quel que soit le résultat. Si `400` : retirer la sonde, consigner « les champs inconnus sont rejetés » dans ce fichier et en T396, et clore. Si `201` : la garder comme cas dédié avec un **nom explicite** (« unknown body fields are tolerated ») et l'ajouter à la couverture FR-001. Ne pas laisser ce cas dans le corps du cas 1. *(checklist A-2 ; FR-001)*
 
 **Checkpoint** : `QuizCreateTest` vert (8 cas) ; le contrat est figé sans qu'aucun fichier de production n'ait bougé ; le comportement « champ inconnu » est soit non figé, soit tranché par T392.
 
@@ -75,9 +75,9 @@
 
 ## Phase 3: Documentation et flow-back (Priority P2)
 
-- [ ] T393 [P] [api] **Documentation des permissions** : `docs/roles-and-permissions.md` — nouvelle section « Creating a quiz » (en anglais, comme le fichier), placée après « Quiz favorites (likes) » / « Quiz detail and single-quiz reads » : tableau `POST /api/v1/quizzes` (rôle `USER`, `201 QuizDtoOut`) ; `401` anonyme (règle `/api/**`), `403` sans rôle `USER` ; `400` pour nom vide, visibilité inconnue ou moins de 4 espèces, **une seule erreur** (la première : nom → visibilité → nombre d'espèces) ; **nom blanc accepté** (seul le vide est rejeté) ; **pas de longueur max** ni d'**unicité** du nom ; `taxonId` et `observationIds` **non vérifiés** (ids factices des seeders, épinglage d'observations à venir avec PLANT-35) ; seul `USER_REGISTERED` est créable (pas de champ `type`) ; **l'auteur vient toujours du jeton**, jamais du corps ; visibilité : `GLOBAL` visible de tous, `PRIVATE` de l'auteur seul, `FRIEND`/`UNLISTED` selon la règle de lecture déjà décrite. Ajouter une ligne « my quizzes » : `GET /api/v1/quizzes/search?author=<caller>` renvoie toutes les visibilités de l'appelant (contrat du futur onglet « Créés », cf. EXP-02C). Preuve : lecture du diff (aucun test automatisé de doc). *(plan §Documentation ; FR-003)*
+- [x] T393 [P] [api] **Documentation des permissions** : `docs/roles-and-permissions.md` — nouvelle section « Creating a quiz » (en anglais, comme le fichier), placée après « Quiz favorites (likes) » / « Quiz detail and single-quiz reads » : tableau `POST /api/v1/quizzes` (rôle `USER`, `201 QuizDtoOut`) ; `401` anonyme (règle `/api/**`), `403` sans rôle `USER` ; `400` pour nom vide, visibilité inconnue ou moins de 4 espèces, **une seule erreur** (la première : nom → visibilité → nombre d'espèces) ; **nom blanc accepté** (seul le vide est rejeté) ; **pas de longueur max** ni d'**unicité** du nom ; `taxonId` et `observationIds` **non vérifiés** (ids factices des seeders, épinglage d'observations à venir avec PLANT-35) ; seul `USER_REGISTERED` est créable (pas de champ `type`) ; **l'auteur vient toujours du jeton**, jamais du corps ; visibilité : `GLOBAL` visible de tous, `PRIVATE` de l'auteur seul, `FRIEND`/`UNLISTED` selon la règle de lecture déjà décrite. Ajouter une ligne « my quizzes » : `GET /api/v1/quizzes/search?author=<caller>` renvoie toutes les visibilités de l'appelant (contrat du futur onglet « Créés », cf. EXP-02C). Preuve : lecture du diff (aucun test automatisé de doc). *(plan §Documentation ; FR-003)*
 
-- [ ] T394 [P] [api] **Note croisée EXP-02C** : `specs/EXP-02C-rechercher-quiz-par-auteur/spec.md` — ajouter en fin de document (ou dans §Flow-back) un encadré court « Cross-reference: quiz creation (007-creer-quiz) » : le cas web `author = caller` + un `PRIVATE` de l'appelant, ajouté par `QuizCreateTest` cas 8, est la **référence de contrat du futur onglet « Créés »** de l'épic Profil ; EXP-02C couvrait `author=` au niveau adapter, 007 ajoute la preuve **web**. **Ne modifier aucune FR, aucun scénario ni aucune décision d'EXP-02C** ; aucune note dans `mobile/specs/004-rechercher-quiz-par-auteur/` (rien n'y change). *(plan §Fichiers touchés/§Flow-back ; FR-004 ; US4)*
+- [x] T394 [P] [api] **Note croisée EXP-02C** : `specs/EXP-02C-rechercher-quiz-par-auteur/spec.md` — ajouter en fin de document (ou dans §Flow-back) un encadré court « Cross-reference: quiz creation (007-creer-quiz) » : le cas web `author = caller` + un `PRIVATE` de l'appelant, ajouté par `QuizCreateTest` cas 8, est la **référence de contrat du futur onglet « Créés »** de l'épic Profil ; EXP-02C couvrait `author=` au niveau adapter, 007 ajoute la preuve **web**. **Ne modifier aucune FR, aucun scénario ni aucune décision d'EXP-02C** ; aucune note dans `mobile/specs/004-rechercher-quiz-par-auteur/` (rien n'y change). *(plan §Fichiers touchés/§Flow-back ; FR-004 ; US4)*
 
 **Checkpoint** : le `POST` est documenté ; la référence « Créés » est reliée à EXP-02C sans réécrire la spec amont.
 
@@ -85,9 +85,9 @@
 
 ## Phase 4: Gates et clôture
 
-- [ ] T395 [api] **Gates de tranche** : (1) `mvn -pl quiz -am test` (compilation et non-régression du module, y compris ArchUnit) ; (2) `mvn -pl server -am test` (Testcontainers : `QuizCreateTest` + non-régression des tests web feed/detail/like/play/search). Vérifier `git diff --stat` avant commit : **aucun** fichier sous `quiz/src/main`, `quiz-api/`, `server/src/main`, `sdk/`, `quiz/src/main/resources/db/changelog/` ; seuls `server/src/test/…/QuizCreateTest.kt`, `docs/roles-and-permissions.md` et `specs/EXP-02C…/spec.md` changent. Commits (par chemins explicites, jamais `.specify/presets/`, `.specify/workflows/.cache/`) : `test(quiz): pin the quiz creation contract` (T391, T392 si retenue), `docs(quiz): document the quiz creation endpoint` (T393, T394). *(plan §Gates ; FR-001/FR-005/FR-006)*
+- [x] T395 [api] **Gates de tranche** : (1) `mvn -pl quiz -am test` (compilation et non-régression du module, y compris ArchUnit) ; (2) `mvn -pl server -am test` (Testcontainers : `QuizCreateTest` + non-régression des tests web feed/detail/like/play/search). Vérifier `git diff --stat` avant commit : **aucun** fichier sous `quiz/src/main`, `quiz-api/`, `server/src/main`, `sdk/`, `quiz/src/main/resources/db/changelog/` ; seuls `server/src/test/…/QuizCreateTest.kt`, `docs/roles-and-permissions.md` et `specs/EXP-02C…/spec.md` changent. Commits (par chemins explicites, jamais `.specify/presets/`, `.specify/workflows/.cache/`) : `test(quiz): pin the quiz creation contract` (T391, T392 si retenue), `docs(quiz): document the quiz creation endpoint` (T393, T394). *(plan §Gates ; FR-001/FR-005/FR-006)*
 
-- [ ] T396 [api] **Clôture et flow-back** : cocher les cases correspondantes de `checklists/requirements.md` (sections à cocher en implement) ; consigner dans ce fichier une section §Implémentation (commits + SHAs, chiffres réels des gates, résultat de T392, écarts) ; **flow-back** : (a) `spec.md` §D et `plan.md` §Tests — rectifier « `CreateQuizUseCaseTest` couvre les rejets de domaine » : il ne couvre **pas** le nom vide (A-1), le 400 nom vide est prouvé par le cas web 2 ; (b) consigner le comportement des champs inconnus s'il est connu (A-2/T392) ; (c) rappeler que **rien n'est publié** (SDK 0.6.0 déjà publié, aucune régénération) et que **rien ne change à l'exécution serveur** (aucun déploiement spécifique requis, aucun changeSet) ; (d) rappeler les **conditions de merge** : aucune sans accord du lead, gates vertes, `/speckit.analyze` sans divergence critique/élevée ; pas de push/merge décidé ici. *(plan §Risques/§Branche ; constitution)*
+- [x] T396 [api] **Clôture et flow-back** : cocher les cases correspondantes de `checklists/requirements.md` (sections à cocher en implement) ; consigner dans ce fichier une section §Implémentation (commits + SHAs, chiffres réels des gates, résultat de T392, écarts) ; **flow-back** : (a) `spec.md` §D et `plan.md` §Tests — rectifier « `CreateQuizUseCaseTest` couvre les rejets de domaine » : il ne couvre **pas** le nom vide (A-1), le 400 nom vide est prouvé par le cas web 2 ; (b) consigner le comportement des champs inconnus s'il est connu (A-2/T392) ; (c) rappeler que **rien n'est publié** (SDK 0.6.0 déjà publié, aucune régénération) et que **rien ne change à l'exécution serveur** (aucun déploiement spécifique requis, aucun changeSet) ; (d) rappeler les **conditions de merge** : aucune sans accord du lead, gates vertes, `/speckit.analyze` sans divergence critique/élevée ; pas de push/merge décidé ici. *(plan §Risques/§Branche ; constitution)*
 
 **Checkpoint final** : `QuizCreateTest` vert et `mvn -pl server -am test` vert ; contrat documenté ; flow-backs consignés ; aucun fichier de production, aucun changeSet, aucun SDK touché ; `main` intact jusqu'au merge décidé.
 
@@ -115,3 +115,41 @@
 - **`assignedTo`** est absent du JSON (A-3) : l'assertion porte sur l'absence, pas sur `null`.
 - **Aucune modification de `docs/liquibase-notes.md`** : pas de migration.
 - Cette phase n'écrit **que** `tasks.md` et les lignes de statut/couverture des plans ; aucune branche, aucun commit, aucune implémentation.
+
+---
+
+## Implémentation (branche `feat/007-creer-quiz`, 2026-12-11)
+
+Branche locale créée depuis `main@4310cb7`, **non mergée, non poussée** (revue utilisateur). `git add` par chemins explicites ; `.specify/presets/` et `.specify/workflows/.cache/` jamais indexés.
+
+### Commits
+
+| Sha | Message | Tâches |
+|---|---|---|
+| `bc42255` | `docs(007): add quiz creation spec, plan, checklist and tasks` | T390 |
+| `b24e599` | `test(quiz): pin the quiz creation contract` | T391, T392 |
+| `efafa8e` | `docs(quiz): document the quiz creation endpoint` | T393, T394 |
+| (ce commit) | `docs(007): record the api implementation and flow-back` | T395, T396 |
+
+### Gates (commandes et chiffres réels)
+
+| Commande | Résultat |
+|---|---|
+| `mvn -q -pl quiz -am test` (baseline T390, avant tout changement) | succès |
+| `mvn -pl server -am test -Dtest=QuizCreateTest -Dsurefire.failIfNoSpecifiedTests=false` | 9 tests, 0 échec (après les deux corrections ci-dessous) |
+| `mvn -pl quiz -am test` | **BUILD SUCCESS**, exit 0 ; module `quiz` : 157 tests, 0 échec (ArchUnit compris) |
+| `mvn -pl server -am test` | **BUILD SUCCESS**, exit 0 ; module `server` : 92 tests, 0 échec ; `QuizCreateTest` 9/9, `QuizSearchTest` 4, `QuizLikeTest` 8, `QuizPlayTest` 2, `QuizDetailTest` 6 |
+
+`git diff main --stat` : seuls `server/src/test/.../QuizCreateTest.kt`, `docs/roles-and-permissions.md`, `specs/EXP-02C-rechercher-quiz-par-auteur/spec.md` et `specs/007-creer-quiz/` changent. Aucun fichier de `src/main`, de `sdk/` ni de changelog Liquibase.
+
+### Écarts par rapport aux tâches
+
+- **T391, cas 1 (A-3 inexact)** : le premier run a montré `assignedTo` **présent avec la valeur `null`** dans le `201` (de même `authorName`). Le test asserte `assignedTo == null`, qui est le comportement observé et la formulation d'origine de la spec (US1 #1). Flow-back : `plan.md` §Tests, checklist §Résolution.
+- **T392 (A-2) jouée et retenue** : un `author` étranger dans le corps est **ignoré** (`201`, auteur = sujet du jeton). Cas dédié `unknown body fields are ignored and cannot set the author` ; `docs/roles-and-permissions.md` le mentionne. Aucun changement de DTO ni de mapper.
+- **T391, cas 1** : les `taxonId` sont lus en `Number` (RestAssured rend des `Integer` pour des petites valeurs).
+- **T393** : la doc ne cite pas de code d'erreur pour le `400` (non asserté par les tests).
+
+### Ce qui reste
+
+- Rien à publier ni à déployer côté serveur : aucun changement d'exécution, aucun changeSet, SDK 0.6.0 inchangé.
+- Merge et push après la revue utilisateur (aucun sans accord du lead, `/speckit.analyze` sans divergence critique/élevée).

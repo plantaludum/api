@@ -159,3 +159,11 @@
 - FR-003 et FR-005 sont `traceable` par nature (documentation, absence de régénération) ; ce ne sont pas des FR sans preuve.
 - **Aucune décision restante avant `tasks`** : les six constats A-1..A-6 sont des corrections de formulation ou de conception de test, à intégrer en `tasks` (A-1, A-3, A-4, A-6) ou à lever au premier run (A-2, avec mitigation déjà indiquée). Aucun ne change une FR, une décision ou le contrat.
 - Le découpage « aucun nouvel endpoint » est confirmé au code : le POST existe, l'auteur vient du JWT, `search?author=` est un paramètre réel, et `MIN_SPECIES` est appliqué dans le domaine.
+
+## Résolution en implement (2026-12-11)
+
+- **A-1** : rectifié dans `spec.md` §D et `plan.md` §Tests ; aucun test unitaire ajouté, le cas web 2 de `QuizCreateTest` est la preuve du 400 nom vide.
+- **A-2** : levé au premier run. Le `POST` **ignore** les champs inconnus (le mapper des convertisseurs HTTP ne rejette pas `author`) ; la sonde T392 est gardée comme cas dédié (« unknown body fields are ignored and cannot set the author »).
+- **A-3** : **le constat était inexact pour cette réponse**. Le `201` du `POST` sérialise `assignedTo` (et `authorName`) avec la valeur `null` : la clé est présente. Le cas 1 asserte donc `assignedTo == null` (comportement observé figé), conformément à la formulation d'origine de la spec (US1 #1). `QuizDetailTest` l. 176 porte sur une autre réponse et reste valable.
+- **A-4, A-5** : corrigés dans `plan.md` en phase `tasks`.
+- **A-6** : consigné ; aucun bump, aucune régénération.

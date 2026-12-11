@@ -47,7 +47,7 @@ Arbre propre : seuls `.specify/presets/` et `.specify/workflows/.cache/` sont no
 
 ### D. Tests, SDK, docs
 
-- **Unitaires** : `CreateQuizUseCaseTest` (nom trop court, 3 espèces, visibilité `"NOPE"` ⇒ erreurs). **Web** : un `QuizCreateTest` **n'existe pas** ; le POST n'apparaît que comme helper privé `createQuiz(...)` des tests feed/detail/like/play/search.
+- **Unitaires** : `CreateQuizUseCaseTest` (création valide, 3 espèces, visibilité `"NOPE"` ⇒ erreurs) — **aucun cas nom vide** (rectifié en implement, checklist A-1 : le cas web 2 de `QuizCreateTest` en est la seule preuve). **Web** : un `QuizCreateTest` **n'existe pas** ; le POST n'apparaît que comme helper privé `createQuiz(...)` des tests feed/detail/like/play/search.
 - **SDK** : `sdk/src/.../QuizzesApi.kt` expose déjà `createQuiz(CreateQuizDtoIn): HttpResponse<QuizDtoOut>` — **SDK api 0.6.0, déjà consommé par le mobile ; aucune régénération ni publication** (le contrat ne bouge pas).
 - **Docs** : `docs/roles-and-permissions.md` documente `GET /quizzes/search`, `GET /quizzes/{id}`, `GET /quizzes/{id}/detail`, les likes — **pas le POST** (flow-back).
 
