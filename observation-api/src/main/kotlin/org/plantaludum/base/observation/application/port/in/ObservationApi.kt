@@ -41,6 +41,16 @@ data class GetObservationsForTaxaQuery(
 ): Query
 
 /**
+ * Up to [perTaxon] images per taxon, read from the cache only. The images follow the selection of
+ * [GetObservationsForTaxaQuery] without pinned observations: one displayable image per cached
+ * observation, observations by ascending id.
+ */
+data class GetCachedImagesForTaxaQuery(
+    val taxonIds: List<Long>,
+    val perTaxon: Int = 3,
+): Query
+
+/**
  * Refreshes everything the observation cache knows about one taxon in a single GBIF pass:
  * missing observations (media backfill) and the licences of already-cached media.
  *
@@ -91,6 +101,11 @@ data class PreviewImagesRetrievedEvent(
     val previews: Map<Long, MediaDtoOut>,
 ): AppEvent(), ObservationEvent
 
+/** Taxa with no cached reusable image are absent from [byTaxon]. */
+data class CachedImagesRetrievedEvent(
+    val byTaxon: Map<Long, List<MediaDtoOut>>,
+): AppEvent(), ObservationEvent
+
 /** One entry per requested taxon. */
 data class ObservationsForTaxaRetrievedEvent(
     val byTaxon: Map<Long, TaxonObservationsDto>,
@@ -137,4 +152,13 @@ interface ObservationApi {
      * [getImagesForTaxon] its GBIF calls are guarded.
      */
     suspend fun getObservationsForTaxa(query: GetObservationsForTaxaQuery): Either<ApplicationError, ObservationsForTaxaRetrievedEvent>
+
+    /**
+     * Batch, cache-only: up to [GetCachedImagesForTaxaQuery.perTaxon] reusable images per taxon.
+     * It never calls GBIF and never writes the cache, so an interactive search can decorate its
+     * results without depending on GBIF. A cold-cache taxon has no entry. Unlike
+     * [getPreviewImagesForTaxa] it returns several images; unlike [getObservationsForTaxa] it does
+     * not fill a cold taxon.
+     */
+    suspend fun getCachedImagesForTaxa(query: GetCachedImagesForTaxaQuery): Either<ApplicationError, CachedImagesRetrievedEvent>
 }

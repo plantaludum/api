@@ -3,6 +3,7 @@ package org.plantaludum.base.observation.config
 import org.plantaludum.base.observation.adapter.out.async.MediaFillScheduler
 import org.plantaludum.base.observation.adapter.out.gbif.GbifOccurrenceClientAdapter
 import org.plantaludum.base.observation.adapter.out.gbif.PacedGbifOccurrenceClient
+import org.plantaludum.base.observation.application.port.`in`.GetCachedImagesForTaxaQuery
 import org.plantaludum.base.observation.application.port.`in`.GetImagesForTaxonQuery
 import org.plantaludum.base.observation.application.port.`in`.GetObservationsForTaxaQuery
 import org.plantaludum.base.observation.application.port.`in`.GetPreviewImagesForTaxaQuery
@@ -13,6 +14,7 @@ import org.plantaludum.base.observation.application.port.out.FindMediaPort
 import org.plantaludum.base.observation.application.port.out.FindObservationPort
 import org.plantaludum.base.observation.application.port.out.MediaRefreshStatePort
 import org.plantaludum.base.observation.application.port.out.ObservationEventPort
+import org.plantaludum.base.observation.application.workflows.GetCachedImagesForTaxaUseCase
 import org.plantaludum.base.observation.application.workflows.GetImagesForTaxonUseCase
 import org.plantaludum.base.observation.application.workflows.GetObservationsForTaxaUseCase
 import org.plantaludum.base.observation.application.workflows.GetPreviewImagesForTaxaUseCase
@@ -94,6 +96,7 @@ class ObservationApiConfig {
       IngestObservationsForTaxonUseCase(pacedGbifOccurrenceClient, findObservationPort, observationEventPort)
     val getImagesForTaxonUseCase = GetImagesForTaxonUseCase(findMediaPort, ingestObservationsForTaxonUseCase)
     val getPreviewImagesForTaxaUseCase = GetPreviewImagesForTaxaUseCase(findMediaPort)
+    val getCachedImagesForTaxaUseCase = GetCachedImagesForTaxaUseCase(findObservationPort)
     val getObservationsForTaxaUseCase = GetObservationsForTaxaUseCase(
       findObservationPort = findObservationPort,
       mediaFillPort = mediaFillScheduler,
@@ -120,6 +123,9 @@ class ObservationApiConfig {
 
       override suspend fun getObservationsForTaxa(query: GetObservationsForTaxaQuery) =
         getObservationsForTaxaUseCase.execute(query)
+
+      override suspend fun getCachedImagesForTaxa(query: GetCachedImagesForTaxaQuery) =
+        getCachedImagesForTaxaUseCase.execute(query)
     })
   }
 }

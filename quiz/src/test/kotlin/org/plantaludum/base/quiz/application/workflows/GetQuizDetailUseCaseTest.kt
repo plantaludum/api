@@ -105,6 +105,7 @@ private class DetailObservationApi(private val failing: Boolean = false) : Obser
   override suspend fun getImagesForTaxon(query: GetImagesForTaxonQuery) = TODO()
   override suspend fun ingestObservationsForTaxon(command: IngestObservationsForTaxonCommand) = TODO()
   override suspend fun refreshTaxonMedia(command: RefreshTaxonMediaCommand) = TODO()
+  override suspend fun getCachedImagesForTaxa(query: org.plantaludum.base.observation.application.port.`in`.GetCachedImagesForTaxaQuery) = TODO()
 }
 
 private fun observationDto(taxonId: Long) = SpeciesObservationDtoOut(

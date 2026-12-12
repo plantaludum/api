@@ -1,5 +1,6 @@
 package org.plantaludum.base.observation.adapter.out.module
 
+import org.plantaludum.base.observation.application.port.`in`.GetCachedImagesForTaxaQuery
 import org.plantaludum.base.observation.application.port.`in`.GetImagesForTaxonQuery
 import org.plantaludum.base.observation.application.port.`in`.GetObservationsForTaxaQuery
 import org.plantaludum.base.observation.application.port.`in`.GetPreviewImagesForTaxaQuery
@@ -23,4 +24,7 @@ class LocalObservationApi : ObservationApi {
 
   override suspend fun getObservationsForTaxa(query: GetObservationsForTaxaQuery) =
     ModuleApiRegistry.require(ObservationApi::class).getObservationsForTaxa(query)
+
+  override suspend fun getCachedImagesForTaxa(query: GetCachedImagesForTaxaQuery) =
+    ModuleApiRegistry.require(ObservationApi::class).getCachedImagesForTaxa(query)
 }
