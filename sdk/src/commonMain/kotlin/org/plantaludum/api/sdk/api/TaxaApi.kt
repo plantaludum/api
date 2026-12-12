@@ -126,7 +126,7 @@ open class TaxaApi : ApiClient {
 
     /**
      * Search registered taxa by name
-     * Finds registered taxa whose canonical scientific name or French vernacular name contains the term, ignoring case and accents. Results are sorted by canonical name, then id. Each result carries up to three images read from the cache only (never fetched from GBIF during the request). Authenticated, no specific role.
+     * Finds registered taxa whose canonical scientific name or French vernacular name contains the term, ignoring case and accents. Results are sorted by canonical name, then id. Each result carries at most one preview image read from the cache only (never fetched from GBIF during the request). Authenticated, no specific role.
      * @param q Search term, at least 2 characters after trimming.
      * @param page Zero-based page index. (optional, default to 0)
      * @param size Page size (clamped to 1..100). (optional, default to 20)

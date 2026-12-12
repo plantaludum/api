@@ -37,8 +37,8 @@ import kotlinx.serialization.encoding.*
  * @param scientificName Canonical scientific name, without authorship.
  * @param scientificNameFull Full scientific name, with authorship.
  * @param classification 
- * @param media Up to three reusable images, read from the cache only. Empty when the cache has none for this taxon yet.
  * @param vernacularName Preferred French vernacular name; null when none is known (clients fall back to the scientific name).
+ * @param previewMedia The one reusable image a card shows, read from the cache only (the first image a quiz detail shows for this taxon). Null when the cache has none for this taxon yet.
  */
 @Serializable
 
@@ -55,11 +55,11 @@ data class TaxonSearchDtoOut (
 
     @SerialName(value = "classification") @Required val classification: ClassificationDtoOut,
 
-    /* Up to three reusable images, read from the cache only. Empty when the cache has none for this taxon yet. */
-    @SerialName(value = "media") @Required val media: kotlin.collections.List<MediaDtoOut>,
-
     /* Preferred French vernacular name; null when none is known (clients fall back to the scientific name). */
-    @SerialName(value = "vernacularName") val vernacularName: kotlin.String? = null
+    @SerialName(value = "vernacularName") val vernacularName: kotlin.String? = null,
+
+    /* The one reusable image a card shows, read from the cache only (the first image a quiz detail shows for this taxon). Null when the cache has none for this taxon yet. */
+    @SerialName(value = "previewMedia") val previewMedia: MediaDtoOut? = null
 
 ) {
 

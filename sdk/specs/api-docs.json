@@ -576,7 +576,7 @@
           "taxa"
         ],
         "summary": "Search registered taxa by name",
-        "description": "Finds registered taxa whose canonical scientific name or French vernacular name contains the term, ignoring case and accents. Results are sorted by canonical name, then id. Each result carries up to three images read from the cache only (never fetched from GBIF during the request). Authenticated, no specific role.",
+        "description": "Finds registered taxa whose canonical scientific name or French vernacular name contains the term, ignoring case and accents. Results are sorted by canonical name, then id. Each result carries at most one preview image read from the cache only (never fetched from GBIF during the request). Authenticated, no specific role.",
         "operationId": "searchTaxons",
         "parameters": [
           {
@@ -2266,18 +2266,14 @@
           "classification": {
             "$ref": "#/components/schemas/ClassificationDtoOut"
           },
-          "media": {
-            "type": "array",
-            "description": "Up to three reusable images, read from the cache only. Empty when the cache has none for this taxon yet.",
-            "items": {
-              "$ref": "#/components/schemas/MediaDtoOut"
-            }
+          "previewMedia": {
+            "$ref": "#/components/schemas/MediaDtoOut",
+            "description": "The one reusable image a card shows, read from the cache only (the first image a quiz detail shows for this taxon). Null when the cache has none for this taxon yet."
           }
         },
         "required": [
           "classification",
           "id",
-          "media",
           "scientificName",
           "scientificNameFull"
         ]

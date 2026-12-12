@@ -31,7 +31,7 @@ with the application's `pom.xml`.
   (`GET /api/v1/taxons/search`), authenticated: registered taxa whose canonical or
   French name contains `q` (at least 2 characters), ignoring case and accents, as a
   `TaxonSearchPageDtoOut` of `TaxonSearchDtoOut` (both scientific names, the French
-  name, the classification and up to three cached `MediaDtoOut`). `excludeTaxonIds`
+  name, the classification and an optional cached `previewMedia`). `excludeTaxonIds`
   (at most 10) removes taxa before pagination.
 - `CreateQuizDtoIn.species` now announces `minItems: 4` and `maxItems: 10`. The API
   refuses more than 10 species with a `400`. The 4-species minimum already existed;
