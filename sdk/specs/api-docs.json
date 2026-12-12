@@ -570,6 +570,95 @@
         }
       }
     },
+    "/api/v1/taxons/search": {
+      "get": {
+        "tags": [
+          "taxa"
+        ],
+        "summary": "Search registered taxa by name",
+        "description": "Finds registered taxa whose canonical scientific name or French vernacular name contains the term, ignoring case and accents. Results are sorted by canonical name, then id. Each result carries up to three images read from the cache only (never fetched from GBIF during the request). Authenticated, no specific role.",
+        "operationId": "searchTaxons",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Search term, at least 2 characters after trimming.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "example": "coquelicot"
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "description": "Zero-based page index.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "default": 0
+            }
+          },
+          {
+            "name": "size",
+            "in": "query",
+            "description": "Page size (clamped to 1..100).",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "default": 20
+            }
+          },
+          {
+            "name": "excludeTaxonIds",
+            "in": "query",
+            "description": "Taxon ids to leave out of the results, at most 10. They are removed before pagination, so `totalElements` counts what remains. Unknown ids are ignored.",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "integer",
+                "format": "int64"
+              }
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of matching taxa; empty when nothing matches.",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaxonSearchPageDtoOut"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`q` is shorter than 2 characters after trimming, or more than 10 taxa are excluded.",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApplicationError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid token.",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/quizzes/{id}": {
       "get": {
         "tags": [
@@ -1492,7 +1581,9 @@
             "description": "Species that make up the quiz, in author-defined order.",
             "items": {
               "$ref": "#/components/schemas/QuizSpeciesDtoIn"
-            }
+            },
+            "maxItems": 10,
+            "minItems": 4
           }
         },
         "required": [
@@ -2145,6 +2236,94 @@
           "gbifReference",
           "id",
           "scientificName"
+        ]
+      },
+      "TaxonSearchDtoOut": {
+        "type": "object",
+        "description": "A taxon found by a name search, with what a species card shows.",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Taxon id (equal to its GBIF usage key).",
+            "example": 5386231
+          },
+          "scientificName": {
+            "type": "string",
+            "description": "Canonical scientific name, without authorship.",
+            "example": "Papaver dubium"
+          },
+          "scientificNameFull": {
+            "type": "string",
+            "description": "Full scientific name, with authorship.",
+            "example": "Papaver dubium L."
+          },
+          "vernacularName": {
+            "type": "string",
+            "description": "Preferred French vernacular name; null when none is known (clients fall back to the scientific name).",
+            "example": "Petit coquelicot"
+          },
+          "classification": {
+            "$ref": "#/components/schemas/ClassificationDtoOut"
+          },
+          "media": {
+            "type": "array",
+            "description": "Up to three reusable images, read from the cache only. Empty when the cache has none for this taxon yet.",
+            "items": {
+              "$ref": "#/components/schemas/MediaDtoOut"
+            }
+          }
+        },
+        "required": [
+          "classification",
+          "id",
+          "media",
+          "scientificName",
+          "scientificNameFull"
+        ]
+      },
+      "TaxonSearchPageDtoOut": {
+        "type": "object",
+        "description": "A page of taxa matching a name search.",
+        "properties": {
+          "items": {
+            "type": "array",
+            "description": "Taxa of this page, by canonical scientific name.",
+            "items": {
+              "$ref": "#/components/schemas/TaxonSearchDtoOut"
+            }
+          },
+          "page": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Zero-based page index actually served (clamped to >= 0).",
+            "example": 0
+          },
+          "size": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Page size actually served (clamped to 1..100).",
+            "example": 5
+          },
+          "totalElements": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Number of matching taxa across all pages, after exclusion.",
+            "example": 12
+          },
+          "totalPages": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Number of pages for this size.",
+            "example": 3
+          }
+        },
+        "required": [
+          "items",
+          "page",
+          "size",
+          "totalElements",
+          "totalPages"
         ]
       },
       "QuizDetailDtoOut": {

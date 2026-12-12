@@ -23,6 +23,27 @@ Everything related to the SDK lives in this `sdk/` directory — it is a standal
 Gradle build nested inside the (Maven-based) `api` repository and does not interact
 with the application's `pom.xml`.
 
+## Version 0.7.0 (008-creer-quiz-selection-especes)
+
+0.7.0 adds one operation and one constraint:
+
+- New `TaxaApi.searchTaxons(q, page, size, excludeTaxonIds)`
+  (`GET /api/v1/taxons/search`), authenticated: registered taxa whose canonical or
+  French name contains `q` (at least 2 characters), ignoring case and accents, as a
+  `TaxonSearchPageDtoOut` of `TaxonSearchDtoOut` (both scientific names, the French
+  name, the classification and up to three cached `MediaDtoOut`). `excludeTaxonIds`
+  (at most 10) removes taxa before pagination.
+- `CreateQuizDtoIn.species` now announces `minItems: 4` and `maxItems: 10`. The API
+  refuses more than 10 species with a `400`. The 4-species minimum already existed;
+  the maximum is new, so a 0.6.0 client that sends more than 10 species gets a `400`.
+
+Publishing: **not published, no tag, no GitHub release** (the app is not deployed,
+same decision as 0.5.0 and 0.6.0). `sdk/build.gradle.kts` still carries `0.5.0`; the
+mobile app declares `0.7.0` in `gradle/libs.versions.toml` and builds this source
+through `includeBuild("../api/sdk")`, which substitutes the local build whatever the
+declared version. Deploy the 008 API before shipping an app built on 0.7.0: an older
+API has no search endpoint.
+
 ## Version 0.6.0 — additive (EXP-04)
 
 0.6.0 is **additive**: a 0.5.0 client keeps working against the 0.6.0 API. No

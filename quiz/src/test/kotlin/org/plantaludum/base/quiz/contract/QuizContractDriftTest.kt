@@ -165,4 +165,14 @@ class QuizContractDriftTest {
         assertThat(MIN_SPECIES_PER_QUIZ).isEqualTo(MIN_SPECIES)
         assertThat(MAX_SPECIES_PER_QUIZ).isEqualTo(MAX_SPECIES)
     }
+
+    @Test
+    fun `the snapshot announces the species bounds of the creation payload`() {
+        @Suppress("UNCHECKED_CAST")
+        val schemas = (apiDocs()["components"] as Map<String, Any?>)["schemas"] as Map<String, Any?>
+        @Suppress("UNCHECKED_CAST")
+        val species = ((schemas["CreateQuizDtoIn"] as Map<String, Any?>)["properties"] as Map<String, Any?>)["species"] as Map<String, Any?>
+        assertThat(species["minItems"]).isEqualTo(MIN_SPECIES)
+        assertThat(species["maxItems"]).isEqualTo(MAX_SPECIES)
+    }
 }

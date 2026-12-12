@@ -27,6 +27,7 @@ import org.plantaludum.api.sdk.model.ApplicationError
 import org.plantaludum.api.sdk.model.RegisterTaxonResponse
 import org.plantaludum.api.sdk.model.TaxonDtoIn
 import org.plantaludum.api.sdk.model.TaxonDtoOut
+import org.plantaludum.api.sdk.model.TaxonSearchPageDtoOut
 
 import org.plantaludum.api.sdk.infrastructure.*
 import io.ktor.client.HttpClient
@@ -121,6 +122,46 @@ open class TaxaApi : ApiClient {
         ).wrap()
     }
 
+
+
+    /**
+     * Search registered taxa by name
+     * Finds registered taxa whose canonical scientific name or French vernacular name contains the term, ignoring case and accents. Results are sorted by canonical name, then id. Each result carries up to three images read from the cache only (never fetched from GBIF during the request). Authenticated, no specific role.
+     * @param q Search term, at least 2 characters after trimming.
+     * @param page Zero-based page index. (optional, default to 0)
+     * @param size Page size (clamped to 1..100). (optional, default to 20)
+     * @param excludeTaxonIds Taxon ids to leave out of the results, at most 10. They are removed before pagination, so &#x60;totalElements&#x60; counts what remains. Unknown ids are ignored. (optional)
+     * @return TaxonSearchPageDtoOut
+     */
+    @Suppress("UNCHECKED_CAST")
+    open suspend fun searchTaxons(q: kotlin.String, page: kotlin.Int? = 0, size: kotlin.Int? = 20, excludeTaxonIds: kotlin.collections.List<kotlin.Long>? = null): HttpResponse<TaxonSearchPageDtoOut> {
+
+        val localVariableAuthNames = listOf<String>()
+
+        val localVariableBody = 
+            io.ktor.client.utils.EmptyContent
+
+        val localVariableQuery = mutableMapOf<String, List<String>>()
+        q.apply { localVariableQuery["q"] = listOf("$q") }
+        page?.apply { localVariableQuery["page"] = listOf("$page") }
+        size?.apply { localVariableQuery["size"] = listOf("$size") }
+        excludeTaxonIds?.apply { localVariableQuery["excludeTaxonIds"] = toMultiValue(this, "multi") }
+        val localVariableHeaders = mutableMapOf<String, String>()
+
+        val localVariableConfig = RequestConfig<kotlin.Any?>(
+            RequestMethod.GET,
+            "/api/v1/taxons/search",
+            query = localVariableQuery,
+            headers = localVariableHeaders,
+            requiresAuthentication = false,
+        )
+
+        return request(
+            localVariableConfig,
+            localVariableBody,
+            localVariableAuthNames
+        ).wrap()
+    }
 
 
 }
