@@ -203,3 +203,10 @@ Vérification de données §I : **0 quiz avec plus de 10 espèces en base** (DEV
 3. Régénération SDK ; `git diff` du seul `sdk/` cohérent avec le contrat ; build du SDK OK.
 4. Gate de données §I (0 quiz > 10 espèces).
 5. Aucune migration Liquibase, aucune ligne `SecurityConfig`, aucun tag/release.
+
+## Addendum — revue d'implémentation (utilisateur, 2026-12-12) — statut Approved maintenu
+
+- §A/§B/§E : `SearchTaxaUseCase` demande `cachedImagesFor(ids, perTaxon = 1)` et expose `previewMedia` (première image de la sélection du détail) au lieu d'une liste ≤ 3. `GetCachedImagesForTaxaQuery` (contrat `observation-api`) garde son paramètre `perTaxon` ; le port reste cache-seul.
+- §Tests : `SearchTaxaUseCaseTest` (première image, `null` sans média, appel batch avec `perTaxon = 1`), `TaxonSearchTest` (g) « un `previewMedia` par taxon, `null` sans cache, plus de champ `media` ».
+- §G : SDK régénéré, version 0.7.0 conservée, aucune release ni tag.
+- La modal de confirmation de suppression est mobile seulement.

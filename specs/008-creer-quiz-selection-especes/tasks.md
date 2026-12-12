@@ -232,3 +232,12 @@ Branche locale créée depuis `main@740c610` **après** T416, **non mergée, non
 - Merge et push après la revue utilisateur (aucun sans accord du lead, `/speckit.analyze` sans divergence critique/élevée).
 - Déploiement : l'API 008 doit précéder une app construite sur le SDK 0.7.0 (une API plus ancienne n'a pas de recherche). Aucune migration. SDK non publié.
 
+## Retours de revue d'implémentation — boucle 1 (utilisateur, 2026-12-12)
+
+| # | Retour | Traitement |
+|---|---|---|
+| 1 | Un seul média par taxon (le média de preview) | `TaxonSearchDtoOut.previewMedia: MediaDtoOut?` remplace `media` ; `SearchTaxaUseCase` demande `perTaxon = 1` et garde la première image de la sélection du détail de quiz (cache seul, GBIF jamais appelé) ; `SearchTaxaUseCaseTest` et `TaxonSearchTest` (g) à jour ; description OpenAPI, `docs/roles-and-permissions.md`, `docs/modulith.md` et `sdk/README.md` à jour ; SDK régénéré (`TaxonSearchDtoOut.previewMedia`), version 0.7.0, aucune release ni tag. Le reste de `GET /api/v1/taxons/search` est inchangé. |
+| 2 | Modal de confirmation avant suppression | Mobile seulement ; aucun changement API. |
+
+Gates de la boucle 1 : `mvn -o -pl taxon,observation,quiz -am test` exit 0 (common 34, taxon 75, observation 101, quiz 161 tests, 0 échec) ; `mvn -o -pl server -am test` exit 0 (server 106 tests, 0 échec, dont `TaxonSearchTest` 12) ; `generate.sh` (API locale 8099, URL remise à 8080) puis `cd sdk && ./gradlew build` exit 0.
+

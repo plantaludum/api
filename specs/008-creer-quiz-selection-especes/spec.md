@@ -144,3 +144,8 @@ Recherche live GBIF proxifiée et auto-enregistrement de taxons à la sélection
 
 1. **PLANT-35** : préciser que la recherche porte sur le **catalogue enregistré** (Q2=A) et reformuler « cartes avec 3 photos » en « jusqu'à 3 photos » (réalité des données).
 2. **PLANT-63** : proposer une description fonctionnelle de la carte (aujourd'hui un lien seul) — voir miroir mobile, même formulation.
+
+## Addendum — revue d'implémentation (utilisateur, 2026-12-12) — statut Approved maintenu
+
+1. **Un seul média preview par taxon** : `TaxonSearchDtoOut.media: List<MediaDtoOut>` (≤ 3) est remplacé par **`previewMedia: MediaDtoOut?`** (un seul média, `null` si le cache n'en a pas). La règle de choix reste celle du détail de quiz (même cache, même sélection, première image ; GBIF jamais appelé). FR-003, US2 #1..#3 et FR-004 (g) se lisent désormais « au plus 1 média ». Le reste du contrat (`q` ≥ 2, pagination, `excludeTaxonIds`, tri, 400/401) est inchangé. SDK régénéré, toujours 0.7.0, non publié.
+2. **Modal de confirmation avant suppression** (volet mobile uniquement, voir miroir) : aucun effet sur l'API.
