@@ -3,6 +3,7 @@ package org.plantaludum.base.quiz.application.workflows
 import arrow.core.Either
 import arrow.core.raise.either
 import assertk.assertThat
+import assertk.assertions.contains
 import assertk.assertions.isEqualTo
 import assertk.assertions.isInstanceOf
 import assertk.assertions.isNotInstanceOf
@@ -74,6 +75,30 @@ class CreateQuizUseCaseTest {
 
       assertThat(result.isLeft()).isTrue()
       assertThat((result as Either.Left).value).isInstanceOf(ApplicationError.Validation::class)
+    }
+  }
+
+  @Test
+  fun `accepts a quiz with the maximum number of species`() {
+    runBlocking {
+      val dto = CreateQuizDtoIn(name = "Dix espèces", visibility = "GLOBAL", species = speciesDtos(10))
+      val result = useCase.execute(CreateQuizCommand(AUTHOR, dto))
+
+      assertThat(result.isRight()).isTrue()
+      assertThat((result as Either.Right).value.quizDto.species.size).isEqualTo(10)
+    }
+  }
+
+  @Test
+  fun `rejects a quiz with more than the maximum species`() {
+    runBlocking {
+      val dto = CreateQuizDtoIn(name = "Trop long", visibility = "GLOBAL", species = speciesDtos(11))
+      val result = useCase.execute(CreateQuizCommand(AUTHOR, dto))
+
+      assertThat(result.isLeft()).isTrue()
+      val error = (result as Either.Left).value
+      assertThat(error).isInstanceOf(ApplicationError.Validation::class)
+      assertThat(error.message).contains("at most 10 species, got 11")
     }
   }
 

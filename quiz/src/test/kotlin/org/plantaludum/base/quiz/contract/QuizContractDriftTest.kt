@@ -6,8 +6,12 @@ import assertk.assertions.isFalse
 import com.fasterxml.jackson.databind.ObjectMapper
 import org.junit.jupiter.api.Test
 import org.plantaludum.base.observation.application.port.`in`.ObservationsAvailability
+import org.plantaludum.base.quiz.application.port.`in`.MAX_SPECIES_PER_QUIZ
+import org.plantaludum.base.quiz.application.port.`in`.MIN_SPECIES_PER_QUIZ
 import org.plantaludum.base.quiz.application.port.`in`.QuizSortField
 import org.plantaludum.base.quiz.application.port.`in`.QuizType
+import org.plantaludum.base.quiz.domain.MAX_SPECIES
+import org.plantaludum.base.quiz.domain.MIN_SPECIES
 import java.nio.file.Files
 import java.nio.file.Paths
 
@@ -154,5 +158,11 @@ class QuizContractDriftTest {
         assertThat(properties("QuizDetailDtoOut").containsKey("author")).isFalse()
         assertThat(properties("QuizDetailDtoOut").containsKey("assignedTo")).isFalse()
         assertThat(properties("SpeciesObservationDtoOut").containsKey("countryCode")).isEqualTo(true)
+    }
+
+    @Test
+    fun `the published species bounds mirror the domain`() {
+        assertThat(MIN_SPECIES_PER_QUIZ).isEqualTo(MIN_SPECIES)
+        assertThat(MAX_SPECIES_PER_QUIZ).isEqualTo(MAX_SPECIES)
     }
 }

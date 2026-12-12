@@ -1,5 +1,6 @@
 package org.plantaludum.base.quiz.application.port.`in`
 
+import io.swagger.v3.oas.annotations.media.ArraySchema
 import io.swagger.v3.oas.annotations.media.Schema
 import org.plantaludum.base.observation.application.port.`in`.ObservationsAvailability
 import org.plantaludum.base.observation.application.port.`in`.SpeciesObservationDtoOut
@@ -19,6 +20,14 @@ enum class QuizType {
     SYSTEM_GENERATED,
 }
 
+/**
+ * Species bounds of a quiz as published in the contract. They mirror `MIN_SPECIES` and
+ * `MAX_SPECIES` of the quiz domain, which enforces them; the domain cannot import this API
+ * package, so both pairs must change together (`QuizContractDriftTest` compares them).
+ */
+const val MIN_SPECIES_PER_QUIZ = 4
+const val MAX_SPECIES_PER_QUIZ = 10
+
 // In
 // A user always creates a USER_REGISTERED quiz; SYSTEM_GENERATED quizzes are produced by an
 // internal generation workflow (future), never through this create contract.
@@ -34,7 +43,11 @@ data class CreateQuizDtoIn(
         example = "GLOBAL",
     )
     val visibility: String,
-    @get:Schema(description = "Species that make up the quiz, in author-defined order.")
+    @get:ArraySchema(
+        arraySchema = Schema(description = "Species that make up the quiz, in author-defined order."),
+        minItems = MIN_SPECIES_PER_QUIZ,
+        maxItems = MAX_SPECIES_PER_QUIZ,
+    )
     val species: List<QuizSpeciesDtoIn>,
 )
 

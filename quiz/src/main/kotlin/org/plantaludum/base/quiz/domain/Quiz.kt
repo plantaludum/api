@@ -13,6 +13,13 @@ import java.time.LocalDateTime
 /** A quiz must cover at least this many species. */
 internal const val MIN_SPECIES = 4
 
+/**
+ * A quiz covers at most this many species (product decision of spec 008, aligned on the largest
+ * demo quiz). It applies when a quiz is read back too, because reads also go through
+ * [Quiz.newQuizData]: a stored quiz above the cap would become unreadable.
+ */
+internal const val MAX_SPECIES = 10
+
 internal interface QuizFields {
     val id: QuizId
     val name: NonEmptyString
@@ -44,6 +51,9 @@ internal sealed class Quiz : QuizFields {
         ): QuizData {
             raise.ensure(species.size >= MIN_SPECIES) {
                 nonEmptyListOf(ValidationError("A quiz must cover at least $MIN_SPECIES species, got ${species.size}"))
+            }
+            raise.ensure(species.size <= MAX_SPECIES) {
+                nonEmptyListOf(ValidationError("A quiz must cover at most $MAX_SPECIES species, got ${species.size}"))
             }
             return QuizData(id, name, visibility, species, createdAt, updatedAt)
         }

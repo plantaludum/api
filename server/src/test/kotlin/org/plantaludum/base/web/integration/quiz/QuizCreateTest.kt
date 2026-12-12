@@ -73,6 +73,27 @@ class QuizCreateTest : BaseWebTest() {
     }
 
     @Test
+    fun `ten species are accepted and the quiz reads back`() {
+        val token = user("ten-species")
+        val taxonIds = (1L..10L).toList()
+
+        val id = post("/api/v1/quizzes", body("Dix espèces", "PRIVATE", taxonIds), token)
+            .then().statusCode(201).extract().jsonPath().getString("id")
+
+        // A read goes through the same domain factory as a creation, so it is capped too.
+        val read = get("/api/v1/quizzes/$id", token).then().statusCode(200).extract().jsonPath()
+        assertThat(read.getList<Number>("species.taxonId").map { it.toLong() }).containsExactly(*taxonIds.toTypedArray())
+    }
+
+    @Test
+    fun `more than ten species are rejected with 400`() {
+        val res = post("/api/v1/quizzes", body("Onze espèces", "GLOBAL", (1L..11L).toList()), user("eleven-species"))
+            .then().statusCode(400).extract()
+
+        assertThat(res.jsonPath().getString("message")).contains("at most 10 species")
+    }
+
+    @Test
     fun `an unknown visibility is rejected with 400`() {
         post("/api/v1/quizzes", body("Visibilité inconnue", "NOPE", listOf(1L, 2L, 3L, 4L)), user("bad-visibility"))
             .then().statusCode(400)
