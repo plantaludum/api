@@ -68,8 +68,8 @@ class TaxonController internal constructor(
     summary = "Search registered taxa by name",
     description = "Finds registered taxa whose canonical scientific name or French vernacular name " +
       "contains the term, ignoring case and accents. Results are sorted by canonical name, then id. " +
-      "Each result carries up to three images read from the cache only (never fetched from GBIF " +
-      "during the request). Authenticated, no specific role.",
+      "Each result carries at most one preview image read from the cache only (never fetched from " +
+      "GBIF during the request). Authenticated, no specific role.",
   )
   @ApiResponse(
     responseCode = "200",

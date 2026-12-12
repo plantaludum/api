@@ -110,17 +110,17 @@ class SearchTaxaUseCaseTest {
   }
 
   @Test
-  fun `each result gets its own images from one batch call, in the page order`() {
+  fun `each result gets the first image of its own selection from one batch call`() {
     val find = FakeFindTaxonPort().apply { seed(taxon(1, "Petit coquelicot")); seed(taxon(2)); seed(taxon(3)) }
     val media = FakeTaxonMediaPort(mapOf(1L to listOf(media("a"), media("b")), 3L to listOf(media("c"))))
 
     val page = run(SearchTaxaQuery("papaver"), find, media).getOrNull()!!.result
 
     assertThat(page.items.map { it.id }).containsExactly(1L, 2L, 3L)
-    assertThat(page.items[0].media.map { it.url }).containsExactly("a", "b")
-    assertThat(page.items[1].media).isEmpty()
-    assertThat(page.items[2].media.map { it.url }).containsExactly("c")
-    assertThat(media.calls).containsExactly(listOf(1L, 2L, 3L) to 3)
+    assertThat(page.items[0].previewMedia?.url).isEqualTo("a")
+    assertThat(page.items[1].previewMedia).isNull()
+    assertThat(page.items[2].previewMedia?.url).isEqualTo("c")
+    assertThat(media.calls).containsExactly(listOf(1L, 2L, 3L) to 1)
   }
 
   @Test
@@ -141,7 +141,7 @@ class SearchTaxaUseCaseTest {
 
     val page = run(SearchTaxaQuery("papaver"), find, FakeTaxonMediaPort(failing = true)).getOrNull()!!.result
 
-    assertThat(page.items.single().media).isEmpty()
+    assertThat(page.items.single().previewMedia).isNull()
   }
 
   @Test

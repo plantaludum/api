@@ -22,10 +22,11 @@ internal data class TaxonSearchDtoOut(
     val vernacularName: String?,
     val classification: ClassificationDtoOut,
     @get:Schema(
-        description = "Up to three reusable images, read from the cache only. Empty when the cache " +
-            "has none for this taxon yet.",
+        description = "The one reusable image a card shows, read from the cache only (the first image " +
+            "a quiz detail shows for this taxon). Null when the cache has none for this taxon yet.",
+        nullable = true,
     )
-    val media: List<MediaDtoOut>,
+    val previewMedia: MediaDtoOut?,
 )
 
 /** Mirrors `PagedResult` field for field, so that the published OpenAPI names the page schema. */

@@ -23,8 +23,6 @@ import org.plantaludum.common.types.ValidationError
 import org.plantaludum.common.types.ValidationErrors
 import org.plantaludum.common.types.toErrStrings
 
-/** Images shown per search result: the same count as the quiz detail. */
-private const val IMAGES_PER_TAXON = 3
 
 internal class SearchTaxaUseCase(
   private val findTaxonPort: FindTaxonPort,
@@ -46,10 +44,10 @@ internal class SearchTaxaUseCase(
     }.mapLeft { errors -> ApplicationError.Validation(message = errors.toErrStrings().joinToString("; ")) }.bind()
 
     val page = findTaxonPort.search(criteria).mapLeft { it.toApplicationError() }.bind()
-    val media = imagesFor(page.items.map { it.id.value })
+    val previews = previewsFor(page.items.map { it.id.value })
     TaxaSearchedEvent(
       TaxonSearchPageDtoOut(
-        items = page.items.map { it.toSearchDtoOut(media[it.id.value].orEmpty()) },
+        items = page.items.map { it.toSearchDtoOut(previews[it.id.value]) },
         page = page.page,
         size = page.size,
         totalElements = page.totalElements,
@@ -59,24 +57,25 @@ internal class SearchTaxaUseCase(
   }
 
   // A search stays useful without photos, so a failing image lookup degrades to cards without
-  // images instead of failing the request.
-  private suspend fun imagesFor(taxonIds: List<Long>): Map<Long, List<MediaDtoOut>> {
+  // images instead of failing the request. The preview is the first image of the quiz detail
+  // selection, so a species shows the same photo in the search and first in a quiz detail.
+  private suspend fun previewsFor(taxonIds: List<Long>): Map<Long, MediaDtoOut> {
     if (taxonIds.isEmpty()) return emptyMap()
-    return taxonMediaPort.cachedImagesFor(taxonIds, IMAGES_PER_TAXON).fold(
+    return taxonMediaPort.cachedImagesFor(taxonIds, perTaxon = 1).fold(
       { error ->
         log.warn("cached images unavailable for a taxon search, serving results without media: {}", error.message)
         emptyMap()
       },
-      { it },
+      { images -> images.mapNotNull { (taxonId, media) -> media.firstOrNull()?.let { taxonId to it } }.toMap() },
     )
   }
 
-  private fun Taxon.toSearchDtoOut(media: List<MediaDtoOut>) = TaxonSearchDtoOut(
+  private fun Taxon.toSearchDtoOut(previewMedia: MediaDtoOut?) = TaxonSearchDtoOut(
     id = id.value,
     scientificName = scientificName.canonical.value,
     scientificNameFull = scientificName.full.value,
     vernacularName = vernacularNames.preferredFrench()?.name?.value,
     classification = toClassificationDtoOut(),
-    media = media.take(IMAGES_PER_TAXON),
+    previewMedia = previewMedia,
   )
 }

@@ -518,8 +518,8 @@ The word tokenization used on both sides lives once in
 
 `taxon` depends on `observation-api` since the observation pre-warm at taxon
 registration (`ObservationIngestionAdapter`), so the taxon search adds no new Maven
-dependency. It adds a second use, read-only: the search cards show up to three
-images per taxon, read through `ObservationApi.getCachedImagesForTaxa`, a cache-only
+dependency. It adds a second use, read-only: each search card shows one preview
+image, read through `ObservationApi.getCachedImagesForTaxa`, a cache-only
 batch query that never calls GBIF. `taxon` reaches it through its own port
 (`TaxonMediaPort`) and the `ObservationMediaAdapter` in `adapter.out.module`. An
 ArchUnit rule in `taxon` (`noDependencyOnObservationImplementation`) forbids any

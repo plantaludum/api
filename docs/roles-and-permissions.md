@@ -222,11 +222,12 @@ Spring's default error body, not `ApplicationError`.
 so `totalElements` counts what remains. Unknown ids are ignored. The bound of 10
 mirrors the quiz species cap, because the client excludes the species of its draft.
 
-**Images.** Each result carries up to 3 images (`media`), read from the observation
-cache only through `observation-api` (`getCachedImagesForTaxa`). The search never
-fetches from GBIF and never writes the cache; a taxon whose cache is cold has
-`media: []`, and a failing image lookup also gives `media: []` instead of an error.
-Warming the cache stays the job of `./enrich` and the admin ingestion endpoint.
+**Image.** Each result carries at most one image (`previewMedia`), read from the
+observation cache only through `observation-api` (`getCachedImagesForTaxa`): the first
+image a quiz detail shows for the taxon. The search never fetches from GBIF and never
+writes the cache; a taxon whose cache is cold has `previewMedia: null`, and a failing
+image lookup also gives `null` instead of an error. Warming the cache stays the job of
+`./enrich` and the admin ingestion endpoint.
 
 **Scale.** The search is a plain `LIKE` over `plantaludum_unaccent(lower(...))`
 without an index, sized for a catalogue of a few dozen taxa. Past about 10,000

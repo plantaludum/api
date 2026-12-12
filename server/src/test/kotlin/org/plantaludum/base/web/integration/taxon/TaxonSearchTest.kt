@@ -5,6 +5,7 @@ import assertk.assertions.containsExactly
 import assertk.assertions.containsExactlyInAnyOrder
 import assertk.assertions.isEmpty
 import assertk.assertions.isEqualTo
+import assertk.assertions.isNull
 import com.sun.net.httpserver.HttpServer
 import io.restassured.path.json.JsonPath
 import org.junit.jupiter.api.Test
@@ -155,7 +156,7 @@ class TaxonSearchTest : BaseWebTest() {
     }
 
     @Test
-    fun `serves up to three cached images per taxon without calling GBIF`() {
+    fun `serves one cached preview image per taxon without calling GBIF`() {
         insertTaxon(920_021, "Tsgmedia alpha")
         insertTaxon(920_022, "Tsgmedia beta")
         insertTaxon(920_023, "Tsgmedia gamma")
@@ -165,11 +166,12 @@ class TaxonSearchTest : BaseWebTest() {
 
         val json = page("q=tsgmedia")
 
-        assertThat(json.getList<Any>("items[0].media").size).isEqualTo(3)
-        assertThat(json.getList<Any>("items[1].media").size).isEqualTo(1)
-        assertThat(json.getList<Any>("items[2].media")).isEmpty()
-        assertThat(json.getString("items[0].media[0].url")).isEqualTo("https://example.org/92002100.jpg")
-        assertThat(json.getString("items[0].media[0].licenseType")).isEqualTo("CC_BY")
+        // The first image of the quiz detail selection: the oldest cached observation.
+        assertThat(json.getString("items[0].previewMedia.url")).isEqualTo("https://example.org/92002100.jpg")
+        assertThat(json.getString("items[0].previewMedia.licenseType")).isEqualTo("CC_BY")
+        assertThat(json.getString("items[1].previewMedia.url")).isEqualTo("https://example.org/92002200.jpg")
+        assertThat(json.get<Any?>("items[2].previewMedia")).isNull()
+        assertThat(json.getMap<String, Any?>("items[0]").containsKey("media")).isEqualTo(false)
         assertThat(gbifCalls.get()).isEqualTo(gbifBefore)
     }
 
