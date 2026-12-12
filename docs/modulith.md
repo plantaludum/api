@@ -514,6 +514,22 @@ Maven.
 The word tokenization used on both sides lives once in
 `common.persistence.FullTextSearch`.
 
+### Example: cached images in `taxon` through `ObservationApi` (008)
+
+`taxon` depends on `observation-api` since the observation pre-warm at taxon
+registration (`ObservationIngestionAdapter`), so the taxon search adds no new Maven
+dependency. It adds a second use, read-only: the search cards show up to three
+images per taxon, read through `ObservationApi.getCachedImagesForTaxa`, a cache-only
+batch query that never calls GBIF. `taxon` reaches it through its own port
+(`TaxonMediaPort`) and the `ObservationMediaAdapter` in `adapter.out.module`. An
+ArchUnit rule in `taxon` (`noDependencyOnObservationImplementation`) forbids any
+import of the `observation` implementation.
+
+The search DTOs (`TaxonSearchDtoOut`, `TaxonSearchPageDtoOut`) carry `MediaDtoOut`, so
+they live in the `taxon` module, not in `taxon-api`: no other module reads a search,
+and `taxon-api` stays free of `observation-api`. The search port (`SearchTaxaPort`) is
+internal to `taxon` and is not part of `TaxonApi`.
+
 ## Architectural Enforcement
 
 This architecture is only useful if it is hard to violate.

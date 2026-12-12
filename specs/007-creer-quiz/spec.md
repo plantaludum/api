@@ -128,6 +128,8 @@ Sélection des espèces, Specie Card d'ajout et épinglage d'observations (**PLA
 2. **Nom blanc accepté** par le contrat (`isNotEmpty`) : le mobile le bloque ; durcir l'API serait une retouche de validation à décider à part.
 3. **`observationIds` non vérifiés** : cohérent avec l'absence de FK (EXP-04) ; l'omission silencieuse à la lecture est déjà la règle ; à documenter avec PLANT-35.
 
+> **Note croisée (008-creer-quiz-selection-especes, 2026-12-12)** : le contrat de création « aucun maximum d'espèces » est **levé** — `MAX_SPECIES = 10` au domaine `quiz` (création **et** relecture), `400` « A quiz must cover at most 10 species, got N », `maxItems: 10` dans l'OpenAPI (`specs/008-creer-quiz-selection-especes/`, FR-009). Le point ouvert n°3 reste ouvert et inchangé : PLANT-35 exclut l'épinglage (Q7=A), le mobile envoie des `observationIds` vides.
+
 ## Flow-back prévu
 
 - `docs/roles-and-permissions.md` : section `POST /api/v1/quizzes` (FR-003).

@@ -158,7 +158,7 @@ registered taxa and is paced for the whole process (see `docs/enrichment.md`).
 
 | Endpoint | Access | Notes |
 |---|---|---|
-| `POST /api/v1/quizzes` | role `USER` | `201 QuizDtoOut`; `400` invalid payload; `401` without a token; `403` without the `USER` role |
+| `POST /api/v1/quizzes` | role `USER` | `201 QuizDtoOut`; `400` invalid payload (including fewer than 4 or more than 10 species); `401` without a token; `403` without the `USER` role |
 | `GET /api/v1/quizzes/search?author=<caller>` | public route | "my quizzes": every quiz of the caller, any visibility; other callers see only what the search already shows them |
 
 `QuizController.create` carries `@PreAuthorize(HasRole.USER)`. An anonymous call
@@ -172,8 +172,11 @@ fields are ignored, so an `author` field in the body has no effect.
 
 **Validation.** The request answers `400` when the name is
 empty, the visibility is not one of `GLOBAL`, `UNLISTED`, `FRIEND`, `PRIVATE`, or
-the quiz has fewer than 4 species (`MIN_SPECIES`). The checks run in that order and
-stop at the first failure, so the body carries one reason only. What is **not**
+the quiz has fewer than 4 species (`MIN_SPECIES`) or more than 10 (`MAX_SPECIES`,
+added by `specs/008-creer-quiz-selection-especes`). The checks run in that order and
+stop at the first failure, so the body carries one reason only. The OpenAPI contract
+announces the bounds as `minItems: 4` and `maxItems: 10` on `species`. The cap also
+applies when a quiz is read back, so no stored quiz may exceed it. What is **not**
 checked:
 
 - a name made of spaces only is accepted (only the empty name is rejected);
@@ -192,6 +195,42 @@ which includes `author = caller`. So `search?author=<caller>` returns all the
 caller's quizzes, and the same request from another user returns only the `GLOBAL`
 ones. This is the contract for the future "Created" tab of the profile
 (`specs/007-creer-quiz`, FR-004).
+
+## Searching taxa
+
+| Endpoint | Access | Notes |
+|---|---|---|
+| `GET /api/v1/taxons/search?q=&page=&size=&excludeTaxonIds=` | authenticated, no specific role | `200 TaxonSearchPageDtoOut`; `400` invalid search; `401` without a token |
+
+The route has no `@PreAuthorize` and no `permitAll` line: the `/api/**`
+`.authenticated()` rule of `SecurityConfig` answers `401` to an anonymous call. The
+mobile app calls it from the quiz creation form only, where the user is signed in.
+
+**Matching.** `q` matches registered taxa only (no GBIF call): the canonical
+scientific name, or any French vernacular name (`language = 'fra'`), as a substring,
+ignoring case and accents. `%` and `_` in `q` match literally. Results are sorted by
+lower-cased canonical name, then id. A term without a match answers `200` with an
+empty page, never `404`.
+
+**Errors.** `400 VALIDATION_ERROR` when `q` has fewer than 2 characters after
+trimming, or when `excludeTaxonIds` holds more than 10 ids (10 is accepted, 11 is
+refused). A missing `q`, or an `excludeTaxonIds` value that is not a number, is
+refused by Spring before the controller: the status is `400`, but the body is
+Spring's default error body, not `ApplicationError`.
+
+**Exclusion.** `excludeTaxonIds` (repeated parameter) removes taxa before pagination,
+so `totalElements` counts what remains. Unknown ids are ignored. The bound of 10
+mirrors the quiz species cap, because the client excludes the species of its draft.
+
+**Images.** Each result carries up to 3 images (`media`), read from the observation
+cache only through `observation-api` (`getCachedImagesForTaxa`). The search never
+fetches from GBIF and never writes the cache; a taxon whose cache is cold has
+`media: []`, and a failing image lookup also gives `media: []` instead of an error.
+Warming the cache stays the job of `./enrich` and the admin ingestion endpoint.
+
+**Scale.** The search is a plain `LIKE` over `plantaludum_unaccent(lower(...))`
+without an index, sized for a catalogue of a few dozen taxa. Past about 10,000
+taxa, a dedicated change (trigram index or full-text search) should replace it.
 
 ## Adding a new role
 
