@@ -2,7 +2,6 @@ package org.plantaludum.base.taxon.application.workflows
 
 import arrow.core.Either
 import arrow.core.raise.either
-import org.plantaludum.base.taxon.application.port.`in`.ClassificationDtoOut
 import org.plantaludum.base.taxon.application.port.`in`.GbifReferenceDtoOut
 import org.plantaludum.base.taxon.application.port.`in`.GetTaxaWithIdsQuery
 import org.plantaludum.base.taxon.application.port.`in`.GetTaxonWithIdQuery
@@ -44,14 +43,7 @@ internal class GetTaxonUseCase(
   private fun Taxon.toDtoOut(): TaxonDtoOut = TaxonDtoOut(
     id = id.value,
     scientificName = scientificName.full.value,
-    classification = ClassificationDtoOut(
-      kingdom = lineage.kingdom?.name?.value,
-      phylum = lineage.phylum?.name?.value,
-      clazz = lineage.clazz?.name?.value,
-      order = lineage.order?.name?.value,
-      family = lineage.family?.name?.value,
-      genus = lineage.genus?.name?.value,
-    ),
+    classification = toClassificationDtoOut(),
     gbifReference = GbifReferenceDtoOut(
       usageKey = gbifReference.usageKey,
       nubKey = gbifReference.nubKey,

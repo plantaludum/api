@@ -10,6 +10,7 @@ import org.plantaludum.base.taxon.application.port.`in`.TaxonRetrievedEvent
 import org.plantaludum.base.taxon.application.port.`in`.TaxonVernacularNameEnrichedEvent
 import org.plantaludum.base.taxon.application.port.`in`.TaxonVernacularNameRefreshedEvent
 import org.plantaludum.base.taxon.application.port.out.FindTaxonPort
+import org.plantaludum.base.taxon.application.port.out.TaxonSearchCriteria
 import org.plantaludum.base.taxon.application.port.out.TaxonEventPort
 import org.plantaludum.base.taxon.domain.GbifReference
 import org.plantaludum.base.taxon.domain.Lineage
@@ -19,6 +20,7 @@ import org.plantaludum.base.taxon.domain.Taxon
 import org.plantaludum.base.taxon.domain.TaxonRank
 import org.plantaludum.base.taxon.domain.TaxonRef
 import org.plantaludum.base.taxon.domain.VernacularName
+import org.plantaludum.common.application.pagination.PagedResult
 import org.plantaludum.common.ext.withContextIO
 import org.plantaludum.common.ext.workflowBoundary
 import org.plantaludum.common.types.ValidationErrors
@@ -26,10 +28,12 @@ import org.plantaludum.common.workflow.ServerError
 import org.plantaludum.common.workflow.WorkflowError
 import org.plantaludum.common.workflow.WorkflowValidationError
 import org.springframework.data.jdbc.core.JdbcAggregateOperations
+import org.springframework.jdbc.core.simple.JdbcClient
 
 internal class TaxonPersistenceAdapter(
     private val taxonRepository: TaxonRepository,
     private val jdbcAggregateOperations: JdbcAggregateOperations,
+    private val jdbcClient: JdbcClient,
 ) : FindTaxonPort, TaxonEventPort {
 
     override suspend fun findById(id: Long): Either<WorkflowError, Taxon?> = withContextIO {
@@ -44,6 +48,33 @@ internal class TaxonPersistenceAdapter(
             if (ids.isEmpty()) return@either emptyList()
             val entities = workflowBoundary { taxonRepository.findAllById(ids) }
             entities.map { it.toRegisteredTaxon().bind() }
+        }
+    }
+
+    override suspend fun search(criteria: TaxonSearchCriteria): Either<WorkflowError, PagedResult<Taxon>> = withContextIO {
+        either {
+            val params = mutableMapOf<String, Any>("term" to criteria.term.value.escapeLikeWildcards())
+            // NOT IN () is invalid SQL, so the clause is only added when there is something to exclude.
+            val exclusion = if (criteria.excludedIds.isEmpty()) "" else {
+                params["excluded"] = criteria.excludedIds.toList()
+                " AND t.id NOT IN (:excluded)"
+            }
+            val where = SEARCH_WHERE + exclusion
+            val total = workflowBoundary {
+                jdbcClient.sql("SELECT count(*) FROM taxon t $where").params(params).query(Long::class.javaObjectType).single()
+            }
+            val ids = workflowBoundary {
+                jdbcClient.sql("SELECT t.id FROM taxon t $where ORDER BY lower(t.scientific_name_canonical), t.id LIMIT :size OFFSET :offset")
+                    .params(params + mapOf("size" to criteria.page.safeSize, "offset" to criteria.page.offset))
+                    .query(Long::class.javaObjectType)
+                    .list()
+                    .filterNotNull()
+            }
+            // The SQL only selects and orders the ids: the aggregate (ancestors, vernacular names) is
+            // loaded by the repository, which does not keep the order, so the page is reordered here.
+            val entities = if (ids.isEmpty()) emptyMap() else workflowBoundary { taxonRepository.findAllById(ids) }.associateBy { it.id }
+            val taxa = ids.mapNotNull(entities::get).map { it.toRegisteredTaxon().bind() }
+            PagedResult.of(taxa, criteria.page, total)
         }
     }
 
@@ -113,3 +144,20 @@ internal class TaxonPersistenceAdapter(
         } ?: emptySet(),
     )
 }
+
+/**
+ * Canonical name OR any French name, case- and accent-insensitive, as a substring. Every French
+ * row matches, not only the preferred one, because the exposed name falls back to a non-preferred
+ * French name (`preferredFrench()`). The term goes through the same normalization as the columns.
+ * `plantaludum_unaccent` is declared by the quiz and user changelogs; the server applies both.
+ */
+private const val SEARCH_WHERE = """
+WHERE (plantaludum_unaccent(lower(t.scientific_name_canonical)) LIKE '%' || plantaludum_unaccent(lower(:term)) || '%' ESCAPE '\'
+    OR EXISTS (SELECT 1 FROM taxon_vernacular_name v
+               WHERE v.taxon_id = t.id
+                 AND v.language = '${VernacularName.FRENCH}'
+                 AND plantaludum_unaccent(lower(v.name)) LIKE '%' || plantaludum_unaccent(lower(:term)) || '%' ESCAPE '\'))"""
+
+/** Makes `%`, `_` and the escape character itself match literally in a LIKE pattern. */
+private fun String.escapeLikeWildcards(): String =
+    replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")

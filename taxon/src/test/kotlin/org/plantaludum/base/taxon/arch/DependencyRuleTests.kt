@@ -97,4 +97,24 @@ class DependencyRuleTests {
       )
   }
 
+  // taxon reads observation data through observation-api only (cached images, ingestion trigger).
+  @Test
+  fun noDependencyOnObservationImplementation() {
+    noClasses()
+      .that()
+      .resideInAPackage("org.plantaludum.base.$module..")
+      .should()
+      .dependOnClassesThat()
+      .resideInAnyPackage(
+        "org.plantaludum.base.observation.domain..",
+        "org.plantaludum.base.observation.application.workflows..",
+        "org.plantaludum.base.observation.application.port.out..",
+        "org.plantaludum.base.observation.adapter..",
+        "org.plantaludum.base.observation.config..",
+      )
+      .check(
+        ClassFileImporter()
+          .importPackages("org.plantaludum.base.$module..")
+      )
+  }
 }

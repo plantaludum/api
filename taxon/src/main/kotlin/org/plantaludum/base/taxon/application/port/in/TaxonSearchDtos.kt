@@ -1,0 +1,44 @@
+package org.plantaludum.base.taxon.application.port.`in`
+
+import io.swagger.v3.oas.annotations.media.Schema
+import org.plantaludum.base.observation.application.port.`in`.MediaDtoOut
+
+// These DTOs stay in the taxon module instead of taxon-api: MediaDtoOut comes from
+// observation-api, and taxon-api must not depend on it while no other module reads a search.
+@Schema(description = "A taxon found by a name search, with what a species card shows.")
+internal data class TaxonSearchDtoOut(
+    @get:Schema(description = "Taxon id (equal to its GBIF usage key).", example = "5386231")
+    val id: Long,
+    @get:Schema(description = "Canonical scientific name, without authorship.", example = "Papaver dubium")
+    val scientificName: String,
+    @get:Schema(description = "Full scientific name, with authorship.", example = "Papaver dubium L.")
+    val scientificNameFull: String,
+    @get:Schema(
+        description = "Preferred French vernacular name; null when none is known (clients fall " +
+            "back to the scientific name).",
+        nullable = true,
+        example = "Petit coquelicot",
+    )
+    val vernacularName: String?,
+    val classification: ClassificationDtoOut,
+    @get:Schema(
+        description = "Up to three reusable images, read from the cache only. Empty when the cache " +
+            "has none for this taxon yet.",
+    )
+    val media: List<MediaDtoOut>,
+)
+
+/** Mirrors `PagedResult` field for field, so that the published OpenAPI names the page schema. */
+@Schema(description = "A page of taxa matching a name search.")
+internal data class TaxonSearchPageDtoOut(
+    @get:Schema(description = "Taxa of this page, by canonical scientific name.")
+    val items: List<TaxonSearchDtoOut>,
+    @get:Schema(description = "Zero-based page index actually served (clamped to >= 0).", example = "0")
+    val page: Int,
+    @get:Schema(description = "Page size actually served (clamped to 1..100).", example = "5")
+    val size: Int,
+    @get:Schema(description = "Number of matching taxa across all pages, after exclusion.", example = "12")
+    val totalElements: Long,
+    @get:Schema(description = "Number of pages for this size.", example = "3")
+    val totalPages: Int,
+)

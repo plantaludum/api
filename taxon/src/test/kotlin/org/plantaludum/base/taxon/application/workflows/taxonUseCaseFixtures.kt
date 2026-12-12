@@ -12,8 +12,10 @@ import org.plantaludum.base.taxon.application.port.out.GbifVernacularNamePort
 import org.plantaludum.base.taxon.application.port.out.ObservationIngestionPort
 import org.plantaludum.base.taxon.application.port.out.TaxonEnrichmentStatePort
 import org.plantaludum.base.taxon.application.port.out.TaxonEventPort
+import org.plantaludum.base.taxon.application.port.out.TaxonSearchCriteria
 import org.plantaludum.base.taxon.application.port.out.VernacularNameTopUp
 import org.plantaludum.base.taxon.domain.Taxon
+import org.plantaludum.common.application.pagination.PagedResult
 import org.plantaludum.common.enrichment.RefreshAttempt
 import org.plantaludum.common.enrichment.RefreshOutcome
 import org.plantaludum.common.workflow.ServerError
@@ -32,6 +34,16 @@ internal class FakeFindTaxonPort(
 
   override suspend fun findByIds(ids: List<Long>): Either<WorkflowError, List<Taxon>> =
     Either.Right(ids.mapNotNull { taxa[it] })
+
+  val searches = mutableListOf<TaxonSearchCriteria>()
+
+  /** Every seeded taxon not excluded matches: the matching itself is tested on the real adapter. */
+  override suspend fun search(criteria: TaxonSearchCriteria): Either<WorkflowError, PagedResult<Taxon>> {
+    searches += criteria
+    val matching = taxa.values.filter { it.id.value !in criteria.excludedIds }.sortedBy { it.id.value }
+    val page = matching.drop(criteria.page.offset.toInt()).take(criteria.page.safeSize)
+    return Either.Right(PagedResult.of(page, criteria.page, matching.size.toLong()))
+  }
 }
 
 internal class FakeTaxonEventPort : TaxonEventPort {

@@ -6,4 +6,5 @@ internal object V1TaxonPaths {
 
   const val REGISTER_TAXON = "$V1/taxons"
   const val GET_TAXON = "$V1/taxons/{id}"
+  const val SEARCH_TAXA = "$V1/taxons/search"
 }

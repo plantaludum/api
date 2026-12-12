@@ -8,16 +8,21 @@ import io.swagger.v3.oas.annotations.responses.ApiResponse
 import io.swagger.v3.oas.annotations.tags.Tag
 import org.plantaludum.base.taxon.adapter.`in`.web.V1TaxonPaths
 import org.plantaludum.base.taxon.application.port.`in`.GetTaxonWithIdQuery
+import org.plantaludum.base.taxon.application.port.`in`.MAX_EXCLUDED_TAXA
 import org.plantaludum.base.taxon.application.port.`in`.RegisterTaxonCommand
+import org.plantaludum.base.taxon.application.port.`in`.SearchTaxaPort
+import org.plantaludum.base.taxon.application.port.`in`.SearchTaxaQuery
 import org.plantaludum.base.taxon.application.port.`in`.TaxonApi
 import org.plantaludum.base.taxon.application.port.`in`.TaxonDtoIn
 import org.plantaludum.base.taxon.application.port.`in`.TaxonDtoOut
+import org.plantaludum.base.taxon.application.port.`in`.TaxonSearchPageDtoOut
 import org.plantaludum.base.user.application.port.`in`.HasRole
 import org.plantaludum.common.application.error.ApplicationError
 import org.plantaludum.common.application.error.AuthorizationApplicationError
 import org.plantaludum.common.application.error.ConflictApplicationError
 import org.plantaludum.common.application.error.NotFoundApplicationError
 import org.plantaludum.common.application.error.ValidationApplicationError
+import org.plantaludum.common.application.pagination.PageQuery
 import org.springframework.http.HttpStatus
 import org.springframework.http.ResponseEntity
 import org.springframework.security.access.prepost.PreAuthorize
@@ -25,12 +30,14 @@ import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.PathVariable
 import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.bind.annotation.RequestBody
+import org.springframework.web.bind.annotation.RequestParam
 import org.springframework.web.bind.annotation.RestController
 
 @Tag(name = "taxa", description = "Register and read taxa backed by the GBIF taxonomy.")
 @RestController
-class TaxonController(
+class TaxonController internal constructor(
   private val taxonApi: TaxonApi,
+  private val searchTaxaPort: SearchTaxaPort,
 ) {
 
   @Operation(
@@ -53,6 +60,50 @@ class TaxonController(
   suspend fun register(@RequestBody dto: TaxonDtoIn): ResponseEntity<*> =
     taxonApi.registerTaxon(RegisterTaxonCommand(dto))
       .fold({ it.toErrorResponse() }, { ResponseEntity.ok(RegisterTaxonResponse(id = it.taxonId, taxonDto = it.taxonDto)) })
+
+  // Declared before getById for readability only: Spring prefers the literal `/search` segment
+  // over the `{id}` template whatever the declaration order.
+  @Operation(
+    operationId = "searchTaxons",
+    summary = "Search registered taxa by name",
+    description = "Finds registered taxa whose canonical scientific name or French vernacular name " +
+      "contains the term, ignoring case and accents. Results are sorted by canonical name, then id. " +
+      "Each result carries up to three images read from the cache only (never fetched from GBIF " +
+      "during the request). Authenticated, no specific role.",
+  )
+  @ApiResponse(
+    responseCode = "200",
+    description = "A page of matching taxa; empty when nothing matches.",
+    content = [Content(schema = Schema(implementation = TaxonSearchPageDtoOut::class))],
+  )
+  @ApiResponse(
+    responseCode = "400",
+    description = "`q` is shorter than 2 characters after trimming, or more than " +
+      "$MAX_EXCLUDED_TAXA taxa are excluded.",
+    content = [Content(schema = Schema(implementation = ApplicationError::class))],
+  )
+  @ApiResponse(responseCode = "401", description = "No valid token.")
+  @GetMapping(V1TaxonPaths.SEARCH_TAXA)
+  suspend fun search(
+    @Parameter(description = "Search term, at least 2 characters after trimming.", example = "coquelicot")
+    @RequestParam q: String,
+    @Parameter(description = "Zero-based page index.")
+    @RequestParam(required = false, defaultValue = "0") page: Int,
+    @Parameter(description = "Page size (clamped to 1..100).")
+    @RequestParam(required = false, defaultValue = "20") size: Int,
+    @Parameter(
+      description = "Taxon ids to leave out of the results, at most $MAX_EXCLUDED_TAXA. They are " +
+        "removed before pagination, so `totalElements` counts what remains. Unknown ids are ignored.",
+    )
+    @RequestParam(required = false) excludeTaxonIds: List<Long>?,
+  ): ResponseEntity<*> =
+    searchTaxaPort.searchTaxa(
+      SearchTaxaQuery(
+        term = q,
+        excludedTaxonIds = excludeTaxonIds.orEmpty().toSet(),
+        page = PageQuery(page = page, size = size),
+      ),
+    ).fold({ it.toErrorResponse() }, { ResponseEntity.ok(it.result) })
 
   @Operation(
     operationId = "getTaxon",

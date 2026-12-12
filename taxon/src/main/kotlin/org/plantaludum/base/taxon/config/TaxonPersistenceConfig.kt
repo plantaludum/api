@@ -13,8 +13,11 @@ import org.springframework.jdbc.core.simple.JdbcClient
 @EnableJdbcRepositories(basePackages = ["org.plantaludum.base.taxon.adapter.out.persistence"])
 internal class TaxonPersistenceConfig {
   @Bean
-  fun taxonPersistenceAdapter(taxonRepository: TaxonRepository, jdbcAggregateOperations: JdbcAggregateOperations): TaxonPersistenceAdapter =
-    TaxonPersistenceAdapter(taxonRepository, jdbcAggregateOperations)
+  fun taxonPersistenceAdapter(
+    taxonRepository: TaxonRepository,
+    jdbcAggregateOperations: JdbcAggregateOperations,
+    jdbcClient: JdbcClient,
+  ): TaxonPersistenceAdapter = TaxonPersistenceAdapter(taxonRepository, jdbcAggregateOperations, jdbcClient)
 
   @Bean
   internal fun taxonEnrichmentStateAdapter(jdbcClient: JdbcClient): TaxonEnrichmentStateAdapter =
