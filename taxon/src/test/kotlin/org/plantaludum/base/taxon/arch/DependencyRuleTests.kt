@@ -20,6 +20,7 @@ class DependencyRuleTests {
       .incoming("in.web")
       .outgoing("out.persistence")
       .outgoing("out.module")
+      .outgoing("out.coldp")
       .and()
 
       .withApplicationLayer("application")

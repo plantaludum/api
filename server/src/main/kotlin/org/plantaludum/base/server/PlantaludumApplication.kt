@@ -2,6 +2,7 @@ package org.plantaludum.base.server
 
 import org.plantaludum.base.server.config.ServerConfig
 import org.plantaludum.base.server.enrich.EnrichCommand
+import org.plantaludum.base.server.ingest.IngestCommand
 import org.plantaludum.base.server.seeder.SeedCommand
 import org.plantaludum.base.server.seeder.SeedShell
 import org.springframework.boot.Banner
@@ -25,6 +26,9 @@ fun main(args: Array<String>) {
   }
   if (args.firstOrNull() == "enrich") {
     exitProcess(runEnrichCli(args.copyOfRange(1, args.size)))
+  }
+  if (args.firstOrNull() == "ingest") {
+    exitProcess(runIngestCli(args.copyOfRange(1, args.size)))
   }
 
   val parent = SpringApplicationBuilder()
@@ -67,6 +71,18 @@ private fun runEnrichCli(enrichArgs: Array<String>): Int {
   cliApplicationBuilder(verbose).run().use { context ->
     val factory = context.getBean(CommandLine.IFactory::class.java)
     val command = context.getBean(EnrichCommand::class.java)
+    return CommandLine(command, factory).execute(*cliArgs)
+  }
+}
+
+/** Boots the same module graph as `seed` for the `ingest` batch commands (FR-009). */
+private fun runIngestCli(ingestArgs: Array<String>): Int {
+  val verbose = ingestArgs.any { it == "-v" || it == "--verbose" }
+  val cliArgs = ingestArgs.filterNot { it == "-v" || it == "--verbose" }.toTypedArray()
+
+  cliApplicationBuilder(verbose).run().use { context ->
+    val factory = context.getBean(CommandLine.IFactory::class.java)
+    val command = context.getBean(IngestCommand::class.java)
     return CommandLine(command, factory).execute(*cliArgs)
   }
 }

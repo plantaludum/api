@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+# Thin wrapper around the ingestion CLI: `./ingest coldp|gbif ...`.
+# Prerequisites: the target Postgres is up and its schema is migrated (`mvn -N liquibase:update`),
+# exactly like `./seed`. Order and volumes: docs/ingestion.md.
+# The heap is capped: the importers stream their files, so a full import needs no more.
+set -euo pipefail
+
+jar() { ls server/target/server-*.jar 2>/dev/null | grep -v -- '-sources' | head -n1; }
+
+JAR="$(jar || true)"
+if [[ -z "${JAR}" ]]; then
+  echo "Building server jar..." >&2
+  mvn -q -pl server -am package -DskipTests
+  JAR="$(jar)"
+fi
+
+exec java -Xmx1g -jar "${JAR}" ingest "$@"

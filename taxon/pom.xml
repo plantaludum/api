@@ -28,6 +28,12 @@
             <groupId>org.plantaludum</groupId>
             <artifactId>observation-api</artifactId>
         </dependency>
+        <!-- The referential bulk load streams rows through COPY (PGConnection.getCopyAPI). -->
+        <dependency>
+            <groupId>org.postgresql</groupId>
+            <artifactId>postgresql</artifactId>
+            <scope>compile</scope>
+        </dependency>
 
         <dependency>
             <groupId>org.plantaludum</groupId>
