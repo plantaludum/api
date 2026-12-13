@@ -149,3 +149,10 @@ Recherche live GBIF proxifiée et auto-enregistrement de taxons à la sélection
 
 1. **Un seul média preview par taxon** : `TaxonSearchDtoOut.media: List<MediaDtoOut>` (≤ 3) est remplacé par **`previewMedia: MediaDtoOut?`** (un seul média, `null` si le cache n'en a pas). La règle de choix reste celle du détail de quiz (même cache, même sélection, première image ; GBIF jamais appelé). FR-003, US2 #1..#3 et FR-004 (g) se lisent désormais « au plus 1 média ». Le reste du contrat (`q` ≥ 2, pagination, `excludeTaxonIds`, tri, 400/401) est inchangé. SDK régénéré, toujours 0.7.0, non publié.
 2. **Modal de confirmation avant suppression** (volet mobile uniquement, voir miroir) : aucun effet sur l'API.
+
+## Révision — flow-back REF-01 (2026-12-13, PLANT-64)
+
+- `GET /api/v1/taxons/search` garde sa **forme** (chemin, `q` ≥ 2, `page`/`size`, `excludeTaxonIds` ≤ 10, tri, `TaxonSearchPageDtoOut`, 400/401) : c'est le sens de « contractuellement identique » (A-5). Ses **résultats sont resserrés aux espèces** (`rank = 'species'`) du référentiel Catalogue of Life, qui remplace le « catalogue enregistré » de Q2=A.
+- Les ids de taxon sont des **ids Catalogue of Life** (`String`, ex. `3W7ZK`) : `TaxonSearchDtoOut.id`, `excludeTaxonIds` (une valeur hors format répond `400 VALIDATION_ERROR`), `QuizSpeciesDtoIn.taxonId`. SDK api **0.8.0**, non publié (consommé par `includeBuild`).
+- Les noms vernaculaires viennent de l'import ColDP (toutes langues ; la recherche lit `fra`), plus de GBIF.
+- Détail : `specs/REF-01-referentiel-taxonomique-ingestion/`.

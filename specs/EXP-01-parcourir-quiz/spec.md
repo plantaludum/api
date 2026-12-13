@@ -211,3 +211,10 @@ Un développeur mobile déclare une version publiée du SDK qui contient l'envel
 
 - Le feed (`GET /api/v1/feed`) est **inchangé** : aucun `isLiked`, aucune action serveur nouvelle. Les favoris (EXP-05) sont servis par les endpoints like existants et par `search?liked=true` ; le cœur des cartes est porté par le mobile.
 - Détail : `specs/EXP-05-quiz-favoris/`.
+
+## Révision — flow-back REF-01 (2026-12-13, PLANT-64)
+
+- Les ids de taxon du feed et de la recherche de quiz (`QuizSpeciesDtoOut.taxonId`, `QuizTaxonDtoOut.id`, filtre `taxonId`) sont des **ids Catalogue of Life** (`String`). SDK api **0.8.0**, non publié ; le cache mobile passe en Room v5 (`MIGRATION_4_5` vide le cache des taxons et des quiz).
+- Le nom vernaculaire affiché vient du référentiel ingéré (`./ingest coldp`) ; le complément vernaculaire GBIF à la lecture est **supprimé**.
+- `MediaDtoOut.title` est retiré du contrat ; le crédit reste `attributionText`.
+- Détail : `specs/REF-01-referentiel-taxonomique-ingestion/`.

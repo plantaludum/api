@@ -189,3 +189,10 @@ Bouton « Lancer une partie » côté serveur (épic Jeu) ; `isLiked` dans le pa
 3. **PLANT-46** : critère 1 — le flux de jeu n'existe pas : bouton présent et actif, action placeholder.
 4. **PLANT-46** : l'icône d'app bar `97:2812` est hors périmètre ; seul le cœur est retenu.
 5. **PLANT-46/59** : les observations épinglées sont **vides en dev** ; les images viennent du cache puis du **read-through GBIF** (note de l'utilisateur) ; documenter les ids factices 1..4 des seeders (taxons non enregistrés).
+
+## Révision — flow-back REF-01 (2026-12-13, PLANT-64)
+
+- Ids de taxon en **`String`** (Catalogue of Life) : `QuizDetailSpeciesDtoOut.taxonId`. `SpeciesImageDtoOut.creator` est retiré ; le crédit est `rightsHolder`, qui reprend le créateur quand la source ne nomme pas de titulaire.
+- Le **read-through GBIF du détail est désactivé par défaut** (`observation.enrichment.detail.enabled: false`) : le cache est rempli par `./ingest gbif`, et une espèce sans observation en cache répond `UNAVAILABLE` sans appel GBIF. Réactivable par propriété, avec les mêmes règles qu'en EXP-04.
+- Le détail lit une observation par son taxon exact **ou** par son espèce (`species_taxon_id`) : les photos d'une variété servent l'espèce.
+- Détail : `specs/REF-01-referentiel-taxonomique-ingestion/`.

@@ -79,7 +79,7 @@ Paths : `/api/v1/taxons` (POST), `/taxons/{id}` (GET), `/taxons/search` (GET, `e
 
 | Fichier | Taille | Lignes | Contenu |
 |---|---|---|---|
-| `NameUsage.tsv` | 769 Mo | **1 928 517** | Entité fusionnée ColDP 1.2 (Taxon+Synonym+Name). Colonnes clés : `col:ID` (ID COL alphanumérique, ex. `3W7ZK` = *Bellis perennis*), `col:parentID`, `col:status` (accepted 709 792 ; synonym 1 139 320 ; ambiguous synonym 75 326 ; provisionally accepted 3 369 ; misapplied 709), `col:scientificName`, `col:authorship`, `col:rank` (verbatim : species 1 177 838, variety 307 061, subspecies 99 530, form 59 886, genus 48 893, **unranked 216 367**, « section botany », « species aggregate », « lusus », « proles »…), **classification dénormalisée par ligne** (`col:kingdom/phylum/class/order/family/genus/…` = noms), `col:extinct`, `clb:merged`. **406 467 espèces acceptées.** |
+| `NameUsage.tsv` | 769 Mo | **1 928 516** lignes de données (+ en-tête) | Entité fusionnée ColDP 1.2 (Taxon+Synonym+Name). Colonnes clés : `col:ID` (ID COL alphanumérique, ex. `3W7ZK` = *Bellis perennis*), `col:parentID`, `col:status` (accepted 709 792 ; synonym 1 139 320 ; ambiguous synonym 75 326 ; provisionally accepted 3 369 ; misapplied 709), `col:scientificName`, `col:authorship`, `col:rank` (verbatim : species 1 177 838, variety 307 061, subspecies 99 530, form 59 886, genus 48 893, **unranked 216 367**, « section botany », « species aggregate », « lusus », « proles »…), **classification dénormalisée par ligne** (`col:kingdom/phylum/class/order/family/genus/…` = noms), `col:extinct`, `clb:merged`. **406 467 espèces acceptées.** |
 | `VernacularName.tsv` | 44 Mo | **587 601** | `col:taxonID`, `col:sourceID`, `col:name`, `col:transliteration`, `col:language` (ISO 639-3), `col:preferred` (**vide sur 100 % des lignes de cette archive** — mesuré), `col:country`, `col:area`. **français (`fra`) : 27 969 lignes / 17 733 taxons distincts.** |
 | `Media.tsv` | **148 o (vide)** | 0 (en-tête seul) | **COL n'apporte aucune image** : les médias viendront exclusivement des occurrences GBIF. |
 | `Distribution.tsv` | 93 Mo | 1 419 852 | Non requis par l'API (hors périmètre). |
@@ -165,7 +165,7 @@ En tant qu'opérateur, je peuple la base en lançant moi-même des CLI : ingesti
 
 **Acceptance Scenarios** :
 
-1. **Given** l'archive ColDP locale, **When** `./ingest coldp --path inputs/2026-11-20-catalogue-of-life-xr-plantae --dry-run`, **Then** compteurs attendus (≈ 1 928 517 lignes lues, 709 792 usages retenus, 27 969 noms FR) sans aucune écriture.
+1. **Given** l'archive ColDP locale, **When** `./ingest coldp --path inputs/2026-11-20-catalogue-of-life-xr-plantae --dry-run`, **Then** compteurs attendus (1 928 516 lignes de données lues, en-tête exclu, 709 792 usages retenus, 27 969 noms FR) sans aucune écriture.
 2. **Given** `--limit N`, **Then** seules N lignes valides sont traitées (test à petit volume).
 3. **Given** une exécution complète puis une relance, **Then** idempotence (upserts par clé naturelle / troncature-regonisation), 0 conflit.
 4. **Given** une demande de download, **When** le compteur préalable dépasse le seuil configuré, **Then** refus explicite sauf `--force` (check de taille **avant** la demande).
@@ -244,7 +244,7 @@ Index secondaires (GIN trigram de recherche, `taxon(parent_id)`, `observation(ta
 
 | Flux | Volume | Contrainte de conception |
 |---|---|---|
-| NameUsage.tsv | 769 Mo, 1 928 517 lignes (709 792 accepted dont 406 467 espèces) | streaming + batches 5–10 k ; une seule passe (classification dénormalisée portée par chaque ligne) ; mémoire ∝ index léger des IDs si parcours d'ancêtres requis |
+| NameUsage.tsv | 769 Mo, 1 928 516 lignes de données (709 792 accepted dont 406 467 espèces) | streaming + batches 5–10 k ; une seule passe (classification dénormalisée portée par chaque ligne) ; mémoire ∝ index léger des IDs si parcours d'ancêtres requis |
 | VernacularName.tsv | 44 Mo, 587 600 lignes, 666 codes langue (27 969 `fra`) | streaming, toutes langues (Q6=C) |
 | DWCA Pl@ntNet | ~900 Mo zip / ~4 Go décompressés ; 2 592 699 occurrences + médias | streaming du zip (occurrence.txt + multimedia.txt joint par `gbifID`) ; inserts massifs (COPY ou multi-rows batchés) ; index différés ; `--limit` pour tests |
 | Base cible | ~710 k taxons + ~587 k noms vernaculaires + ~2,6 M observations + ~3,4 M médias (≈ 1,3 par occurrence, sondage) | Postgres 17 ; recherche unaccent indexée ; lectures d'observations **bornées par taxon** |
@@ -316,3 +316,20 @@ Confirmation utilisateur : en `DWCA` sous taxonomie COL, l'ID COL du taxon est d
 - ColDP 1.2 : https://github.com/CatalogueOfLife/coldp (spec NameUsage/VernacularName/Media ; parentID > champs dénormalisés).
 - GBIF : predicate downloads https://techdocs.gbif.org/en/data-use/api-downloads (`checklistKey` COL, formats DWCA) ; formats https://techdocs.gbif.org/en/data-use/download-formats (`multimedia.txt`) ; SQL downloads https://techdocs.gbif.org/en/data-use/api-sql-downloads (pas de colonnes médias — vérifié) ; dataset Pl@ntNet https://www.gbif.org/fr/dataset/7a3679ef-5582-4aaa-81f0-8c2545cafc81.
 - Docs internes : `docs/enrichment.md`, `docs/seeders.md`, `docs/liquibase-notes.md`, `AGENTS.md`, `.specify/memory/constitution.md` (v1.0.1), `docs/modulith.md`.
+
+## Révision — flow-back d'implémentation (2026-12-13)
+
+Points de § F, tels que l'implémentation les règle (la description Linear PLANT-64 n'est pas modifiée par l'agent : correction proposée à l'utilisateur) :
+
+1. `vernacular_lookup_at` **et** `vernacular_lookup_outcome` disparaissent avec la reconstruction de `taxon` (`taxon-4-col-referential`) ; aucune autre colonne vernaculaire ne survit sur `taxon`.
+2. « familly » se lit `family` (colonne `family` de la classification dénormalisée).
+3. Tout appel GBIF par `taxonKey` porte `checklistKey=7ddf754f-d193-4cc9-b351-99906754a03b` (`observation.gbif.checklist-key`), lecture d'API comme download (FR-008, FR-005).
+4. Le pipeline d'occurrences passe par le **predicate download `DWCA`** (`./ingest gbif request`) ; le SQL download n'est pas utilisé.
+5. Pas de conversion d'ids : `taxon-4`, `observation-5` et `quiz-7` purgent et le référentiel est reconstruit par `./ingest coldp` ; les seeders résolvent leurs espèces par nom canonique (FR-011).
+6. Les colonnes retirées côté observation partent du schéma réel (`observation-6-slim`), sans `country` (déjà supprimée par `observation-4`).
+
+Compte (A-6) : `NameUsage.tsv` = **1 928 516** lignes de données, en-tête exclu (corrigé ci-dessus).
+
+Recherche (A-5) : FR-007 « contractuellement identique » = **forme** inchangée (chemin, paramètres, `TaxonSearchPageDtoOut`, tri, exclusion), **résultats resserrés aux espèces** (`rank = 'species'`) ; ids en `String`.
+
+Mobile ↔ api : le mobile consomme le SDK api **0.8.0** (ids `String`) par `includeBuild`, sans release ; Room passe en v5 (`MIGRATION_4_5`).
