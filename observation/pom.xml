@@ -24,6 +24,12 @@
             <groupId>org.plantaludum</groupId>
             <artifactId>taxon-api</artifactId>
         </dependency>
+        <!-- The DWCA bulk load streams rows through COPY (PGConnection.getCopyAPI). -->
+        <dependency>
+            <groupId>org.postgresql</groupId>
+            <artifactId>postgresql</artifactId>
+            <scope>compile</scope>
+        </dependency>
         <dependency>
             <groupId>org.plantaludum</groupId>
             <artifactId>user-api</artifactId>

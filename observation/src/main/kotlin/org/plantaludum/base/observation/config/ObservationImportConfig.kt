@@ -1,0 +1,73 @@
+package org.plantaludum.base.observation.config
+
+import org.plantaludum.base.observation.adapter.out.config.GbifClientProperties
+import org.plantaludum.base.observation.adapter.out.dwca.DwcaZipReader
+import org.plantaludum.base.observation.adapter.out.gbif.GbifDownloadAdapter
+import org.plantaludum.base.observation.adapter.out.persistence.ObservationBulkLoader
+import org.plantaludum.base.observation.application.port.`in`.CountGbifOccurrencesQuery
+import org.plantaludum.base.observation.application.port.`in`.GetGbifDownloadQuery
+import org.plantaludum.base.observation.application.port.`in`.ImportDwcaCommand
+import org.plantaludum.base.observation.application.port.`in`.ObservationImportApi
+import org.plantaludum.base.observation.application.port.`in`.RequestGbifDownloadCommand
+import org.plantaludum.base.observation.application.port.`in`.SaveGbifDownloadCommand
+import org.plantaludum.base.observation.application.port.out.DwcaSourcePort
+import org.plantaludum.base.observation.application.port.out.GbifDownloadPort
+import org.plantaludum.base.observation.application.port.out.GbifOccurrenceFilter
+import org.plantaludum.base.observation.application.port.out.ObservationBulkLoadPort
+import org.plantaludum.base.observation.application.port.out.TaxonResolutionPort
+import org.plantaludum.base.observation.application.workflows.GbifDownloadUseCase
+import org.plantaludum.base.observation.application.workflows.ImportDwcaUseCase
+import org.plantaludum.common.context.ModuleApiRegistration
+import org.plantaludum.common.context.ModuleApiRegistry
+import org.plantaludum.gbif.sdk.GbifClient
+import org.springframework.beans.factory.annotation.Qualifier
+import org.springframework.context.annotation.Bean
+import org.springframework.context.annotation.Configuration
+import javax.sql.DataSource
+
+/** Wiring of the GBIF occurrence ingestion (`./ingest gbif`). */
+@Configuration
+class ObservationImportConfig {
+
+  @Bean
+  internal fun dwcaSourcePort(): DwcaSourcePort = DwcaZipReader()
+
+  @Bean
+  internal fun observationBulkLoadPort(dataSource: DataSource): ObservationBulkLoadPort = ObservationBulkLoader(dataSource)
+
+  @Bean
+  internal fun gbifDownloadPort(
+    @Qualifier("gbifClient") gbifClient: GbifClient,
+    clientProperties: GbifClientProperties,
+    ingestProperties: ObservationIngestProperties,
+  ): GbifDownloadPort = GbifDownloadAdapter(gbifClient, clientProperties.baseUrl, ingestProperties.username, ingestProperties.password)
+
+  @Bean
+  internal fun observationImportApiRegistration(
+    dwcaSourcePort: DwcaSourcePort,
+    observationBulkLoadPort: ObservationBulkLoadPort,
+    taxonResolutionPort: TaxonResolutionPort,
+    gbifDownloadPort: GbifDownloadPort,
+    clientProperties: GbifClientProperties,
+    ingestProperties: ObservationIngestProperties,
+  ): ModuleApiRegistration<ObservationImportApi> {
+    val importDwca = ImportDwcaUseCase(dwcaSourcePort, observationBulkLoadPort, taxonResolutionPort)
+    val downloads = GbifDownloadUseCase(
+      downloads = gbifDownloadPort,
+      filter = GbifOccurrenceFilter(
+        datasetKey = ingestProperties.datasetKey,
+        rootTaxonKey = ingestProperties.rootTaxonKey,
+        checklistKey = clientProperties.checklistKey,
+        licenses = ingestProperties.licenses,
+      ),
+      maxRecords = ingestProperties.maxRecords,
+    )
+    return ModuleApiRegistry.register(ObservationImportApi::class, object : ObservationImportApi {
+      override suspend fun countGbifOccurrences(query: CountGbifOccurrencesQuery) = downloads.count()
+      override suspend fun requestGbifDownload(command: RequestGbifDownloadCommand) = downloads.request(command)
+      override suspend fun getGbifDownload(query: GetGbifDownloadQuery) = downloads.status(query)
+      override suspend fun saveGbifDownload(command: SaveGbifDownloadCommand) = downloads.save(command)
+      override suspend fun importDwca(command: ImportDwcaCommand) = importDwca.execute(command)
+    })
+  }
+}

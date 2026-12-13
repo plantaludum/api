@@ -12,6 +12,8 @@ import org.plantaludum.base.observation.domain.Location
 import org.plantaludum.base.observation.domain.MediaItem
 import org.plantaludum.base.observation.domain.MediaType
 import org.plantaludum.base.observation.domain.Observation
+import org.plantaludum.base.observation.domain.OccurrenceText
+import org.plantaludum.base.observation.domain.OccurrenceText.trimmedOrNull
 import org.plantaludum.base.taxon.TaxonId
 import org.plantaludum.common.ext.withContextIO
 import org.plantaludum.common.types.ValidationErrors
@@ -22,7 +24,6 @@ import org.plantaludum.gbif.sdk.occurrence.api.SearchingOccurrencesApi
 import org.plantaludum.gbif.sdk.occurrence.model.MediaObject
 import org.plantaludum.gbif.sdk.occurrence.model.Occurrence
 import java.time.LocalDate
-import java.time.LocalTime
 
 /**
  * The real GBIF ACL: translates the GBIF Occurrence API's DTOs
@@ -91,16 +92,16 @@ internal class GbifOccurrenceClientAdapter(
                     gbifId = gbifId,
                     datasetKey = datasetKey,
                     institutionCode = institutionCode.trimmedOrNull(),
-                    sourceUrl = sourceUrl(),
+                    sourceUrl = OccurrenceText.sourceUrl(references, occurrenceID),
                 ),
                 eventDate = eventDate?.from?.toLocalDateOrNull() ?: LocalDate.now(),
-                eventTime = localEventTime(),
+                eventTime = OccurrenceText.localTime(eventTime, eventDate?.from),
                 recordedBy = recordedBy,
                 location = Location(
                     decimalLatitude = decimalLatitude,
                     decimalLongitude = decimalLongitude,
                     countryCode = countryCode?.value,
-                    locality = preciseLocality(),
+                    locality = OccurrenceText.preciseLocality(locality, verbatimLocality, stateProvince),
                 ),
                 media = images,
             )
@@ -151,41 +152,7 @@ internal class GbifOccurrenceClientAdapter(
 
     private fun String.toLocalDateOrNull(): LocalDate? = runCatching { LocalDate.parse(take(10)) }.getOrNull()
 
-    /**
-     * The time the plant was seen, as the local time of the place. `eventTime` comes as published
-     * (`10:59:13+02:00`, `14:35`, sometimes an interval): the offset is dropped on purpose, because
-     * the app shows the time at which the observer saw the plant there. Without `eventTime`, the
-     * time part of `eventDate` is used, except midnight, which GBIF also writes for a date-only record.
-     */
-    private fun Occurrence.localEventTime(): LocalTime? =
-        eventTime?.toLocalTimeOrNull()
-            ?: eventDate?.from
-                ?.substringAfter('T', missingDelimiterValue = "")
-                ?.toLocalTimeOrNull()
-                ?.takeIf { it != LocalTime.MIDNIGHT }
-
-    private fun String.toLocalTimeOrNull(): LocalTime? {
-        val match = LOCAL_TIME.find(trim()) ?: return null
-        val (hour, minute, second) = match.destructured
-        return runCatching { LocalTime.of(hour.toInt(), minute.toInt(), second.ifEmpty { "0" }.toInt()) }.getOrNull()
-    }
-
-    /** The most precise place name, in the language of the source: never translated, never geocoded. */
-    private fun Occurrence.preciseLocality(): String? =
-        locality.trimmedOrNull() ?: verbatimLocality.trimmedOrNull() ?: stateProvince.trimmedOrNull()
-
-    /** The record's page on the publisher's site: `references`, else `occurrenceID`, if it is a web URL. */
-    private fun Occurrence.sourceUrl(): String? =
-        listOf(references, occurrenceID)
-            .mapNotNull { it.trimmedOrNull() }
-            .firstOrNull { it.startsWith("https://", ignoreCase = true) || it.startsWith("http://", ignoreCase = true) }
-
-    private fun String?.trimmedOrNull(): String? = this?.trim()?.ifEmpty { null }
-
     private companion object {
-        /** `HH:mm[:ss]` at the start of the value; anything after it (offset, interval end) is ignored. */
-        val LOCAL_TIME = Regex("""^(\d{1,2}):(\d{2})(?::(\d{2}))?""")
-
         // The GBIF licenses that permit reuse — the server-side mirror of the domain's
         // License.allowsReuse() rule. Keep in sync with LicenseType.
         val REUSABLE_LICENSES = listOf(

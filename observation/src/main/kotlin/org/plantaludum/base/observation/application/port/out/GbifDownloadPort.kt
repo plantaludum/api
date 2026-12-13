@@ -1,0 +1,39 @@
+package org.plantaludum.base.observation.application.port.out
+
+import arrow.core.Either
+import org.plantaludum.common.workflow.WorkflowError
+import java.nio.file.Path
+
+/** The occurrences a download selects; the same filter drives the count and the request. */
+internal data class GbifOccurrenceFilter(
+    val datasetKey: String,
+    val rootTaxonKey: String,
+    val checklistKey: String,
+    val licenses: List<String>,
+)
+
+internal data class GbifDownloadStatus(
+    val key: String,
+    val status: String,
+    val totalRecords: Long?,
+    val sizeBytes: Long?,
+    val downloadLink: String?,
+    val doi: String?,
+)
+
+/** GBIF occurrence downloads (predicate API, `DWCA` format), with the account of [request]. */
+internal interface GbifDownloadPort {
+    /** Live count of matching occurrences (occurrence search with `limit=0`). */
+    suspend fun count(filter: GbifOccurrenceFilter): Either<WorkflowError, Long>
+
+    /** The download key. */
+    suspend fun request(filter: GbifOccurrenceFilter): Either<WorkflowError, String>
+
+    suspend fun status(key: String): Either<WorkflowError, GbifDownloadStatus>
+
+    /** Streams [url] to [target]; returns the number of bytes written. */
+    suspend fun save(url: String, target: Path): Either<WorkflowError, Long>
+
+    /** The predicate JSON sent to GBIF, for display before a request. */
+    fun predicate(filter: GbifOccurrenceFilter): String
+}

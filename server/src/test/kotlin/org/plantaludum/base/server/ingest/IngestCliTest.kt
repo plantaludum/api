@@ -14,6 +14,13 @@ import java.io.ByteArrayOutputStream
 import java.io.PrintStream
 import java.nio.file.Files
 import java.nio.file.Path
+import com.sun.net.httpserver.HttpServer
+import java.net.InetSocketAddress
+import java.util.Collections
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
+import org.springframework.test.context.DynamicPropertyRegistry
+import org.springframework.test.context.DynamicPropertySource
 
 /**
  * The `ingest` command tree against a migrated Testcontainers PostgreSQL and a tiny generated archive.
@@ -24,6 +31,30 @@ import java.nio.file.Path
  */
 @DirtiesContext(classMode = DirtiesContext.ClassMode.BEFORE_CLASS)
 class IngestCliTest : SeederTestSupport() {
+
+    companion object {
+        private val gbifRequests: MutableList<String> = Collections.synchronizedList(mutableListOf())
+
+        // GBIF stub: every occurrence search answers the live count of the Pl@ntNet dataset.
+        private val gbif: HttpServer = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
+            createContext("/") { exchange ->
+                gbifRequests += "${exchange.requestMethod} ${exchange.requestURI}"
+                val body = """{"offset":0,"limit":0,"endOfRecords":false,"count":2592699,"results":[]}""".toByteArray()
+                exchange.responseHeaders.add("Content-Type", "application/json")
+                exchange.sendResponseHeaders(200, body.size.toLong())
+                exchange.responseBody.use { it.write(body) }
+            }
+            start()
+        }
+
+        @DynamicPropertySource
+        @JvmStatic
+        fun gbifStub(registry: DynamicPropertyRegistry) {
+            registry.add("observation.gbif.base-url") { "http://127.0.0.1:${gbif.address.port}" }
+            registry.add("observation.ingest.gbif.username") { "" }
+            registry.add("observation.ingest.gbif.password") { "" }
+        }
+    }
 
     @Autowired lateinit var factory: CommandLine.IFactory
     @Autowired lateinit var ingestCommand: IngestCommand
@@ -109,5 +140,58 @@ class IngestCliTest : SeederTestSupport() {
         val (exit, _) = run("coldp")
 
         assertThat(exit).isEqualTo(CommandLine.ExitCode.USAGE)
+    }
+
+    @Test
+    fun `gbif status prints the live count, the maximum and the predicate`() {
+        val (exit, out) = run("gbif", "status")
+
+        assertThat(exit).isEqualTo(0)
+        assertThat(out).contains("records       2592699")
+        assertThat(out).contains("max_records   3000000")
+        assertThat(out).contains("\"checklistKey\":\"7ddf754f-d193-4cc9-b351-99906754a03b\"")
+        assertThat(gbifRequests.last()).contains("taxonKey=P")
+    }
+
+    @Test
+    fun `gbif request without an account fails with exit 1 and requests nothing`() {
+        val (exit, _) = run("gbif", "request")
+
+        assertThat(exit).isEqualTo(1)
+        assertThat(gbifRequests.none { it.startsWith("POST") }).isEqualTo(true)
+    }
+
+    @Test
+    fun `gbif from-zip imports a DWCA archive, and dry-run writes nothing`() {
+        jdbcTemplate.update(
+            "insert into taxon (id, scientific_name_full, scientific_name_canonical, rank, status) " +
+                "values ('GBZS1', 'Gbzipia alba L.', 'Gbzipia alba', 'species', 'accepted') on conflict do nothing",
+        )
+        val zip = archive.resolve("download.zip")
+        ZipOutputStream(Files.newOutputStream(zip)).use { out ->
+            out.putNextEntry(ZipEntry("occurrence.txt"))
+            out.write(
+                (listOf("gbifID\teventDate\ttaxonKey\tacceptedTaxonKey\tlicense\tcountryCode") +
+                    (1..3).map { "${8_800_000 + it}\t2024-05-0$it\tGBZS1\t\tCC_BY_4_0\tFR" })
+                    .joinToString("\n", postfix = "\n").toByteArray(),
+            )
+            out.closeEntry()
+            out.putNextEntry(ZipEntry("multimedia.txt"))
+            out.write(
+                (listOf("gbifID\ttype\tidentifier\tlicense\trightsHolder\tcreator\tcreated") +
+                    (1..3).map { "${8_800_000 + it}\tStillImage\thttps://example.org/$it.jpg\tAlex (cc-by-sa)\t\tAlex\t" })
+                    .joinToString("\n", postfix = "\n").toByteArray(),
+            )
+            out.closeEntry()
+        }
+
+        val (dryExit, dry) = run("gbif", "from-zip", zip.toString(), "--dry-run")
+        assertThat(dryExit).isEqualTo(0)
+        assertThat(dry).contains("occurrence_lines            3")
+
+        val (exit, out) = run("gbif", "from-zip", zip.toString())
+        assertThat(exit).isEqualTo(0)
+        assertThat(out).contains("observations_inserted       3")
+        assertThat(jdbcTemplate.queryForObject("select count(*) from observation where taxon_id = 'GBZS1'", Int::class.java)).isEqualTo(3)
     }
 }

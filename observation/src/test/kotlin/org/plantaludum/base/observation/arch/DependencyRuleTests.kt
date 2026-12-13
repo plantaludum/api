@@ -21,6 +21,7 @@ class DependencyRuleTests {
       .outgoing("out.persistence")
       .outgoing("out.module")
       .outgoing("out.gbif")
+      .outgoing("out.dwca")
       .outgoing("out.async")
       .and()
 
