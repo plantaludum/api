@@ -173,7 +173,11 @@ class IngestGbifRequestCommand(
     @Option(names = ["--poll-seconds"], defaultValue = "60", description = ["Pause between two status polls."])
     var pollSeconds: Long = 60
 
+    @Option(names = ["--dry-run"], description = ["Print the live count and the predicate, request nothing."])
+    var dryRun: Boolean = false
+
     override fun call(): Int = runBlocking {
+        if (dryRun) return@runBlocking printCount(observationImportApi)
         val requested = observationImportApi.requestGbifDownload(RequestGbifDownloadCommand(force)).fold(
             { error -> System.err.println("FAILED ${error.message}"); return@runBlocking 1 },
             { it },

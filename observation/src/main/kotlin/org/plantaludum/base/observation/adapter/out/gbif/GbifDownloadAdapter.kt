@@ -39,9 +39,12 @@ import java.util.Base64
 
 /**
  * GBIF occurrence downloads through the predicate API. The predicate is written explicitly, not
- * built from the SDK models: its JSON is the contract with GBIF and is pinned by a test. The
- * `checklistKey` is sent at the root of the request, so that the filter and the taxon columns of
- * the archive both use the Catalogue of Life.
+ * built from the SDK models: its JSON is the contract with GBIF and is pinned by a test.
+ *
+ * The `checklistKey` appears twice, as GBIF requires: at the root it sets the taxonomy of the
+ * archive's taxon columns, and on the `TAXON_KEY` predicate it sets the taxonomy of the filter.
+ * Without the second one GBIF reads the Catalogue of Life id `P` as a backbone key, which
+ * matches nothing, and the download is empty.
  */
 internal class GbifDownloadAdapter(
     private val gbifClient: GbifClient,
@@ -121,7 +124,14 @@ internal class GbifDownloadAdapter(
                     "predicates",
                     buildJsonArray {
                         add(equalsPredicate("DATASET_KEY", filter.datasetKey))
-                        add(equalsPredicate("TAXON_KEY", filter.rootTaxonKey))
+                        add(
+                            buildJsonObject {
+                                put("type", "equals")
+                                put("key", "TAXON_KEY")
+                                put("value", filter.rootTaxonKey)
+                                put("checklistKey", filter.checklistKey)
+                            },
+                        )
                         add(equalsPredicate("MEDIA_TYPE", STILL_IMAGE))
                         add(equalsPredicate("OCCURRENCE_STATUS", "PRESENT"))
                         add(

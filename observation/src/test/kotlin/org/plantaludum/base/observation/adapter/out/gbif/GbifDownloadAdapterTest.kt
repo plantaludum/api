@@ -40,14 +40,14 @@ class GbifDownloadAdapterTest {
   private val json = headersOf(HttpHeaders.ContentType, "application/json")
 
   @Test
-  fun `the predicate selects the dataset, the Plantae root, still images, present records and reusable licences`() {
+  fun `the predicate selects the dataset, the Plantae root in the Catalogue of Life, still images, present records and reusable licences`() {
     val predicate = adapter { respond("") }.predicate(filter)
 
     assertThat(predicate).isEqualTo(
       """{"format":"DWCA","sendNotification":false,"checklistKey":"7ddf754f-d193-4cc9-b351-99906754a03b",""" +
         """"predicate":{"type":"and","predicates":[""" +
         """{"type":"equals","key":"DATASET_KEY","value":"7a3679ef-5582-4aaa-81f0-8c2545cafc81"},""" +
-        """{"type":"equals","key":"TAXON_KEY","value":"P"},""" +
+        """{"type":"equals","key":"TAXON_KEY","value":"P","checklistKey":"7ddf754f-d193-4cc9-b351-99906754a03b"},""" +
         """{"type":"equals","key":"MEDIA_TYPE","value":"StillImage"},""" +
         """{"type":"equals","key":"OCCURRENCE_STATUS","value":"PRESENT"},""" +
         """{"type":"in","key":"LICENSE","values":["CC0_1_0","CC_BY_4_0","CC_BY_NC_4_0"]}]}}""",

@@ -194,4 +194,15 @@ class IngestCliTest : SeederTestSupport() {
         assertThat(out).contains("observations_inserted       3")
         assertThat(jdbcTemplate.queryForObject("select count(*) from observation where taxon_id = 'GBZS1'", Int::class.java)).isEqualTo(3)
     }
+
+    @Test
+    fun `gbif request --dry-run prints the predicate with the checklist on the taxon filter and requests nothing`() {
+        val (exit, out) = run("gbif", "request", "--dry-run")
+
+        assertThat(exit).isEqualTo(0)
+        assertThat(out).contains("records       2592699")
+        assertThat(out).contains("""{"type":"equals","key":"TAXON_KEY","value":"P","checklistKey":"7ddf754f-d193-4cc9-b351-99906754a03b"}""")
+        assertThat(out).contains("""{"type":"equals","key":"DATASET_KEY","value":"7a3679ef-5582-4aaa-81f0-8c2545cafc81"}""")
+        assertThat(gbifRequests.none { it.startsWith("POST") }).isEqualTo(true)
+    }
 }
