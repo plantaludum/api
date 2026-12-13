@@ -60,12 +60,12 @@ open class TaxaApi : ApiClient {
 
     /**
      * Get a taxon by id
-     * Returns a taxon and its classification by its id (GBIF usage key).
-     * @param id Taxon id (GBIF usage key).
+     * Returns a taxon and its classification by its Catalogue of Life id.
+     * @param id Catalogue of Life id of the taxon.
      * @return TaxonDtoOut
      */
     @Suppress("UNCHECKED_CAST")
-    open suspend fun getTaxon(id: kotlin.Long): HttpResponse<TaxonDtoOut> {
+    open suspend fun getTaxon(id: kotlin.String): HttpResponse<TaxonDtoOut> {
 
         val localVariableAuthNames = listOf<String>()
 
@@ -93,7 +93,7 @@ open class TaxaApi : ApiClient {
 
     /**
      * Register a taxon
-     * Registers a taxon from its GBIF backbone data. Admin only.
+     * Registers one taxon of the Catalogue of Life outside of the referential ingestion. The rank is stored in lowercase. Admin only.
      * @param taxonDtoIn 
      * @return RegisterTaxonResponse
      */
@@ -134,7 +134,7 @@ open class TaxaApi : ApiClient {
      * @return TaxonSearchPageDtoOut
      */
     @Suppress("UNCHECKED_CAST")
-    open suspend fun searchTaxons(q: kotlin.String, page: kotlin.Int? = 0, size: kotlin.Int? = 20, excludeTaxonIds: kotlin.collections.List<kotlin.Long>? = null): HttpResponse<TaxonSearchPageDtoOut> {
+    open suspend fun searchTaxons(q: kotlin.String, page: kotlin.Int? = 0, size: kotlin.Int? = 20, excludeTaxonIds: kotlin.collections.List<kotlin.String>? = null): HttpResponse<TaxonSearchPageDtoOut> {
 
         val localVariableAuthNames = listOf<String>()
 

@@ -31,15 +31,15 @@ import kotlinx.serialization.encoding.*
 /**
  * Outcome of an observation ingestion for a taxon.
  *
- * @param taxonId Taxon the observations were ingested for.
+ * @param taxonId Catalogue of Life id of the taxon the observations were ingested for.
  * @param ingestedCount Number of observations newly ingested.
  */
 @Serializable
 
 data class IngestObservationsDtoOut (
 
-    /* Taxon the observations were ingested for. */
-    @SerialName(value = "taxonId") @Required val taxonId: kotlin.Long,
+    /* Catalogue of Life id of the taxon the observations were ingested for. */
+    @SerialName(value = "taxonId") @Required val taxonId: kotlin.String,
 
     /* Number of observations newly ingested. */
     @SerialName(value = "ingestedCount") @Required val ingestedCount: kotlin.Int

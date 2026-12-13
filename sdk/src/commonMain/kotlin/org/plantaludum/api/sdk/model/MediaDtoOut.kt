@@ -36,7 +36,6 @@ import kotlinx.serialization.encoding.*
  * @param attributionText Attribution text to display alongside the media.
  * @param licenseType License identifier.
  * @param allowsReuse Whether the license allows reuse.
- * @param title Media title, when provided.
  */
 @Serializable
 
@@ -55,10 +54,7 @@ data class MediaDtoOut (
     @SerialName(value = "licenseType") @Required val licenseType: kotlin.String,
 
     /* Whether the license allows reuse. */
-    @SerialName(value = "allowsReuse") @Required val allowsReuse: kotlin.Boolean,
-
-    /* Media title, when provided. */
-    @SerialName(value = "title") val title: kotlin.String? = null
+    @SerialName(value = "allowsReuse") @Required val allowsReuse: kotlin.Boolean
 
 ) {
 

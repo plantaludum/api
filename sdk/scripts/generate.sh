@@ -60,6 +60,8 @@ python3 scripts/fix_specs.py "$SPEC" "$FIXED" >/dev/null
 # ── 3. Clean previously generated sources ────────────────────────────────────
 echo ">> Cleaning previously generated sources"
 rm -rf "$SRC_DIR/$PKG_DIR"/{api,model,infrastructure,auth}
+# The generator never deletes files, so a schema removed from the spec would survive in its output.
+rm -rf "$GEN_TMP/out"
 
 # ── 4. Generate ──────────────────────────────────────────────────────────────
 echo ">> Generating Kotlin sources from $FIXED"

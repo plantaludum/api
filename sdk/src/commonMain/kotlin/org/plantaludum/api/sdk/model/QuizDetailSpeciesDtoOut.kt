@@ -32,7 +32,7 @@ import kotlinx.serialization.encoding.*
 /**
  * One species of a quiz detail.
  *
- * @param taxonId Taxon id of the species.
+ * @param taxonId Catalogue of Life id of the species.
  * @param observationsStatus READY: observations are served. PENDING: images are being fetched from GBIF, ask again in a few seconds. UNAVAILABLE: nothing to show, and asking again soon will not change that.
  * @param observations At most three observations, pinned ones first; one displayable image each.
  * @param scientificName Scientific name; null when the taxon is not registered.
@@ -42,8 +42,8 @@ import kotlinx.serialization.encoding.*
 
 data class QuizDetailSpeciesDtoOut (
 
-    /* Taxon id of the species. */
-    @SerialName(value = "taxonId") @Required val taxonId: kotlin.Long,
+    /* Catalogue of Life id of the species. */
+    @SerialName(value = "taxonId") @Required val taxonId: kotlin.String,
 
     /* READY: observations are served. PENDING: images are being fetched from GBIF, ask again in a few seconds. UNAVAILABLE: nothing to show, and asking again soon will not change that. */
     @SerialName(value = "observationsStatus") val observationsStatus: QuizDetailSpeciesDtoOut.ObservationsStatus = QuizDetailSpeciesDtoOut.ObservationsStatus.UNKNOWN_DEFAULT_OPEN_API,

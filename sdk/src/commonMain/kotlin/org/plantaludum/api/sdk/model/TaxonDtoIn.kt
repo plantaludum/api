@@ -23,34 +23,42 @@
 
 package org.plantaludum.api.sdk.model
 
-import org.plantaludum.api.sdk.model.GbifReferenceDtoIn
+import org.plantaludum.api.sdk.model.ClassificationDtoIn
 import org.plantaludum.api.sdk.model.ScientificNameDtoIn
-import org.plantaludum.api.sdk.model.TaxonRefDtoIn
 
 import kotlinx.serialization.*
 import kotlinx.serialization.descriptors.*
 import kotlinx.serialization.encoding.*
 
 /**
- * Request body to register a taxon from its GBIF backbone data.
+ * Request body to register a taxon of the Catalogue of Life.
  *
+ * @param id Catalogue of Life id of the taxon.
  * @param scientificName 
- * @param lineage Parent taxa from kingdom down to the taxon itself.
- * @param gbifReference 
- * @param vernacularName French vernacular name. When omitted, registration best-effort enriches it from GBIF; when supplied it is kept as-is and no GBIF call is made.
+ * @param rank Catalogue of Life rank. Stored in lowercase; the taxon search only returns species.
+ * @param parentId Catalogue of Life id of the closest accepted parent, when registered.
+ * @param classification Linnaean classification names; a rank of the six is completed with the taxon's own name.
+ * @param vernacularName French vernacular name, stored as the taxon's preferred French name. Registration never looks a name up.
  */
 @Serializable
 
 data class TaxonDtoIn (
 
+    /* Catalogue of Life id of the taxon. */
+    @SerialName(value = "id") @Required val id: kotlin.String,
+
     @SerialName(value = "scientificName") @Required val scientificName: ScientificNameDtoIn,
 
-    /* Parent taxa from kingdom down to the taxon itself. */
-    @SerialName(value = "lineage") @Required val lineage: kotlin.collections.List<TaxonRefDtoIn>,
+    /* Catalogue of Life rank. Stored in lowercase; the taxon search only returns species. */
+    @SerialName(value = "rank") @Required val rank: kotlin.String,
 
-    @SerialName(value = "gbifReference") @Required val gbifReference: GbifReferenceDtoIn,
+    /* Catalogue of Life id of the closest accepted parent, when registered. */
+    @SerialName(value = "parentId") val parentId: kotlin.String? = null,
 
-    /* French vernacular name. When omitted, registration best-effort enriches it from GBIF; when supplied it is kept as-is and no GBIF call is made. */
+    /* Linnaean classification names; a rank of the six is completed with the taxon's own name. */
+    @SerialName(value = "classification") val classification: ClassificationDtoIn? = null,
+
+    /* French vernacular name, stored as the taxon's preferred French name. Registration never looks a name up. */
     @SerialName(value = "vernacularName") val vernacularName: kotlin.String? = null
 
 ) {

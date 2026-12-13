@@ -34,8 +34,7 @@ import kotlinx.serialization.encoding.*
  * @param url Direct URL to the image.
  * @param attributionText Attribution text to display alongside the image.
  * @param licenseType License identifier.
- * @param creator Creator of the image, when provided.
- * @param rightsHolder Rights holder of the image, when provided.
+ * @param rightsHolder Rights holder of the image (its creator when the source names no rights holder), when known.
  */
 @Serializable
 
@@ -50,10 +49,7 @@ data class SpeciesImageDtoOut (
     /* License identifier. */
     @SerialName(value = "licenseType") @Required val licenseType: kotlin.String,
 
-    /* Creator of the image, when provided. */
-    @SerialName(value = "creator") val creator: kotlin.String? = null,
-
-    /* Rights holder of the image, when provided. */
+    /* Rights holder of the image (its creator when the source names no rights holder), when known. */
     @SerialName(value = "rightsHolder") val rightsHolder: kotlin.String? = null
 
 ) {

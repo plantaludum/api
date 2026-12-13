@@ -31,15 +31,15 @@ import kotlinx.serialization.encoding.*
 /**
  * A species entry in a quiz being created.
  *
- * @param taxonId Taxon id of the species.
+ * @param taxonId Catalogue of Life id of the species.
  * @param observationIds Observations the author pins to this species; empty means a random taxon media is drawn at play time.
  */
 @Serializable
 
 data class QuizSpeciesDtoIn (
 
-    /* Taxon id of the species. */
-    @SerialName(value = "taxonId") @Required val taxonId: kotlin.Long,
+    /* Catalogue of Life id of the species. */
+    @SerialName(value = "taxonId") @Required val taxonId: kotlin.String,
 
     /* Observations the author pins to this species; empty means a random taxon media is drawn at play time. */
     @SerialName(value = "observationIds") @Required val observationIds: kotlin.collections.List<kotlin.Long>

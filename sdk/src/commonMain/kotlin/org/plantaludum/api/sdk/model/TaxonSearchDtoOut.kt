@@ -33,7 +33,7 @@ import kotlinx.serialization.encoding.*
 /**
  * A taxon found by a name search, with what a species card shows.
  *
- * @param id Taxon id (equal to its GBIF usage key).
+ * @param id Catalogue of Life id of the taxon.
  * @param scientificName Canonical scientific name, without authorship.
  * @param scientificNameFull Full scientific name, with authorship.
  * @param classification 
@@ -44,8 +44,8 @@ import kotlinx.serialization.encoding.*
 
 data class TaxonSearchDtoOut (
 
-    /* Taxon id (equal to its GBIF usage key). */
-    @SerialName(value = "id") @Required val id: kotlin.Long,
+    /* Catalogue of Life id of the taxon. */
+    @SerialName(value = "id") @Required val id: kotlin.String,
 
     /* Canonical scientific name, without authorship. */
     @SerialName(value = "scientificName") @Required val scientificName: kotlin.String,

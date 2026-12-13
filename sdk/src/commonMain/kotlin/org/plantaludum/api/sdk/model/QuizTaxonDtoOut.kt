@@ -32,7 +32,7 @@ import kotlinx.serialization.encoding.*
 /**
  * Lightweight taxon details attached to a quiz species.
  *
- * @param id Taxon id (equal to its GBIF usage key).
+ * @param id Catalogue of Life id of the taxon.
  * @param scientificName Canonical scientific name.
  * @param classification 
  * @param vernacularName Preferred French vernacular name; null when none is known (clients fall back to the scientific name).
@@ -41,8 +41,8 @@ import kotlinx.serialization.encoding.*
 
 data class QuizTaxonDtoOut (
 
-    /* Taxon id (equal to its GBIF usage key). */
-    @SerialName(value = "id") @Required val id: kotlin.Long,
+    /* Catalogue of Life id of the taxon. */
+    @SerialName(value = "id") @Required val id: kotlin.String,
 
     /* Canonical scientific name. */
     @SerialName(value = "scientificName") @Required val scientificName: kotlin.String,

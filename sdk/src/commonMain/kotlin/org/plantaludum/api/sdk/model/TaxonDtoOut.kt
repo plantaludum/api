@@ -24,7 +24,6 @@
 package org.plantaludum.api.sdk.model
 
 import org.plantaludum.api.sdk.model.ClassificationDtoOut
-import org.plantaludum.api.sdk.model.GbifReferenceDtoOut
 
 import kotlinx.serialization.*
 import kotlinx.serialization.descriptors.*
@@ -33,25 +32,22 @@ import kotlinx.serialization.encoding.*
 /**
  * A registered taxon.
  *
- * @param id Taxon id (equal to its GBIF usage key).
+ * @param id Catalogue of Life id of the taxon.
  * @param scientificName Canonical scientific name.
  * @param classification 
- * @param gbifReference 
  * @param vernacularName Preferred French vernacular name; null when none is known. Clients fall back to the scientific name.
  */
 @Serializable
 
 data class TaxonDtoOut (
 
-    /* Taxon id (equal to its GBIF usage key). */
-    @SerialName(value = "id") @Required val id: kotlin.Long,
+    /* Catalogue of Life id of the taxon. */
+    @SerialName(value = "id") @Required val id: kotlin.String,
 
     /* Canonical scientific name. */
     @SerialName(value = "scientificName") @Required val scientificName: kotlin.String,
 
     @SerialName(value = "classification") @Required val classification: ClassificationDtoOut,
-
-    @SerialName(value = "gbifReference") @Required val gbifReference: GbifReferenceDtoOut,
 
     /* Preferred French vernacular name; null when none is known. Clients fall back to the scientific name. */
     @SerialName(value = "vernacularName") val vernacularName: kotlin.String? = null

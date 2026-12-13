@@ -31,18 +31,18 @@ import kotlinx.serialization.encoding.*
 /**
  * A wrong answer: the species shown versus the one the player picked.
  *
- * @param correctTaxonId Taxon id of the correct species.
- * @param answeredTaxonId Taxon id the player answered instead.
+ * @param correctTaxonId Catalogue of Life id of the correct species.
+ * @param answeredTaxonId Catalogue of Life id the player answered instead.
  */
 @Serializable
 
 data class UserQuizGameErrorDtoIn (
 
-    /* Taxon id of the correct species. */
-    @SerialName(value = "correctTaxonId") @Required val correctTaxonId: kotlin.Long,
+    /* Catalogue of Life id of the correct species. */
+    @SerialName(value = "correctTaxonId") @Required val correctTaxonId: kotlin.String,
 
-    /* Taxon id the player answered instead. */
-    @SerialName(value = "answeredTaxonId") @Required val answeredTaxonId: kotlin.Long
+    /* Catalogue of Life id the player answered instead. */
+    @SerialName(value = "answeredTaxonId") @Required val answeredTaxonId: kotlin.String
 
 ) {
 

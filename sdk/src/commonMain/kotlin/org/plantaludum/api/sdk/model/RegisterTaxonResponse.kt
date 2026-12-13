@@ -32,15 +32,15 @@ import kotlinx.serialization.encoding.*
 /**
  * Result of registering a taxon.
  *
- * @param id Id assigned to the taxon (its GBIF usage key).
+ * @param id Catalogue of Life id of the registered taxon.
  * @param taxonDto 
  */
 @Serializable
 
 data class RegisterTaxonResponse (
 
-    /* Id assigned to the taxon (its GBIF usage key). */
-    @SerialName(value = "id") @Required val id: kotlin.Long,
+    /* Catalogue of Life id of the registered taxon. */
+    @SerialName(value = "id") @Required val id: kotlin.String,
 
     @SerialName(value = "taxonDto") @Required val taxonDto: TaxonDtoIn
 

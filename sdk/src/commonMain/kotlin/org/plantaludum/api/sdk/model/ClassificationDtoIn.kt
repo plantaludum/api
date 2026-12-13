@@ -29,24 +29,31 @@ import kotlinx.serialization.descriptors.*
 import kotlinx.serialization.encoding.*
 
 /**
- * A single rank in a taxon's classification lineage.
+ * The Linnaean classification of a taxon to register; each rank is null when unknown.
  *
- * @param key GBIF key of this rank.
- * @param name Name at this rank.
- * @param rank Rank name.
+ * @param kingdom 
+ * @param phylum 
+ * @param clazz The taxonomic class
+ * @param order 
+ * @param family 
+ * @param genus 
  */
 @Serializable
 
-data class TaxonRefDtoIn (
+data class ClassificationDtoIn (
 
-    /* GBIF key of this rank. */
-    @SerialName(value = "key") @Required val key: kotlin.Long,
+    @SerialName(value = "kingdom") val kingdom: kotlin.String? = null,
 
-    /* Name at this rank. */
-    @SerialName(value = "name") @Required val name: kotlin.String,
+    @SerialName(value = "phylum") val phylum: kotlin.String? = null,
 
-    /* Rank name. */
-    @SerialName(value = "rank") @Required val rank: kotlin.String
+    /* The taxonomic class */
+    @SerialName(value = "clazz") val clazz: kotlin.String? = null,
+
+    @SerialName(value = "order") val order: kotlin.String? = null,
+
+    @SerialName(value = "family") val family: kotlin.String? = null,
+
+    @SerialName(value = "genus") val genus: kotlin.String? = null
 
 ) {
 

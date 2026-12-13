@@ -23,6 +23,29 @@ Everything related to the SDK lives in this `sdk/` directory — it is a standal
 Gradle build nested inside the (Maven-based) `api` repository and does not interact
 with the application's `pom.xml`.
 
+## Version 0.8.0 — breaking (REF-01)
+
+Taxa are now identified by their Catalogue of Life id (alphanumeric, e.g. `3W7ZK`)
+instead of a GBIF backbone key:
+
+- Every taxon id is a `String`: `TaxonDtoIn/TaxonDtoOut.id` and `parentId`,
+  `QuizSpeciesDtoIn/QuizSpeciesDtoOut.taxonId`, `QuizDetailSpeciesDtoOut.taxonId`,
+  `QuizTaxonDtoOut.id`, `RegisterTaxonResponse.id`,
+  `UserQuizGameErrorDtoIn/UserQuizGameErrorDtoOut.correctTaxonId`/`answeredTaxonId`,
+  `IngestObservationsDtoOut.taxonId`, the `excludeTaxonIds` items of
+  `TaxaApi.searchTaxons`, the `taxonId` filter of `QuizzesApi.searchQuizzes` and
+  the `{taxonId}` path parameters. Observation ids stay `Long`.
+- Removed: `GbifReferenceDtoIn`, `GbifReferenceDtoOut`, `TaxonRefDtoIn`,
+  `MediaDtoOut.title`, `SpeciesImageDtoOut.creator` (the credit is
+  `rightsHolder`, which falls back on the creator).
+- `TaxonDtoIn` takes `rank` (default `species`), an optional `parentId` and an
+  optional `ClassificationDtoIn` instead of a GBIF reference.
+- `TaxaApi.searchTaxons` keeps its shape but returns species only.
+
+0.8.0 is not released: the mobile app builds it from source through
+`includeBuild` (its catalog asks for `0.8.0`, which the included build
+substitutes), while `build.gradle.kts` keeps the published `0.5.0` coordinates.
+
 ## Version 0.7.0 (008-creer-quiz-selection-especes)
 
 0.7.0 adds one operation and one constraint:

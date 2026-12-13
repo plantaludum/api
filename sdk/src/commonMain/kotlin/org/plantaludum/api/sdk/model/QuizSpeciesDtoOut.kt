@@ -33,7 +33,7 @@ import kotlinx.serialization.encoding.*
 /**
  * A species entry of a quiz.
  *
- * @param taxonId Taxon id of the species.
+ * @param taxonId Catalogue of Life id of the species.
  * @param observationIds Observations pinned to this species; empty means media is drawn at play time.
  * @param preview One cached preview image for this taxon. Only populated on search when `includeTaxonPreview=true`, and null when the taxon has no cached reusable media.
  * @param taxon Taxon details for this species. Only populated on search when `includeTaxon=true`, and null when the taxon is not registered.
@@ -42,8 +42,8 @@ import kotlinx.serialization.encoding.*
 
 data class QuizSpeciesDtoOut (
 
-    /* Taxon id of the species. */
-    @SerialName(value = "taxonId") @Required val taxonId: kotlin.Long,
+    /* Catalogue of Life id of the species. */
+    @SerialName(value = "taxonId") @Required val taxonId: kotlin.String,
 
     /* Observations pinned to this species; empty means media is drawn at play time. */
     @SerialName(value = "observationIds") @Required val observationIds: kotlin.collections.List<kotlin.Long>,

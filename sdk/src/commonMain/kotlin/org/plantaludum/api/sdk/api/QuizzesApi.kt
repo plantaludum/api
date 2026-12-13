@@ -235,7 +235,7 @@ open class QuizzesApi : ApiClient {
      * @return QuizSearchPageDtoOut
      */
     @Suppress("UNCHECKED_CAST")
-    open suspend fun searchQuizzes(name: kotlin.String? = null, visibility: kotlin.String? = null, type: TypeSearchQuizzes? = null, author: kotlin.String? = null, taxonId: kotlin.Long? = null, createdAfter: kotlin.String? = null, createdBefore: kotlin.String? = null, sort: SortSearchQuizzes? = null, direction: DirectionSearchQuizzes? = DirectionSearchQuizzes.DESC, page: kotlin.Int? = 0, size: kotlin.Int? = 20, includeTaxonPreview: kotlin.Boolean? = false, includeTaxon: kotlin.Boolean? = false, includeAuthor: kotlin.Boolean? = false, liked: kotlin.Boolean? = false): HttpResponse<QuizSearchPageDtoOut> {
+    open suspend fun searchQuizzes(name: kotlin.String? = null, visibility: kotlin.String? = null, type: TypeSearchQuizzes? = null, author: kotlin.String? = null, taxonId: kotlin.String? = null, createdAfter: kotlin.String? = null, createdBefore: kotlin.String? = null, sort: SortSearchQuizzes? = null, direction: DirectionSearchQuizzes? = DirectionSearchQuizzes.DESC, page: kotlin.Int? = 0, size: kotlin.Int? = 20, includeTaxonPreview: kotlin.Boolean? = false, includeTaxon: kotlin.Boolean? = false, includeAuthor: kotlin.Boolean? = false, liked: kotlin.Boolean? = false): HttpResponse<QuizSearchPageDtoOut> {
 
         val localVariableAuthNames = listOf<String>()
 

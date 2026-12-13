@@ -59,12 +59,12 @@ open class ObservationsApi : ApiClient {
     /**
      * List images for a taxon
      * Returns cached images for a taxon, topping up from GBIF when the cache is thin. An unknown taxon yields an empty list rather than a 404.
-     * @param taxonId Taxon id (GBIF usage key).
+     * @param taxonId Catalogue of Life id of the taxon.
      * @param limit Maximum number of images to return. (optional, default to 12)
      * @return kotlin.collections.List<MediaDtoOut>
      */
     @Suppress("UNCHECKED_CAST")
-    open suspend fun getTaxonImages(taxonId: kotlin.Long, limit: kotlin.Int? = 12): HttpResponse<kotlin.collections.List<MediaDtoOut>> {
+    open suspend fun getTaxonImages(taxonId: kotlin.String, limit: kotlin.Int? = 12): HttpResponse<kotlin.collections.List<MediaDtoOut>> {
 
         val localVariableAuthNames = listOf<String>()
 
@@ -103,12 +103,12 @@ open class ObservationsApi : ApiClient {
     /**
      * Ingest observations for a taxon
      * Forces a best-effort pre-warm of a taxon&#39;s media cache from GBIF. Admin only.
-     * @param taxonId Taxon id (GBIF usage key).
+     * @param taxonId Catalogue of Life id of the taxon.
      * @param limit Maximum number of observations to ingest. (optional, default to 10)
      * @return IngestObservationsDtoOut
      */
     @Suppress("UNCHECKED_CAST")
-    open suspend fun ingestTaxonObservations(taxonId: kotlin.Long, limit: kotlin.Int? = 10): HttpResponse<IngestObservationsDtoOut> {
+    open suspend fun ingestTaxonObservations(taxonId: kotlin.String, limit: kotlin.Int? = 10): HttpResponse<IngestObservationsDtoOut> {
 
         val localVariableAuthNames = listOf<String>()
 

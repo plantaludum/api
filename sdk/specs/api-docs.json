@@ -12,16 +12,16 @@
   ],
   "tags": [
     {
-      "name": "taxa",
-      "description": "Register and read taxa backed by the GBIF taxonomy."
-    },
-    {
       "name": "quiz-progression",
       "description": "The authenticated user's per-quiz progression."
     },
     {
       "name": "blocks",
       "description": "Users the authenticated user has blocked."
+    },
+    {
+      "name": "taxa",
+      "description": "Register, read and search taxa of the Catalogue of Life referential."
     },
     {
       "name": "observations",
@@ -59,7 +59,7 @@
           "taxa"
         ],
         "summary": "Register a taxon",
-        "description": "Registers a taxon from its GBIF backbone data. Admin only.",
+        "description": "Registers one taxon of the Catalogue of Life outside of the referential ingestion. The rank is stored in lowercase. Admin only.",
         "operationId": "registerTaxon",
         "requestBody": {
           "content": {
@@ -83,7 +83,7 @@
             }
           },
           "409": {
-            "description": "A taxon with this GBIF key already exists.",
+            "description": "A taxon with this id already exists.",
             "content": {
               "*/*": {
                 "schema": {
@@ -300,13 +300,12 @@
           {
             "name": "taxonId",
             "in": "path",
-            "description": "Taxon id (GBIF usage key).",
+            "description": "Catalogue of Life id of the taxon.",
             "required": true,
             "schema": {
-              "type": "integer",
-              "format": "int64"
+              "type": "string"
             },
-            "example": 5386231
+            "example": "3W7ZK"
           },
           {
             "name": "limit",
@@ -531,19 +530,18 @@
           "taxa"
         ],
         "summary": "Get a taxon by id",
-        "description": "Returns a taxon and its classification by its id (GBIF usage key).",
+        "description": "Returns a taxon and its classification by its Catalogue of Life id.",
         "operationId": "getTaxon",
         "parameters": [
           {
             "name": "id",
             "in": "path",
-            "description": "Taxon id (GBIF usage key).",
+            "description": "Catalogue of Life id of the taxon.",
             "required": true,
             "schema": {
-              "type": "integer",
-              "format": "int64"
+              "type": "string"
             },
-            "example": 5386231
+            "example": "3W7ZK"
           }
         ],
         "responses": {
@@ -619,8 +617,7 @@
             "schema": {
               "type": "array",
               "items": {
-                "type": "integer",
-                "format": "int64"
+                "type": "string"
               }
             }
           }
@@ -637,7 +634,7 @@
             }
           },
           "400": {
-            "description": "`q` is shorter than 2 characters after trimming, or more than 10 taxa are excluded.",
+            "description": "`q` is shorter than 2 characters after trimming, more than 10 taxa are excluded, or an excluded id is not a taxon id.",
             "content": {
               "*/*": {
                 "schema": {
@@ -812,8 +809,7 @@
             "description": "Only quizzes containing this taxon id.",
             "required": false,
             "schema": {
-              "type": "integer",
-              "format": "int64"
+              "type": "string"
             }
           },
           {
@@ -1012,13 +1008,12 @@
           {
             "name": "taxonId",
             "in": "path",
-            "description": "Taxon id (GBIF usage key).",
+            "description": "Catalogue of Life id of the taxon.",
             "required": true,
             "schema": {
-              "type": "integer",
-              "format": "int64"
+              "type": "string"
             },
-            "example": 5386231
+            "example": "3W7ZK"
           },
           {
             "name": "limit",
@@ -1398,35 +1393,33 @@
   },
   "components": {
     "schemas": {
-      "GbifReferenceDtoIn": {
+      "ClassificationDtoIn": {
         "type": "object",
-        "description": "Keys locating a taxon in the GBIF backbone taxonomy.",
+        "description": "The Linnaean classification of a taxon to register; each rank is null when unknown.",
         "properties": {
-          "usageKey": {
-            "type": "integer",
-            "format": "int64",
-            "description": "GBIF usage key.",
-            "example": 5386231
+          "kingdom": {
+            "type": "string",
+            "example": "Plantae"
           },
-          "nubKey": {
-            "type": "integer",
-            "format": "int64",
-            "description": "Backbone (nub) key, when different from the usage key."
+          "phylum": {
+            "type": "string"
           },
-          "parentKey": {
-            "type": "integer",
-            "format": "int64",
-            "description": "Parent taxon key."
+          "clazz": {
+            "type": "string",
+            "description": "The taxonomic class"
           },
-          "acceptedKey": {
-            "type": "integer",
-            "format": "int64",
-            "description": "Accepted taxon key when this name is a synonym."
+          "order": {
+            "type": "string"
+          },
+          "family": {
+            "type": "string",
+            "example": "Asteraceae"
+          },
+          "genus": {
+            "type": "string",
+            "example": "Bellis"
           }
-        },
-        "required": [
-          "usageKey"
-        ]
+        }
       },
       "ScientificNameDtoIn": {
         "type": "object",
@@ -1455,58 +1448,40 @@
       },
       "TaxonDtoIn": {
         "type": "object",
-        "description": "Request body to register a taxon from its GBIF backbone data.",
+        "description": "Request body to register a taxon of the Catalogue of Life.",
         "properties": {
+          "id": {
+            "type": "string",
+            "description": "Catalogue of Life id of the taxon.",
+            "example": "3W7ZK"
+          },
           "scientificName": {
             "$ref": "#/components/schemas/ScientificNameDtoIn"
           },
-          "lineage": {
-            "type": "array",
-            "description": "Parent taxa from kingdom down to the taxon itself.",
-            "items": {
-              "$ref": "#/components/schemas/TaxonRefDtoIn"
-            }
+          "rank": {
+            "type": "string",
+            "description": "Catalogue of Life rank. Stored in lowercase; the taxon search only returns species.",
+            "example": "species"
           },
-          "gbifReference": {
-            "$ref": "#/components/schemas/GbifReferenceDtoIn"
+          "parentId": {
+            "type": "string",
+            "description": "Catalogue of Life id of the closest accepted parent, when registered.",
+            "example": "3W7Z4"
+          },
+          "classification": {
+            "$ref": "#/components/schemas/ClassificationDtoIn",
+            "description": "Linnaean classification names; a rank of the six is completed with the taxon's own name."
           },
           "vernacularName": {
             "type": "string",
-            "description": "French vernacular name. When omitted, registration best-effort enriches it from GBIF; when supplied it is kept as-is and no GBIF call is made.",
+            "description": "French vernacular name, stored as the taxon's preferred French name. Registration never looks a name up.",
             "example": "Coquelicot"
           }
         },
         "required": [
-          "gbifReference",
-          "lineage",
+          "id",
+          "rank",
           "scientificName"
-        ]
-      },
-      "TaxonRefDtoIn": {
-        "type": "object",
-        "description": "A single rank in a taxon's classification lineage.",
-        "properties": {
-          "key": {
-            "type": "integer",
-            "format": "int64",
-            "description": "GBIF key of this rank.",
-            "example": 3117
-          },
-          "name": {
-            "type": "string",
-            "description": "Name at this rank.",
-            "example": "Asteraceae"
-          },
-          "rank": {
-            "type": "string",
-            "description": "Rank name.",
-            "example": "FAMILY"
-          }
-        },
-        "required": [
-          "key",
-          "name",
-          "rank"
         ]
       },
       "RegisterTaxonResponse": {
@@ -1514,10 +1489,9 @@
         "description": "Result of registering a taxon.",
         "properties": {
           "id": {
-            "type": "integer",
-            "format": "int64",
-            "description": "Id assigned to the taxon (its GBIF usage key).",
-            "example": 5386231
+            "type": "string",
+            "description": "Catalogue of Life id of the registered taxon.",
+            "example": "3W7ZK"
           },
           "taxonDto": {
             "$ref": "#/components/schemas/TaxonDtoIn"
@@ -1597,10 +1571,9 @@
         "description": "A species entry in a quiz being created.",
         "properties": {
           "taxonId": {
-            "type": "integer",
-            "format": "int64",
-            "description": "Taxon id of the species.",
-            "example": 5386231
+            "type": "string",
+            "description": "Catalogue of Life id of the species.",
+            "example": "3W7ZK"
           },
           "observationIds": {
             "type": "array",
@@ -1657,10 +1630,6 @@
             "type": "string",
             "description": "Media type as reported by GBIF.",
             "example": "StillImage"
-          },
-          "title": {
-            "type": "string",
-            "description": "Media title, when provided."
           },
           "attributionText": {
             "type": "string",
@@ -1765,10 +1734,9 @@
         "description": "A species entry of a quiz.",
         "properties": {
           "taxonId": {
-            "type": "integer",
-            "format": "int64",
-            "description": "Taxon id of the species.",
-            "example": 5386231
+            "type": "string",
+            "description": "Catalogue of Life id of the species.",
+            "example": "3W7ZK"
           },
           "observationIds": {
             "type": "array",
@@ -1797,10 +1765,9 @@
         "description": "Lightweight taxon details attached to a quiz species.",
         "properties": {
           "id": {
-            "type": "integer",
-            "format": "int64",
-            "description": "Taxon id (equal to its GBIF usage key).",
-            "example": 5386231
+            "type": "string",
+            "description": "Catalogue of Life id of the taxon.",
+            "example": "3W7ZK"
           },
           "scientificName": {
             "type": "string",
@@ -1928,16 +1895,14 @@
         "description": "A wrong answer: the species shown versus the one the player picked.",
         "properties": {
           "correctTaxonId": {
-            "type": "integer",
-            "format": "int64",
-            "description": "Taxon id of the correct species.",
-            "example": 5386231
+            "type": "string",
+            "description": "Catalogue of Life id of the correct species.",
+            "example": "3W7ZK"
           },
           "answeredTaxonId": {
-            "type": "integer",
-            "format": "int64",
-            "description": "Taxon id the player answered instead.",
-            "example": 3034825
+            "type": "string",
+            "description": "Catalogue of Life id the player answered instead.",
+            "example": "6Z5L7"
           }
         },
         "required": [
@@ -2016,16 +1981,14 @@
         "description": "A wrong answer: the species shown versus the one the player picked.",
         "properties": {
           "correctTaxonId": {
-            "type": "integer",
-            "format": "int64",
-            "description": "Taxon id of the correct species.",
-            "example": 5386231
+            "type": "string",
+            "description": "Catalogue of Life id of the correct species.",
+            "example": "3W7ZK"
           },
           "answeredTaxonId": {
-            "type": "integer",
-            "format": "int64",
-            "description": "Taxon id the player answered instead.",
-            "example": 3034825
+            "type": "string",
+            "description": "Catalogue of Life id the player answered instead.",
+            "example": "6Z5L7"
           }
         },
         "required": [
@@ -2038,10 +2001,9 @@
         "description": "Outcome of an observation ingestion for a taxon.",
         "properties": {
           "taxonId": {
-            "type": "integer",
-            "format": "int64",
-            "description": "Taxon the observations were ingested for.",
-            "example": 5386231
+            "type": "string",
+            "description": "Catalogue of Life id of the taxon the observations were ingested for.",
+            "example": "3W7ZK"
           },
           "ingestedCount": {
             "type": "integer",
@@ -2177,42 +2139,14 @@
           "id"
         ]
       },
-      "GbifReferenceDtoOut": {
-        "type": "object",
-        "description": "Keys locating a taxon in the GBIF backbone taxonomy.",
-        "properties": {
-          "usageKey": {
-            "type": "integer",
-            "format": "int64",
-            "description": "GBIF usage key.",
-            "example": 5386231
-          },
-          "nubKey": {
-            "type": "integer",
-            "format": "int64"
-          },
-          "parentKey": {
-            "type": "integer",
-            "format": "int64"
-          },
-          "acceptedKey": {
-            "type": "integer",
-            "format": "int64"
-          }
-        },
-        "required": [
-          "usageKey"
-        ]
-      },
       "TaxonDtoOut": {
         "type": "object",
         "description": "A registered taxon.",
         "properties": {
           "id": {
-            "type": "integer",
-            "format": "int64",
-            "description": "Taxon id (equal to its GBIF usage key).",
-            "example": 5386231
+            "type": "string",
+            "description": "Catalogue of Life id of the taxon.",
+            "example": "3W7ZK"
           },
           "scientificName": {
             "type": "string",
@@ -2222,9 +2156,6 @@
           "classification": {
             "$ref": "#/components/schemas/ClassificationDtoOut"
           },
-          "gbifReference": {
-            "$ref": "#/components/schemas/GbifReferenceDtoOut"
-          },
           "vernacularName": {
             "type": "string",
             "description": "Preferred French vernacular name; null when none is known. Clients fall back to the scientific name.",
@@ -2233,7 +2164,6 @@
         },
         "required": [
           "classification",
-          "gbifReference",
           "id",
           "scientificName"
         ]
@@ -2243,10 +2173,9 @@
         "description": "A taxon found by a name search, with what a species card shows.",
         "properties": {
           "id": {
-            "type": "integer",
-            "format": "int64",
-            "description": "Taxon id (equal to its GBIF usage key).",
-            "example": 5386231
+            "type": "string",
+            "description": "Catalogue of Life id of the taxon.",
+            "example": "3W7ZK"
           },
           "scientificName": {
             "type": "string",
@@ -2381,10 +2310,9 @@
         "description": "One species of a quiz detail.",
         "properties": {
           "taxonId": {
-            "type": "integer",
-            "format": "int64",
-            "description": "Taxon id of the species.",
-            "example": 5357013
+            "type": "string",
+            "description": "Catalogue of Life id of the species.",
+            "example": "3W7ZK"
           },
           "scientificName": {
             "type": "string",
@@ -2438,13 +2366,9 @@
             "description": "License identifier.",
             "example": "CC_BY_NC"
           },
-          "creator": {
-            "type": "string",
-            "description": "Creator of the image, when provided."
-          },
           "rightsHolder": {
             "type": "string",
-            "description": "Rights holder of the image, when provided."
+            "description": "Rights holder of the image (its creator when the source names no rights holder), when known."
           }
         },
         "required": [
