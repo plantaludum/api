@@ -13,6 +13,8 @@ import liquibase.database.jvm.JdbcConnection
 import liquibase.resource.ClassLoaderResourceAccessor
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.Timeout
+import java.util.concurrent.TimeUnit
 import org.junit.jupiter.api.io.TempDir
 import org.plantaludum.base.taxon.adapter.out.coldp.ColdpFileReader
 import org.plantaludum.base.taxon.adapter.out.persistence.TaxonBulkLoader
@@ -241,5 +243,33 @@ class ColdpImportIntegrationTest {
 
     assertThat(column("ZZZ1", "id")).isEqualTo("ZZZ1")
     assertThat(counters.taxaKeptOutsideArchive).isEqualTo(1L)
+  }
+
+  @Test
+  // A blocked COPY never returns: the separate thread lets the test fail instead of hanging the build.
+  @Timeout(value = 60, unit = TimeUnit.SECONDS, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
+  fun `an archive larger than one COPY buffer per file loads, and loads again`() {
+    val count = 3_000
+    Files.writeString(
+      archive.resolve("NameUsage.tsv"),
+      (listOf("col:ID\tcol:parentID\tcol:status\tcol:rank\tcol:scientificName\tcol:authorship\tcol:kingdom\tcol:family\tcol:genus") +
+        usage("P", "", "accepted", "kingdom", "Plantae", "", kingdom = "") +
+        (1..count).map { n -> usage("BIG%05d".format(n), "P", "accepted", "species", "Bigarchivia species%05d".format(n), "Auct. long authorship", family = "Bigarchiviaceae", genus = "Bigarchivia") })
+        .joinToString("\n", postfix = "\n"),
+    )
+    Files.writeString(
+      archive.resolve("VernacularName.tsv"),
+      (listOf("col:taxonID\tcol:sourceID\tcol:name\tcol:language") +
+        (1..count).map { n -> name("BIG%05d".format(n), "$n", "grande plante numéro $n des archives volumineuses", "fra") })
+        .joinToString("\n", postfix = "\n"),
+    )
+
+    val first = import()
+    val second = import()
+
+    assertThat(first.taxaInserted).isEqualTo(count + 1L)
+    assertThat(first.vernacularNamesWritten).isEqualTo(count.toLong())
+    assertThat(second.taxaUnchanged).isEqualTo(count + 1L)
+    assertThat(taxonCount()).isEqualTo(count + 1L)
   }
 }

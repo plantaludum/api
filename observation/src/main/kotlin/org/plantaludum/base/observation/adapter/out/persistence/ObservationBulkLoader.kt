@@ -66,6 +66,7 @@ internal class ObservationBulkLoader(
         private var line = 0L
         private val occurrences = Copy(connection, "COPY dwca_occurrence FROM STDIN")
         private val media = Copy(connection, "COPY dwca_media FROM STDIN")
+        private var current: Copy? = null
 
         init {
             connection.createStatement().use { statement ->
@@ -87,8 +88,18 @@ internal class ObservationBulkLoader(
             }
         }
 
+        // A connection carries one COPY at a time: the driver blocks for good on a second one, so
+        // the stream in progress is finished before another one writes.
+        private fun staging(stream: Copy): Copy {
+            if (stream !== current) {
+                current?.end()
+                current = stream
+            }
+            return stream
+        }
+
         override fun stageOccurrence(occurrence: StagedOccurrence) {
-            occurrences.write(
+            staging(occurrences).write(
                 (++line).toString(), occurrence.gbifId.toString(), occurrence.taxonKey, occurrence.acceptedTaxonKey,
                 occurrence.datasetKey, occurrence.eventDate.toString(), occurrence.eventTime?.toString(), occurrence.recordedBy,
                 occurrence.decimalLatitude?.toString(), occurrence.decimalLongitude?.toString(), occurrence.countryCode,
@@ -97,7 +108,7 @@ internal class ObservationBulkLoader(
         }
 
         override fun stageMedia(media: StagedMedia) {
-            this.media.write(
+            staging(this.media).write(
                 (++line).toString(), media.gbifId.toString(), media.url, media.licenseType, media.rightsHolder, media.createdDate?.toString(),
             )
         }
@@ -302,7 +313,7 @@ private class Copy(private val connection: Connection, private val sql: String) 
     }
 
     private fun flush() {
-        val active = copy ?: connection.unwrap(PGConnection::class.java).copyAPI.copyIn(sql).also { copy = it }
+        val active = copy?.takeIf { it.isActive } ?: connection.unwrap(PGConnection::class.java).copyAPI.copyIn(sql).also { copy = it }
         val bytes = buffer.toByteArray()
         active.writeToCopy(bytes, 0, bytes.size)
         buffer.reset()

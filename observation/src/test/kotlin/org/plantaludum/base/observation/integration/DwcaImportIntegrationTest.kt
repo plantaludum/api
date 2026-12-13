@@ -12,6 +12,8 @@ import liquibase.database.jvm.JdbcConnection
 import liquibase.resource.ClassLoaderResourceAccessor
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.Timeout
+import java.util.concurrent.TimeUnit
 import org.junit.jupiter.api.io.TempDir
 import org.plantaludum.base.observation.adapter.out.dwca.DwcaZipReader
 import org.plantaludum.base.observation.adapter.out.persistence.ObservationBulkLoader
@@ -233,4 +235,29 @@ class DwcaImportIntegrationTest {
     assertThat(result.leftOrNull()!!.message).contains("unknown")
     assertThat(count("SELECT count(*) FROM observation")).isEqualTo(0L)
   }
+
+  @Test
+  // A blocked COPY never returns: the separate thread lets the test fail instead of hanging the build.
+  @Timeout(value = 60, unit = TimeUnit.SECONDS, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
+  fun `an archive larger than one COPY buffer per file loads, and loads again`() {
+    val count = 2_000L
+    val zip = dir.resolve("big.zip")
+    ZipOutputStream(Files.newOutputStream(zip)).use { out ->
+      out.putNextEntry(ZipEntry("occurrence.txt"))
+      out.write((listOf(OCCURRENCE_HEADER) + (1..count).map { occurrence(1_000_000 + it, "SP1") }).joinToString("\n", postfix = "\n").toByteArray())
+      out.closeEntry()
+      out.putNextEntry(ZipEntry("multimedia.txt"))
+      out.write((listOf(MEDIA_HEADER) + (1..count).map { media(1_000_000 + it) }).joinToString("\n", postfix = "\n").toByteArray())
+      out.closeEntry()
+    }
+
+    val first = import(zip)
+    val second = import(zip)
+
+    assertThat(first.observationsInserted).isEqualTo(count)
+    assertThat(first.mediaWritten).isEqualTo(count)
+    assertThat(second.observationsUpdated).isEqualTo(count)
+    assertThat(count("SELECT count(*) FROM observation_media")).isEqualTo(count)
+  }
 }
+

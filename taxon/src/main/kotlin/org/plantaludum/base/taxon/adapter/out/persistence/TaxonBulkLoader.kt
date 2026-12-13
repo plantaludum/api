@@ -67,6 +67,7 @@ internal class TaxonBulkLoader(
     private inner class Session(private val connection: Connection) : TaxonLoadSession {
         private val usages = CopyStream(connection, "COPY coldp_usage FROM STDIN")
         private val vernaculars = CopyStream(connection, "COPY coldp_vernacular FROM STDIN")
+        private var current: CopyStream? = null
 
         init {
             connection.createStatement().use { statement ->
@@ -85,15 +86,25 @@ internal class TaxonBulkLoader(
             }
         }
 
+        // A connection carries one COPY at a time: the driver blocks for good on a second one, so
+        // the stream in progress is finished before another one writes.
+        private fun staging(stream: CopyStream): CopyStream {
+            if (stream !== current) {
+                current?.end()
+                current = stream
+            }
+            return stream
+        }
+
         override fun stageUsage(usage: StagedUsage) {
-            usages.write(
+            staging(usages).write(
                 usage.id, usage.parentId, usage.accepted.toString(), usage.rank, usage.scientificName, usage.authorship,
                 usage.kingdom, usage.phylum, usage.clazz, usage.order, usage.family, usage.genus,
             )
         }
 
         override fun stageVernacularName(name: StagedVernacularName) {
-            vernaculars.write(name.taxonId, name.sourceId, name.name, name.language.take(10))
+            staging(vernaculars).write(name.taxonId, name.sourceId, name.name, name.language.take(10))
         }
 
         override fun merge(rootTaxonId: String?): Either<WorkflowError, TaxonMergeCounts> {
@@ -356,7 +367,7 @@ private class CopyStream(private val connection: Connection, private val sql: St
     }
 
     private fun flush() {
-        val active = copy ?: connection.unwrap(PGConnection::class.java).copyAPI.copyIn(sql).also { copy = it }
+        val active = copy?.takeIf { it.isActive } ?: connection.unwrap(PGConnection::class.java).copyAPI.copyIn(sql).also { copy = it }
         val bytes = buffer.toByteArray()
         active.writeToCopy(bytes, 0, bytes.size)
         buffer.reset()
