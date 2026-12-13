@@ -663,3 +663,24 @@ Non faits par l'agent, à faire par l'utilisateur :
 
 Non faits par l'agent (utilisateur) : `mvn -N liquibase:update` sur la base de dev (🛑 T454), publication du SDK GBIF 0.3.0 (🛑 T491), V0 et les imports complets. Les trois branches restent locales, non mergées et non poussées.
 
+### Suivi de review implement (2026-12-13) — changements demandés
+
+**R1 — filtre de `./ingest gbif request` (T496, T501)** :
+- Constat utilisateur : la demande de download renvoyait **0 occurrence** ; il a téléchargé le zip à la main depuis gbif.org (`0017173-261203113834103`).
+- Cause : le prédicat portait `checklistKey` **à la racine seulement**. GBIF ne l'applique qu'aux colonnes de l'archive ; le filtre `{"type":"equals","key":"TAXON_KEY","value":"P"}` est lu contre la backbone, où `P` n'existe pas. Preuve en lecture seule sur l'API publique : `occurrence/search?taxonKey=P` = 0 sans `checklistKey`, 2 592 699 avec. La documentation GBIF (« checklistKey should be specified for the whole request … as well as in taxonomic filters ») et la requête du site, relevée dans le `metadata.xml` du zip, mettent `checklistKey` sur le prédicat `TAXON_KEY`.
+- Correctif : `checklistKey` ajouté au prédicat `TAXON_KEY` (gardé à la racine). `GbifDownloadAdapterTest` fige le JSON exact ; `IngestCliTest` +1 (`request --dry-run` : affiche comptage et prédicat, aucun POST).
+- `P` est l'id de Plantae dans le référentiel de dev (`taxon` : `P | Plantae | kingdom`, sans parent). Il n'est pas codé en dur dans l'adapter : il vient de `observation.ingest.gbif.root-taxon-key` (`ObservationIngestProperties.rootTaxonKey`, défaut `P`), comme le dataset et les licences.
+- `OCCURRENCE_STATUS` reste `PRESENT` : le site écrit `DETECTED`, mais les deux valeurs donnent le même comptage (2 592 699) et GBIF a accepté `PRESENT` lors de la demande en échec.
+- Aucune demande de download soumise par l'agent.
+
+**R2 — normalisation de `observation.dataset_key` (`observation-7`, `observation-8`)** :
+- Mesure en lecture seule sur la base de dev (`default_transaction_read_only=on`) : `observation` 984 MB (heap 587, index 397), 2 590 019 lignes, **1** dataset ; `dataset_key` `text`, `avg_width` 37 ⇒ ≈ 96 MB, 16 % du heap ; aucun index dessus. Plus grosse colonne : `source_url` (66 o, ≈ 170 MB) ; index `(taxon, id)` 126 MB chacun.
+- Variante retenue : **dictionnaire** `gbif_observation_dataset` (`id` smallint, `dataset_key` varchar(36) unique) + `observation.dataset_id` FK, proposé par l'utilisateur. Gain mesuré sur base jetable au même volume : heap 547 → 450 MB (−97 MB) ; l'UUID natif n'aurait gagné que ≈ 54 MB.
+- `observation-8` (`VACUUM FULL`, hors transaction) est nécessaire : sans lui, le backfill double la table (1 628 MB mesurés).
+- Code : `GbifDatasetDictionary` (cache mémoire des quelques lignes, insertion à la première écriture d'un dataset) dans `ObservationPersistenceAdapter` ; le chargeur DWCA alimente le dictionnaire avant les lots et joint `dataset_id`. Lectures bornées inchangées (aucune jointure ajoutée). `GbifReference.datasetKey` borné à 36 caractères (UUID GBIF).
+- Tests : `ObservationMigrationTest` +1 (backfill sur données, rollback qui restaure les clés, ré-application), le test existant annule d'abord `observation-8`/`7` ; `ObservationPersistenceAdapterArrowContractTest` +1 (un dataset une fois dans le dictionnaire, clé relue) ; `DwcaImportIntegrationTest` vérifie la jointure.
+- Écart de test : `ObservationMigrationTest` vide les caches Liquibase (`ChangeLogHistoryServiceFactory.resetAll`, `FastCheckService.clearCache`) avant chaque migration : avec deux tests sur un même conteneur, le second lisait l'historique « à jour » laissé par le premier et n'appliquait rien.
+- **À faire par l'utilisateur** : `mvn -N liquibase:update` sur sa base de dev, API arrêtée ; pas de purge, environ 1 min 30 au volume actuel.
+
+**R3 — description Linear PLANT-64** : patchée (six corrections de § F en ligne, détail dans une section repliée « Agent notes »), statut, assigné et labels inchangés.
+

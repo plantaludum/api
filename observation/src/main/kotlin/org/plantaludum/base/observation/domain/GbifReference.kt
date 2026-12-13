@@ -4,6 +4,7 @@ import arrow.core.raise.Raise
 import arrow.core.raise.context.bind
 import org.plantaludum.common.types.ValidationErrors
 import org.plantaludum.common.types.ensure
+import org.valiktor.functions.hasSize
 import org.valiktor.functions.isPositive
 import org.valiktor.validate
 
@@ -25,6 +26,8 @@ internal class GbifReference private constructor(
         GbifReference(gbifId, datasetKey, institutionCode, sourceUrl)
 
     companion object {
+        const val DATASET_KEY_MAX_LENGTH = 36
+
         context(_: Raise<ValidationErrors>)
         fun of(
             gbifId: Long,
@@ -34,6 +37,8 @@ internal class GbifReference private constructor(
         ): GbifReference = ensure {
             validate(GbifReference(gbifId, datasetKey, institutionCode, sourceUrl)) {
                 validate(GbifReference::gbifId).isPositive()
+                // A GBIF dataset key is a UUID; the dictionary column holds 36 characters.
+                validate(GbifReference::datasetKey).hasSize(max = DATASET_KEY_MAX_LENGTH)
             }
         }.bind()
     }

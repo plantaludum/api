@@ -26,6 +26,7 @@ import org.springframework.jdbc.core.simple.JdbcClient
 internal class ObservationPersistenceAdapter(
     private val observationRepository: ObservationRepository,
     private val jdbcClient: JdbcClient,
+    private val datasets: GbifDatasetDictionary = GbifDatasetDictionary(jdbcClient),
 ) : FindObservationPort, FindMediaPort, ObservationEventPort {
 
     override suspend fun findByGbifId(gbifId: Long): Either<WorkflowError, Observation?> = withContextIO {
@@ -182,7 +183,7 @@ internal class ObservationPersistenceAdapter(
                 id = id!!,
                 taxonId = taxonId,
                 speciesTaxonId = speciesTaxonId,
-                gbifRef = GbifReference.of(gbifId, datasetKey, institutionCode, sourceUrl),
+                gbifRef = GbifReference.of(gbifId, datasetId?.let(datasets::keyOf), institutionCode, sourceUrl),
                 eventDate = eventDate,
                 eventTime = eventTime,
                 recordedBy = recordedBy,
@@ -213,7 +214,7 @@ internal class ObservationPersistenceAdapter(
         taxonId = taxonId.value,
         speciesTaxonId = speciesTaxonId?.value,
         gbifId = gbifRef.gbifId,
-        datasetKey = gbifRef.datasetKey,
+        datasetId = gbifRef.datasetKey?.let(datasets::idOf),
         eventDate = eventDate,
         eventTime = eventTime,
         recordedBy = recordedBy,

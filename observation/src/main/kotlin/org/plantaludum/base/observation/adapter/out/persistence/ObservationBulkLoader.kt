@@ -187,6 +187,13 @@ internal class ObservationBulkLoader(
                   )
                 """.trimIndent()
             )
+            sql.execute(
+                """
+                INSERT INTO gbif_observation_dataset (dataset_key)
+                SELECT DISTINCT dataset_key FROM dwca_occurrence WHERE length(dataset_key) <= 36
+                ON CONFLICT (dataset_key) DO NOTHING
+                """.trimIndent()
+            )
             val lastLine = sql.long("SELECT coalesce(max(line), 0) FROM dwca_occurrence")
             var inserted = 0L
             var updated = 0L
@@ -199,12 +206,13 @@ internal class ObservationBulkLoader(
                 sql.execute(
                     """
                     WITH source AS (
-                        SELECT DISTINCT ON (o.gbif_id) o.*,
+                        SELECT DISTINCT ON (o.gbif_id) o.*, d.id AS dataset_id,
                                coalesce(k1.taxon_key, k2.taxon_key) AS exact_taxon,
                                CASE WHEN k1.taxon_key IS NOT NULL THEN k1.species_key ELSE k2.species_key END AS species
                         FROM dwca_occurrence o
                         LEFT JOIN dwca_taxon k1 ON k1.taxon_key = o.taxon_key
                         LEFT JOIN dwca_taxon k2 ON k2.taxon_key = o.accepted_taxon_key
+                        LEFT JOIN gbif_observation_dataset d ON d.dataset_key = o.dataset_key
                         WHERE o.line BETWEEN ? AND ?
                           AND (k1.taxon_key IS NOT NULL OR k2.taxon_key IS NOT NULL)
                           AND EXISTS (
@@ -213,15 +221,15 @@ internal class ObservationBulkLoader(
                           )
                         ORDER BY o.gbif_id, o.line DESC
                     ), upserted AS (
-                        INSERT INTO observation (taxon_id, species_taxon_id, gbif_id, dataset_key, event_date, event_time, recorded_by,
+                        INSERT INTO observation (taxon_id, species_taxon_id, gbif_id, dataset_id, event_date, event_time, recorded_by,
                                                  decimal_latitude, decimal_longitude, country_code, locality, institution_code, source_url)
-                        SELECT exact_taxon, species, gbif_id, dataset_key, event_date, event_time, recorded_by,
+                        SELECT exact_taxon, species, gbif_id, dataset_id, event_date, event_time, recorded_by,
                                decimal_latitude, decimal_longitude, country_code, locality, institution_code, source_url
                         FROM source
                         ON CONFLICT (gbif_id) DO UPDATE SET
                             taxon_id = excluded.taxon_id,
                             species_taxon_id = excluded.species_taxon_id,
-                            dataset_key = excluded.dataset_key,
+                            dataset_id = excluded.dataset_id,
                             event_date = excluded.event_date,
                             event_time = excluded.event_time,
                             recorded_by = excluded.recorded_by,

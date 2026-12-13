@@ -78,6 +78,7 @@ nothing, left the 5,000 taxa unchanged and wrote no duplicate.
 
 ```
 ./ingest gbif status                          # live count, configured maximum, predicate JSON
+./ingest gbif request --dry-run               # live count and predicate JSON, nothing submitted
 ./ingest gbif request                         # request a DWCA download (needs an account)
 ./ingest gbif request --wait --out <dir>      # poll every 60 s (--poll-seconds), then save the zip
 ./ingest gbif status --key <key>              # status of a download
@@ -87,8 +88,11 @@ nothing, left the 5,000 taxa unchanged and wrote no duplicate.
 - The predicate selects the Pl@ntNet dataset
   (`7a3679ef-5582-4aaa-81f0-8c2545cafc81`), the Plantae root (`TAXON_KEY P`),
   still images, present records and the record licences `CC0_1_0`, `CC_BY_4_0`,
-  `CC_BY_NC_4_0`, in `DWCA` format, with the checklist above and no e-mail
-  notification. Every value comes from `observation.ingest.gbif.*` in
+  `CC_BY_NC_4_0`, in `DWCA` format, with no e-mail notification. The checklist
+  above appears twice, as GBIF requires: at the root of the request (taxonomy of
+  the archive's taxon columns) and on the `TAXON_KEY` predicate (taxonomy of the
+  filter). Without the second, GBIF reads `P` as a backbone key and the download
+  is empty. Every value comes from `observation.ingest.gbif.*` in
   `application.yml`.
 - **Threshold**: `request` counts first (occurrence search, same filter) and
   refuses above `observation.ingest.gbif.max-records` (3,000,000) unless
@@ -114,6 +118,8 @@ nothing, left the 5,000 taxa unchanged and wrote no duplicate.
   `acceptedTaxonKey`; an occurrence whose taxon the referential does not hold is
   skipped and counted. Its species (`species_taxon_id`) comes from the
   referential; it is empty above the species rank.
+- **Dataset**: the dataset key of each occurrence goes to the
+  `gbif_observation_dataset` dictionary; `observation.dataset_id` points to it.
 - **Media**: still images with an http(s) URL, under the licence of the media
   item, else of the record, among CC0, CC BY, CC BY-NC, CC BY-SA and
   CC BY-NC-SA; an unknown licence is excluded. The credit is `rightsHolder`,

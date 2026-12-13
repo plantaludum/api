@@ -480,3 +480,26 @@ before `quiz-4`: `quiz-4`'s rollback drops `plantaludum_unaccent` without
 `QuizEditorialMigrationTest` applies the quiz changelog with `!ref01-purge` to
 test the earlier changeSets on data the purge would erase.
 
+## Dataset dictionary: `observation-7` / `observation-8` (REF-01, after review)
+
+Every observation carried the same 36-character dataset key as `text` (37 bytes per
+row, about 96 MB of the 587 MB heap on the dev database: 2,590,019 observations, one
+dataset). `observation-7-gbif-dataset-dictionary` moves it to a dictionary:
+
+- `gbif_observation_dataset (id SMALLINT identity PK, dataset_key VARCHAR(36) UNIQUE)`;
+- `observation.dataset_id SMALLINT` with a foreign key to it, filled from the old
+  column, which is then dropped. **No purge**: every observation is kept.
+
+The backfill rewrites every row and `DROP COLUMN` frees nothing, so
+`observation-8-reclaim-observation-space` runs `VACUUM (FULL, ANALYZE) observation`
+outside a transaction (`runInTransaction: false`). It locks the table while it runs.
+
+Measured on a disposable database with the dev volume and column widths
+(2,590,019 rows): heap 547 → 450 MB, total 814 → 717 MB; the `UPDATE` takes
+83 s and the `VACUUM FULL` 12 s. Without `observation-8` the table reaches 1,628 MB.
+A native `UUID` column (16 bytes, no join) would have saved about 54 MB instead of 97.
+
+Apply with `mvn -N liquibase:update`, API stopped (the previous code writes
+`dataset_key`). Rollback: `dataset_key` comes back as text, filled from the
+dictionary.
+

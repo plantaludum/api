@@ -177,6 +177,9 @@ class DwcaImportIntegrationTest {
     import(archive())
 
     assertThat(value("SELECT locality FROM observation WHERE gbif_id = 1")).isEqualTo("Bois de Vincennes")
+    assertThat(
+      value("SELECT d.dataset_key FROM observation o JOIN gbif_observation_dataset d ON d.id = o.dataset_id WHERE o.gbif_id = 1"),
+    ).isEqualTo("7a3679ef-5582-4aaa-81f0-8c2545cafc81")
     assertThat(value("SELECT locality FROM observation WHERE gbif_id = 97")).isEqualTo("Parc Montsouris")
     assertThat(value("SELECT event_time::text FROM observation WHERE gbif_id = 1")).isEqualTo("10:20:00")
     assertThat(value("SELECT source_url FROM observation WHERE gbif_id = 97")).isEqualTo("https://identify.plantnet.org/r/97")

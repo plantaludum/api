@@ -250,6 +250,25 @@ class ObservationPersistenceAdapterArrowContractTest {
   }
 
   @Test
+  fun `stores the dataset once in the dictionary and reads its key back`() {
+    runBlocking {
+      val plantnet = "7a3679ef-5582-4aaa-81f0-8c2545cafc81"
+      val other = "50c9509d-22c7-4a22-a47d-8c48425ef4a7"
+      val observations = listOf(97001L to plantnet, 97002L to plantnet, 97003L to other).map { (gbifId, datasetKey) ->
+        val base = observationFixture(gbifId, taxonId = "506")
+        either { CachedObservation.of(0L, "506", gbifRef = GbifReference.of(gbifId, datasetKey), eventDate = base.eventDate, location = base.location, media = base.media) }.getOrNull()!!
+      }
+      observationPersistenceAdapter.saveAll(observations).onLeft { throw AssertionError(it.message) }
+
+      val reread = (observationPersistenceAdapter.findByGbifIds(listOf(97001L, 97002L, 97003L)) as Either.Right).value
+      assertThat(reread.associate { it.gbifRef.gbifId to it.gbifRef.datasetKey }).isEqualTo(mapOf(97001L to plantnet, 97002L to plantnet, 97003L to other))
+      val rows = jdbcClient.sql("SELECT count(*) FROM gbif_observation_dataset WHERE dataset_key IN (:keys)")
+        .param("keys", listOf(plantnet, other)).query(Int::class.java).single()
+      assertThat(rows).isEqualTo(2)
+    }
+  }
+
+  @Test
   fun `an observation without detail is stored with null columns`() {
     runBlocking {
       val gbifId = 9201L

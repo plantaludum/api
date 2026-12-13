@@ -1,6 +1,7 @@
 package org.plantaludum.base.observation.adapter.out.persistence
 
 import assertk.assertThat
+import assertk.assertions.contains
 import assertk.assertions.containsAll
 import assertk.assertions.doesNotContain
 import assertk.assertions.isEqualTo
@@ -8,6 +9,9 @@ import assertk.assertions.isTrue
 import liquibase.Contexts
 import liquibase.LabelExpression
 import liquibase.Liquibase
+import liquibase.Scope
+import liquibase.changelog.FastCheckService
+import liquibase.changelog.ChangeLogHistoryServiceFactory
 import liquibase.database.DatabaseFactory
 import liquibase.database.jvm.JdbcConnection
 import liquibase.resource.ClassLoaderResourceAccessor
@@ -17,7 +21,7 @@ import java.sql.Connection
 import java.sql.DriverManager
 
 /**
- * Verifies `observation-3` to `observation-6`, up and down, against a real database.
+ * Verifies `observation-3` to `observation-8`, up and down, against a real database.
  *
  * It has its own container: the adapter contract test shares a migrated schema, which makes a
  * targeted rollback meaningless. Rollbacks apply to the module-local changelog only, because the
@@ -37,6 +41,10 @@ class ObservationMigrationTest {
     private fun connect(): Connection = DriverManager.getConnection(postgres.jdbcUrl, postgres.username, postgres.password)
 
     private fun migrate(block: (Liquibase) -> Unit) {
+        // Liquibase caches the applied changeSets and its "up to date" verdict per database URL; with
+        // two tests on one container the second would read what the first left behind.
+        ChangeLogHistoryServiceFactory.getInstance().resetAll()
+        Scope.getCurrentScope().getSingleton(FastCheckService::class.java).clearCache()
         connect().use { connection ->
             val database = DatabaseFactory.getInstance().findCorrectDatabaseImplementation(JdbcConnection(connection))
             Liquibase(CHANGELOG, ClassLoaderResourceAccessor(), database).use(block)
@@ -67,7 +75,7 @@ class ObservationMigrationTest {
     }
 
     @Test
-    fun `observation-3 to observation-6 apply, roll back and apply again`() {
+    fun `observation-3 to observation-8 apply, roll back and apply again`() {
         migrate { it.update(Contexts()) }
 
         assertThat(columns("observation")).containsAll("event_time", "institution_code", "source_url", "locality", "country_code", "species_taxon_id")
@@ -81,8 +89,14 @@ class ObservationMigrationTest {
         assertThat(indexes()).doesNotContain("idx_observation_taxon_id")
         SLIM_OBSERVATION.forEach { assertThat(columns("observation")).doesNotContain(it) }
         SLIM_MEDIA.forEach { assertThat(columns("observation_media")).doesNotContain(it) }
-        assertThat(columns("observation")).containsAll("recorded_by", "decimal_latitude", "decimal_longitude", "dataset_key")
+        assertThat(columns("observation")).containsAll("recorded_by", "decimal_latitude", "decimal_longitude", "dataset_id")
+        assertThat(columns("observation")).doesNotContain("dataset_key")
         assertThat(columns("observation_media")).containsAll("created_date", "type", "url", "license_type", "license_rights_holder")
+
+        migrate { it.rollback(2, Contexts(), LabelExpression()) }
+
+        assertThat(columns("observation")).contains("dataset_key")
+        assertThat(tableExists("gbif_observation_dataset")).isEqualTo(false)
 
         migrate { it.rollback(1, Contexts(), LabelExpression()) }
 
@@ -113,4 +127,58 @@ class ObservationMigrationTest {
         assertThat(columns("observation")).doesNotContain("country")
         assertThat(columns("observation").containsAll(listOf("event_time", "institution_code", "source_url"))).isEqualTo(true)
     }
+
+    private fun execute(vararg statements: String) = connect().use { connection ->
+        connection.createStatement().use { statement -> statements.forEach(statement::execute) }
+    }
+
+    private fun strings(sql: String): List<String?> = connect().use { connection ->
+        connection.createStatement().use { statement ->
+            statement.executeQuery(sql).use { rows -> buildList { while (rows.next()) add(rows.getString(1)) } }
+        }
+    }
+
+    @Test
+    fun `observation-7 moves the dataset keys of existing observations to the dictionary and back`() {
+        migrate { it.update(Contexts()) }
+        migrate { it.rollback(2, Contexts(), LabelExpression()) }
+        execute(
+            "TRUNCATE observation CASCADE",
+            "INSERT INTO observation (taxon_id, gbif_id, dataset_key, event_date) VALUES " +
+                "('3W7ZK', 9100001, '7a3679ef-5582-4aaa-81f0-8c2545cafc81', '2024-05-01'), " +
+                "('3W7ZK', 9100002, '7a3679ef-5582-4aaa-81f0-8c2545cafc81', '2024-05-02'), " +
+                "('4QHKG', 9100003, '50c9509d-22c7-4a22-a47d-8c48425ef4a7', '2024-05-03'), " +
+                "('4QHKG', 9100004, NULL, '2024-05-04')",
+        )
+
+        migrate { it.update(Contexts()) }
+
+        assertThat(strings("SELECT dataset_key FROM gbif_observation_dataset ORDER BY id"))
+            .isEqualTo(listOf("50c9509d-22c7-4a22-a47d-8c48425ef4a7", "7a3679ef-5582-4aaa-81f0-8c2545cafc81"))
+        assertThat(
+            strings(
+                "SELECT o.gbif_id || ':' || coalesce(d.dataset_key, '-') FROM observation o " +
+                    "LEFT JOIN gbif_observation_dataset d ON d.id = o.dataset_id ORDER BY o.gbif_id",
+            ),
+        ).isEqualTo(
+            listOf(
+                "9100001:7a3679ef-5582-4aaa-81f0-8c2545cafc81", "9100002:7a3679ef-5582-4aaa-81f0-8c2545cafc81",
+                "9100003:50c9509d-22c7-4a22-a47d-8c48425ef4a7", "9100004:-",
+            ),
+        )
+        assertThat(columnType("observation", "dataset_id")).isEqualTo("smallint")
+
+        migrate { it.rollback(2, Contexts(), LabelExpression()) }
+
+        assertThat(strings("SELECT gbif_id || ':' || coalesce(dataset_key, '-') FROM observation ORDER BY gbif_id")).isEqualTo(
+            listOf(
+                "9100001:7a3679ef-5582-4aaa-81f0-8c2545cafc81", "9100002:7a3679ef-5582-4aaa-81f0-8c2545cafc81",
+                "9100003:50c9509d-22c7-4a22-a47d-8c48425ef4a7", "9100004:-",
+            ),
+        )
+
+        migrate { it.update(Contexts()) }
+        assertThat(strings("SELECT count(*) FROM observation WHERE dataset_id IS NOT NULL")).isEqualTo(listOf("3"))
+    }
 }
+
