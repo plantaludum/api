@@ -9,29 +9,36 @@ import java.time.LocalTime
 
 internal interface ObservationFields {
     val id: ObservationId
+    /** The exact taxon the occurrence is identified as (a variety, a species, a genus...). */
     val taxonId: TaxonId
+    /**
+     * The species of [taxonId], resolved by the taxon module at write time; null above the species
+     * rank or when the referential has no species ancestor. Reads for a species also find the
+     * observations of its varieties and subspecies through this field.
+     */
+    val speciesTaxonId: TaxonId?
     val gbifRef: GbifReference
     val eventDate: LocalDate
     /** Local time at the place of observation, without offset; often absent at the source. */
     val eventTime: LocalTime?
     val recordedBy: String?
     val location: Location
-    val identification: Identification
     val media: List<MediaItem>
-    val remarks: String?
+
+    /** Whether this observation is shown for [taxonId]: as its exact taxon or as its species. */
+    fun belongsTo(taxonId: String): Boolean = this.taxonId.value == taxonId || speciesTaxonId?.value == taxonId
 }
 
 internal data class ObservationData(
     override val id: ObservationId,
     override val taxonId: TaxonId,
+    override val speciesTaxonId: TaxonId?,
     override val gbifRef: GbifReference,
     override val eventDate: LocalDate,
     override val eventTime: LocalTime?,
     override val recordedBy: String?,
     override val location: Location,
-    override val identification: Identification,
     override val media: List<MediaItem>,
-    override val remarks: String?,
 ) : ObservationFields
 
 internal sealed class Observation : ObservationFields {
@@ -42,6 +49,9 @@ internal sealed class Observation : ObservationFields {
 
     /** Same observation (same id, same GBIF identity) with its media list replaced by a refresh. */
     abstract fun withMedia(media: List<MediaItem>): Observation
+
+    /** Same observation attached to [species], as resolved in the referential for [taxonId]. */
+    abstract fun withSpecies(species: TaxonId?): Observation
 
     /**
      * Same observation with the occurrence detail (time, place name, institution, source URL) of
@@ -59,7 +69,6 @@ internal sealed class Observation : ObservationFields {
             merged.gbifRef.sourceUrl != gbifRef.sourceUrl
     }
     fun primaryImage(): MediaItem? = images().firstOrNull()
-    fun isVerified(): Boolean = identification.verificationStatus == VerificationStatus.VERIFIED
 
     /**
      * Whether this observation is worth caching and serving. The app only ever displays
@@ -77,21 +86,19 @@ internal sealed class Observation : ObservationFields {
             eventDate: LocalDate,
             recordedBy: String?,
             location: Location,
-            identification: Identification,
             media: List<MediaItem>,
-            remarks: String?,
             eventTime: LocalTime? = null,
+            speciesTaxonId: String? = null,
         ) = ObservationData(
             ObservationId.of(id),
             TaxonId.of(taxonId),
+            speciesTaxonId?.let { TaxonId.of(it) },
             gbifRef,
             eventDate,
             eventTime,
             recordedBy,
             location,
-            identification,
             media,
-            remarks,
         )
     }
 }
@@ -99,6 +106,8 @@ internal sealed class Observation : ObservationFields {
 /** Only lifecycle state so far — a cached mirror of a GBIF occurrence. */
 internal data class CachedObservation(private val data: ObservationData) : Observation(), ObservationFields by data {
     override fun withMedia(media: List<MediaItem>): Observation = CachedObservation(data.copy(media = media))
+
+    override fun withSpecies(species: TaxonId?): Observation = CachedObservation(data.copy(speciesTaxonId = species))
 
     override fun withOccurrenceDetail(fresh: Observation): Observation = CachedObservation(
         data.copy(
@@ -119,13 +128,12 @@ internal data class CachedObservation(private val data: ObservationData) : Obser
             gbifRef: GbifReference,
             eventDate: LocalDate,
             location: Location,
-            identification: Identification,
             media: List<MediaItem>,
             recordedBy: String? = null,
-            remarks: String? = null,
             eventTime: LocalTime? = null,
+            speciesTaxonId: String? = null,
         ) = CachedObservation(
-            newObservationData(id, taxonId, gbifRef, eventDate, recordedBy, location, identification, media, remarks, eventTime)
+            newObservationData(id, taxonId, gbifRef, eventDate, recordedBy, location, media, eventTime, speciesTaxonId)
         )
     }
 }

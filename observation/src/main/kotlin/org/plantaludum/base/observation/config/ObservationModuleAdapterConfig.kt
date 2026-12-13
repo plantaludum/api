@@ -1,7 +1,9 @@
 package org.plantaludum.base.observation.config
 
 import org.plantaludum.base.observation.adapter.out.module.LocalObservationApi
+import org.plantaludum.base.observation.adapter.out.module.TaxonResolutionAdapter
 import org.plantaludum.base.observation.application.port.`in`.ObservationApi
+import org.plantaludum.base.observation.application.port.out.TaxonResolutionPort
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
 
@@ -9,4 +11,7 @@ import org.springframework.context.annotation.Configuration
 class ObservationModuleAdapterConfig {
   @Bean
   fun observationApi(): ObservationApi = LocalObservationApi()
+
+  @Bean
+  internal fun taxonResolutionPort(): TaxonResolutionPort = TaxonResolutionAdapter()
 }

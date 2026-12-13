@@ -73,15 +73,15 @@ class TaxonSearchTest : BaseWebTest() {
         val gbifId = taxonId * 100 + index
         val observationId = jdbcClient.sql(
             """
-            insert into observation (taxon_id, gbif_id, event_date, verification_status, institution_code)
-            values (:taxon, :gbif, '2024-05-01', 'UNVERIFIED', 'iNaturalist')
+            insert into observation (taxon_id, gbif_id, event_date, institution_code)
+            values (:taxon, :gbif, '2024-05-01', 'iNaturalist')
             returning id
             """.trimIndent()
         ).param("taxon", taxonId.toString()).param("gbif", gbifId).query(Long::class.java).single()
         jdbcClient.sql(
             """
-            insert into observation_media (observation_id, type, url, license_type, license_attribution_required)
-            values (:observation, 'STILL_IMAGE', :url, 'CC_BY', true)
+            insert into observation_media (observation_id, type, url, license_type)
+            values (:observation, 'STILL_IMAGE', :url, 'CC_BY')
             """.trimIndent()
         ).param("observation", observationId).param("url", "https://example.org/$gbifId.jpg").update()
     }

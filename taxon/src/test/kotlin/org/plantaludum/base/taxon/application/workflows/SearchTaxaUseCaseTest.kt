@@ -42,7 +42,7 @@ class SearchTaxaUseCaseTest {
 
   private fun ids(range: IntRange) = range.map { "T$it" }.toSet()
 
-  private fun media(url: String) = MediaDtoOut(url, "StillImage", null, "Alex (CC_BY)", "CC_BY", true)
+  private fun media(url: String) = MediaDtoOut(url, "StillImage", "Alex (CC_BY)", "CC_BY", true)
 
   private fun run(
     query: SearchTaxaQuery,

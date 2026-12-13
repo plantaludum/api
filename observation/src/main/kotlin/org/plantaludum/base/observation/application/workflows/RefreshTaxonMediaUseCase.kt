@@ -1,6 +1,7 @@
 package org.plantaludum.base.observation.application.workflows
 
 import arrow.core.Either
+import arrow.core.flatMap
 import arrow.core.raise.either
 import org.plantaludum.base.observation.application.port.`in`.RefreshTaxonMediaCommand
 import org.plantaludum.base.observation.application.port.`in`.TaxonMediaRefreshedEvent
@@ -8,6 +9,7 @@ import org.plantaludum.base.observation.application.port.out.FindObservationPort
 import org.plantaludum.base.observation.application.port.out.GbifOccurrenceClientPort
 import org.plantaludum.base.observation.application.port.out.MediaRefreshStatePort
 import org.plantaludum.base.observation.application.port.out.ObservationEventPort
+import org.plantaludum.base.observation.application.port.out.TaxonResolutionPort
 import org.plantaludum.base.observation.domain.License
 import org.plantaludum.base.observation.domain.LicenseType
 import org.plantaludum.base.observation.domain.MediaItem
@@ -38,6 +40,7 @@ internal class RefreshTaxonMediaUseCase(
   private val findObservationPort: FindObservationPort,
   private val observationEventPort: ObservationEventPort,
   private val mediaRefreshStatePort: MediaRefreshStatePort,
+  private val taxonResolutionPort: TaxonResolutionPort,
   private val guardTtl: Duration,
   private val failedRetryTtl: Duration,
   private val maxCachedObservations: Int,
@@ -49,7 +52,9 @@ internal class RefreshTaxonMediaUseCase(
   suspend fun execute(command: RefreshTaxonMediaCommand): Either<ApplicationError, TaxonMediaRefreshedEvent> =
     either {
       val now = clock.instant()
-      val cached = findObservationPort.findByTaxonId(command.taxonId)
+      // A count, not the cached rows: a taxon can hold far more observations than one refresh
+      // may read. The cached rows that matter are those GBIF returns again, read by GBIF id below.
+      val cachedCount = findObservationPort.countByTaxonId(command.taxonId)
         .mapLeft { it.toApplicationError() }.bind()
 
       if (!command.force) {
@@ -65,7 +70,7 @@ internal class RefreshTaxonMediaUseCase(
           return@either TaxonMediaRefreshedEvent(
             taxonId = command.taxonId,
             outcome = RefreshOutcome.SKIPPED_RECENT_ATTEMPT,
-            mediaNotRefreshed = cached.size,
+            mediaNotRefreshed = cachedCount,
             detail = "previous attempt at ${last?.at} (${last?.outcome}) is still within its TTL",
           )
         }
@@ -82,13 +87,16 @@ internal class RefreshTaxonMediaUseCase(
           TaxonMediaRefreshedEvent(
             taxonId = command.taxonId,
             outcome = RefreshOutcome.FAILED,
-            mediaNotRefreshed = cached.size,
+            mediaNotRefreshed = cachedCount,
             detail = error.message,
           )
         },
         { fetched ->
+          val cached = findObservationPort.findByGbifIds(fetched.map { it.gbifRef.gbifId })
+            .mapLeft { it.toApplicationError() }.bind()
           applyRefresh(
             taxonId = command.taxonId,
+            cachedCount = cachedCount,
             cached = cached,
             fetched = fetched,
             now = now,
@@ -100,6 +108,7 @@ internal class RefreshTaxonMediaUseCase(
 
   private suspend fun applyRefresh(
     taxonId: String,
+    cachedCount: Int,
     cached: List<Observation>,
     fetched: List<Observation>,
     now: Instant,
@@ -110,16 +119,17 @@ internal class RefreshTaxonMediaUseCase(
 
     // A: observations we have never seen that carry at least one reuse-permitting image, bounded
     // by the per-taxon cache ceiling (previews need one image; C still sees the whole fetched page).
-    val missingSlots = (ceiling - cached.size).coerceAtLeast(0)
+    val missingSlots = (ceiling - cachedCount).coerceAtLeast(0)
     val newOnes = fetched
       .filter { it.gbifRef.gbifId !in cachedIds && it.hasUsableMedia() }
       .take(missingSlots)
     val addedResult: Either<WorkflowError, List<Observation>> =
-      if (newOnes.isEmpty()) Either.Right(emptyList()) else observationEventPort.saveAll(newOnes)
+      if (newOnes.isEmpty()) Either.Right(emptyList())
+      else taxonResolutionPort.attachSpecies(newOnes).flatMap { observationEventPort.saveAll(it) }
     addedResult.leftOrNull()?.let { error ->
       log.warn("Saving ${newOnes.size} refreshed observations failed for taxonId=$taxonId: ${error.message}")
       record(taxonId, now, RefreshOutcome.FAILED, 0, 0)
-      return failure(taxonId, cached.size, error.message)
+      return failure(taxonId, cachedCount, error.message)
     }
     val added = addedResult.getOrNull().orEmpty()
 
@@ -128,14 +138,10 @@ internal class RefreshTaxonMediaUseCase(
     var licensesUpdated = 0
     var mediaUpdated = 0
     var detailUpdated = 0
-    var notRefreshed = 0
+    // Cached observations that GBIF did not return in this window stay untouched.
+    var notRefreshed = (cachedCount - cached.size).coerceAtLeast(0)
     for (old in cached) {
-      val incoming = byGbifId[old.gbifRef.gbifId]
-      if (incoming == null) {
-        // GBIF no longer returns it in this window: leave the cached row untouched.
-        notRefreshed++
-        continue
-      }
+      val incoming = byGbifId.getValue(old.gbifRef.gbifId)
       val merged = mergeMedia(old.media, incoming.media)
       val licenceChanges = countLicenseChanges(old.media, merged)
       val mediaChanged = licenceChanges > 0 || hasMediaChanges(old.media, merged)
@@ -157,10 +163,10 @@ internal class RefreshTaxonMediaUseCase(
         notRefreshed++
         continue
       }
-      observationEventPort.refreshAll(listOf(refreshed)).leftOrNull()?.let { error ->
+      taxonResolutionPort.attachSpecies(listOf(refreshed)).flatMap { observationEventPort.refreshAll(it) }.leftOrNull()?.let { error ->
         log.warn("Refreshing observation ${old.gbifRef.gbifId} failed for taxonId=$taxonId: ${error.message}")
         record(taxonId, now, RefreshOutcome.FAILED, 0, 0)
-        return failure(taxonId, cached.size, error.message)
+        return failure(taxonId, cachedCount, error.message)
       }
       if (applyMedia) {
         licensesUpdated += licenceChanges
@@ -171,7 +177,7 @@ internal class RefreshTaxonMediaUseCase(
 
     val outcome = when {
       added.isNotEmpty() || licensesUpdated > 0 || mediaUpdated > 0 || detailUpdated > 0 -> RefreshOutcome.REFRESHED
-      fetched.isEmpty() || (cached.isEmpty() && fetched.none { it.hasUsableMedia() }) -> RefreshOutcome.NOTHING_AT_SOURCE
+      fetched.isEmpty() || (cachedCount == 0 && fetched.none { it.hasUsableMedia() }) -> RefreshOutcome.NOTHING_AT_SOURCE
       else -> RefreshOutcome.UP_TO_DATE
     }
     val detail = when {
@@ -208,8 +214,6 @@ internal class RefreshTaxonMediaUseCase(
         License(
           type = if (freshLicense.type == LicenseType.UNKNOWN) previousLicense.type else freshLicense.type,
           rightsHolder = freshLicense.rightsHolder ?: previousLicense.rightsHolder,
-          attributionRequired = freshLicense.attributionRequired,
-          sourceUrl = freshLicense.sourceUrl ?: previousLicense.sourceUrl,
         )
       )
     }
@@ -220,8 +224,7 @@ internal class RefreshTaxonMediaUseCase(
     return refreshed.count { fresh ->
       val previous = previousByUrl[fresh.url.value] ?: return@count false
       previous.license.type != fresh.license.type ||
-        previous.license.rightsHolder != fresh.license.rightsHolder ||
-        previous.license.sourceUrl != fresh.license.sourceUrl
+        previous.license.rightsHolder != fresh.license.rightsHolder
     }
   }
 
@@ -234,8 +237,6 @@ internal class RefreshTaxonMediaUseCase(
       type.name,
       license.type.name,
       license.rightsHolder.orEmpty(),
-      license.sourceUrl.orEmpty(),
-      creator.orEmpty(),
     ).joinToString("|")
 
   private suspend fun record(

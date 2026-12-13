@@ -29,7 +29,6 @@ class ObservationTest {
     url: String = "https://example.org/photo.jpg",
     licenseType: LicenseType = LicenseType.CC_BY_NC,
     rightsHolder: String? = null,
-    creator: String? = null,
   ) = either {
     MediaItem.of(
       id = 1L,
@@ -37,7 +36,6 @@ class ObservationTest {
       type = MediaType.STILL_IMAGE,
       url = url,
       license = License(type = licenseType, rightsHolder = rightsHolder),
-      creator = creator,
     )
   }.getOrNull()!!
 
@@ -48,7 +46,6 @@ class ObservationTest {
       gbifRef = GbifReference.of(gbifId = 42L),
       eventDate = LocalDate.of(2024, 5, 1),
       location = Location(),
-      identification = Identification(),
       media = media,
     )
   }
@@ -96,41 +93,41 @@ class ObservationTest {
   }
 
   @Test
-  fun `isVerified reflects the identification verification status`() {
-    val verified = either {
+  fun `an observation belongs to its exact taxon and to its species`() {
+    val variety = either {
       CachedObservation.of(
         id = 1L,
-        taxonId = "1",
+        taxonId = "VAR1",
+        speciesTaxonId = "SP1",
         gbifRef = GbifReference.of(gbifId = 42L),
         eventDate = LocalDate.of(2024, 5, 1),
         location = Location(),
-        identification = Identification(verificationStatus = VerificationStatus.VERIFIED),
-        media = listOf(aStillImage()),
+        media = listOf(aStillImage("VAR1")),
       )
     }.getOrNull()!!
 
-    assertThat(verified.isVerified()).isTrue()
+    assertThat(variety.belongsTo("VAR1")).isTrue()
+    assertThat(variety.belongsTo("SP1")).isTrue()
+    assertThat(variety.belongsTo("OTHER")).isEqualTo(false)
   }
 
   @Test
   fun `attribution text credits the holder and the licence`() {
-    val image = aCreditedImage(licenseType = LicenseType.CC_BY_NC, creator = "Alexpttnt")
+    val image = aCreditedImage(licenseType = LicenseType.CC_BY_NC, rightsHolder = "Alexpttnt")
 
     assertThat(image.attributionText()).isEqualTo("Alexpttnt — CC_BY_NC")
   }
 
   @Test
   fun `attribution text omits an unknown licence`() {
-    val image = aCreditedImage(licenseType = LicenseType.UNKNOWN, creator = "Ed Dolphin")
+    val image = aCreditedImage(licenseType = LicenseType.UNKNOWN, rightsHolder = "Ed Dolphin")
 
     assertThat(image.attributionText()).isEqualTo("Ed Dolphin")
   }
 
   @Test
-  fun `attribution text prefers the rights holder over the creator`() {
-    val image = aCreditedImage(rightsHolder = "Natural History Museum", creator = "A. Photographer")
-
-    assertThat(image.attributionText()).isEqualTo("Natural History Museum — CC_BY_NC")
+  fun `attribution text names an unknown holder`() {
+    assertThat(aCreditedImage().attributionText()).isEqualTo("Unknown — CC_BY_NC")
   }
 
   private fun withDetail(
@@ -146,7 +143,6 @@ class ObservationTest {
       gbifRef = GbifReference.of(gbifId = 42L, institutionCode = institutionCode, sourceUrl = sourceUrl),
       eventDate = LocalDate.of(2024, 5, 1),
       location = Location(countryCode = "FR", locality = locality),
-      identification = Identification(),
       media = listOf(aStillImage()),
       eventTime = eventTime,
     )

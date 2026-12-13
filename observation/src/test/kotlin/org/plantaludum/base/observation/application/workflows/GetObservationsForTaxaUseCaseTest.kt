@@ -16,7 +16,6 @@ import org.plantaludum.base.observation.application.port.out.MediaFillPort
 import org.plantaludum.base.observation.application.port.out.MediaFillResult
 import org.plantaludum.base.observation.domain.CachedObservation
 import org.plantaludum.base.observation.domain.GbifReference
-import org.plantaludum.base.observation.domain.Identification
 import org.plantaludum.base.observation.domain.License
 import org.plantaludum.base.observation.domain.LicenseType
 import org.plantaludum.base.observation.domain.Location
@@ -33,8 +32,7 @@ class GetObservationsForTaxaUseCaseTest {
   private fun observation(id: Long, taxonId: String) = either {
     CachedObservation.of(
       id = id, taxonId = taxonId, gbifRef = GbifReference.of(gbifId = 5000 + id, institutionCode = "iNaturalist", sourceUrl = "https://example.org/o/$id"),
-      eventDate = LocalDate.of(2021, 5, 21), location = Location(countryCode = "ES", locality = "Madrid"),
-      identification = Identification(), eventTime = LocalTime.of(10, 59, 13),
+      eventDate = LocalDate.of(2021, 5, 21), location = Location(countryCode = "ES", locality = "Madrid"), eventTime = LocalTime.of(10, 59, 13),
       media = listOf(MediaItem.of(id = id * 10, taxonId = taxonId, type = MediaType.STILL_IMAGE, url = "https://example.org/$id.jpg", license = License(type = LicenseType.CC_BY_NC, rightsHolder = "Alex"))),
     )
   }.getOrNull()!!
@@ -83,7 +81,7 @@ class GetObservationsForTaxaUseCaseTest {
     assertThat(result.getValue("1").status).isEqualTo(ObservationsAvailability.READY)
     assertThat(result.getValue("1").observations.map { it.id }).containsExactly(1L, 2L, 3L)
     assertThat(fill.requested).hasSize(0)
-    assertThat(store.findByTaxonIdsCalls).isEqualTo(1)
+    assertThat(store.findDisplayCandidatesCalls).isEqualTo(1)
   }
 
   @Test

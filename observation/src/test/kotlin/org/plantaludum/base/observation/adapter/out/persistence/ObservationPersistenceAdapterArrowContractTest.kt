@@ -4,6 +4,7 @@ import arrow.core.Either
 import arrow.core.raise.either
 import assertk.assertThat
 import assertk.assertions.hasSize
+import assertk.assertions.isEmpty
 import assertk.assertions.isEqualTo
 import assertk.assertions.isNull
 import assertk.assertions.isTrue
@@ -17,7 +18,6 @@ import org.junit.jupiter.api.BeforeAll
 import org.junit.jupiter.api.Test
 import org.plantaludum.base.observation.domain.CachedObservation
 import org.plantaludum.base.observation.domain.GbifReference
-import org.plantaludum.base.observation.domain.Identification
 import org.plantaludum.base.observation.domain.License
 import org.plantaludum.base.observation.domain.LicenseType
 import org.plantaludum.base.observation.domain.Location
@@ -50,8 +50,8 @@ import java.time.LocalTime
 @EnableJdbcRepositories(basePackages = ["org.plantaludum.base.observation.adapter.out.persistence"])
 internal class TestPersistenceConfig {
   @Bean
-  fun observationPersistenceAdapter(observationRepository: ObservationRepository): ObservationPersistenceAdapter =
-    ObservationPersistenceAdapter(observationRepository)
+  fun observationPersistenceAdapter(observationRepository: ObservationRepository, jdbcClient: JdbcClient): ObservationPersistenceAdapter =
+    ObservationPersistenceAdapter(observationRepository, jdbcClient)
 
   @Bean
   fun mediaRefreshStateAdapter(
@@ -101,15 +101,15 @@ class ObservationPersistenceAdapterArrowContractTest {
   @Autowired
   private lateinit var jdbcClient: JdbcClient
 
-  private fun observationFixture(gbifId: Long, taxonId: String = "1") = either {
+  private fun observationFixture(gbifId: Long, taxonId: String = "1", speciesTaxonId: String? = null) = either {
     CachedObservation.of(
       id = 0L,
       taxonId = taxonId,
+      speciesTaxonId = speciesTaxonId,
       gbifRef = GbifReference.of(gbifId),
       eventDate = LocalDate.of(2024, 5, 1),
       recordedBy = "jdoe",
       location = Location(decimalLatitude = 48.85, decimalLongitude = 2.35, countryCode = "FR"),
-      identification = Identification(identifiedBy = "asmith"),
       media = listOf(
         MediaItem.of(
           id = 0L,
@@ -144,9 +144,9 @@ class ObservationPersistenceAdapterArrowContractTest {
       assertThat(byGbifId.isRight()).isTrue()
       assertThat((byGbifId as Either.Right).value?.id?.value).isEqualTo(savedObservation.id.value)
 
-      val byTaxonId = observationPersistenceAdapter.findByTaxonId("501")
-      assertThat(byTaxonId.isRight()).isTrue()
-      assertThat((byTaxonId as Either.Right).value).hasSize(1)
+      val byTaxonId = (observationPersistenceAdapter.findDisplayCandidates(listOf("501"), perTaxon = 3) as Either.Right).value
+      assertThat(byTaxonId.getValue("501")).hasSize(1)
+      assertThat((observationPersistenceAdapter.findByGbifIds(listOf(gbifId, 1L)) as Either.Right).value).hasSize(1)
     }
   }
 
@@ -233,7 +233,6 @@ class ObservationPersistenceAdapterArrowContractTest {
             gbifRef = GbifReference.of(gbifId, institutionCode = "iNaturalist", sourceUrl = "https://example.org/o/9200"),
             eventDate = LocalDate.of(2024, 5, 1),
             location = Location(locality = "Marroquina, 28030 Madrid, España"),
-            identification = Identification(),
             media = base.media,
             eventTime = LocalTime.of(10, 59, 13),
           )
@@ -310,9 +309,75 @@ class ObservationPersistenceAdapterArrowContractTest {
       jdbcClient.sql("update observation_media set license_type = 'ALL_RIGHTS_RESERVED' where observation_id = :id")
         .param("id", saved.id.value).update()
 
-      val reread = (observationPersistenceAdapter.findByTaxonId("509") as Either.Right).value.single()
+      val reread = (observationPersistenceAdapter.findByIds(listOf(saved.id.value)) as Either.Right).value.single()
       assertThat(reread.id.value).isEqualTo(saved.id.value)
       assertThat(reread.hasUsableMedia()).isEqualTo(false)
+    }
+  }
+
+  /** Inserts [count] observations of [taxonId], each with one reusable image, in one statement. */
+  private fun bulkInsert(taxonId: String, speciesTaxonId: String?, count: Int, firstGbifId: Long) {
+    jdbcClient.sql(
+      """
+      WITH o AS (
+        INSERT INTO observation (taxon_id, species_taxon_id, gbif_id, event_date)
+        SELECT :taxonId, :speciesTaxonId, :first + n, DATE '2024-05-01' FROM generate_series(0, :count - 1) n
+        RETURNING id, gbif_id
+      )
+      INSERT INTO observation_media (observation_id, type, url, license_type)
+      SELECT id, 'STILL_IMAGE', 'https://example.org/' || gbif_id || '.jpg', 'CC_BY_SA' FROM o
+      """.trimIndent()
+    ).param("taxonId", taxonId).param("speciesTaxonId", speciesTaxonId).param("first", firstGbifId).param("count", count).update()
+  }
+
+  @Test
+  fun `a taxon with 500 observations loads only the requested number`() {
+    runBlocking {
+      bulkInsert("BULK1", null, 500, 7_000_000L)
+
+      val candidates = (observationPersistenceAdapter.findDisplayCandidates(listOf("BULK1"), perTaxon = 3) as Either.Right).value
+      val images = (observationPersistenceAdapter.findImagesByTaxonId("BULK1", limit = 5, reuse = MediaReusePolicy.REUSABLE_ONLY) as Either.Right).value
+
+      assertThat(candidates.getValue("BULK1")).hasSize(3)
+      assertThat(candidates.getValue("BULK1").map { it.gbifRef.gbifId }).isEqualTo(listOf(7_000_000L, 7_000_001L, 7_000_002L))
+      assertThat(images).hasSize(5)
+      assertThat((observationPersistenceAdapter.countByTaxonId("BULK1") as Either.Right).value).isEqualTo(500)
+    }
+  }
+
+  @Test
+  fun `a species reads the observations of its infraspecific taxa, and the exact taxon reads its own`() {
+    runBlocking {
+      observationPersistenceAdapter.saveAll(listOf(observationFixture(9400L, taxonId = "SPX")))
+      observationPersistenceAdapter.saveAll(listOf(observationFixture(9401L, taxonId = "VARX", speciesTaxonId = "SPX")))
+      observationPersistenceAdapter.saveAll(listOf(observationFixture(9402L, taxonId = "SPX", speciesTaxonId = "SPX")))
+
+      val candidates = (observationPersistenceAdapter.findDisplayCandidates(listOf("SPX", "VARX", "NONE"), perTaxon = 10) as Either.Right).value
+
+      assertThat(candidates.getValue("SPX").map { it.gbifRef.gbifId }).isEqualTo(listOf(9400L, 9401L, 9402L))
+      assertThat(candidates.getValue("VARX").map { it.gbifRef.gbifId }).isEqualTo(listOf(9401L))
+      assertThat(candidates.getValue("NONE")).isEmpty()
+      assertThat((observationPersistenceAdapter.countByTaxonId("SPX") as Either.Right).value).isEqualTo(3)
+      val variety = (observationPersistenceAdapter.findByGbifId(9401L) as Either.Right).value!!
+      assertThat(variety.speciesTaxonId?.value).isEqualTo("SPX")
+    }
+  }
+
+  @Test
+  fun `the five Creative Commons media licences are displayable, all-rights-reserved is not`() {
+    runBlocking {
+      val reusable = listOf(LicenseType.CC0, LicenseType.CC_BY, LicenseType.CC_BY_NC, LicenseType.CC_BY_SA, LicenseType.CC_BY_NC_SA)
+      (reusable + LicenseType.ALL_RIGHTS_RESERVED).forEachIndexed { index, licence ->
+        val gbifId = 9500L + index
+        val saved = (observationPersistenceAdapter.saveAll(listOf(observationFixture(gbifId, taxonId = "LIC$index"))) as Either.Right).value.single()
+        jdbcClient.sql("update observation_media set license_type = :licence where observation_id = :id")
+          .param("licence", licence.name).param("id", saved.id.value).update()
+      }
+
+      val candidates = (observationPersistenceAdapter.findDisplayCandidates((0..5).map { "LIC$it" }, perTaxon = 1) as Either.Right).value
+
+      assertThat((0..4).all { candidates.getValue("LIC$it").size == 1 }).isTrue()
+      assertThat(candidates.getValue("LIC5")).isEmpty()
     }
   }
 }

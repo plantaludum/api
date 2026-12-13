@@ -8,7 +8,6 @@ import org.plantaludum.base.observation.application.port.out.FindObservationPort
 import org.plantaludum.base.observation.application.port.out.ObservationEventPort
 import org.plantaludum.base.observation.domain.CachedObservation
 import org.plantaludum.base.observation.domain.GbifReference
-import org.plantaludum.base.observation.domain.Identification
 import org.plantaludum.base.observation.domain.License
 import org.plantaludum.base.observation.domain.LicenseType
 import org.plantaludum.base.observation.domain.Location
@@ -16,16 +15,17 @@ import org.plantaludum.base.observation.domain.MediaItem
 import org.plantaludum.base.observation.domain.MediaReusePolicy
 import org.plantaludum.base.observation.domain.MediaType
 import org.plantaludum.base.observation.domain.Observation
-import org.plantaludum.base.observation.domain.VerificationStatus
 import org.plantaludum.common.ext.withContextIO
 import org.plantaludum.common.ext.workflowBoundary
 import org.plantaludum.common.types.ValidationError
 import org.plantaludum.common.types.ValidationErrors
 import org.plantaludum.common.workflow.WorkflowError
 import org.plantaludum.common.workflow.WorkflowValidationError
+import org.springframework.jdbc.core.simple.JdbcClient
 
 internal class ObservationPersistenceAdapter(
     private val observationRepository: ObservationRepository,
+    private val jdbcClient: JdbcClient,
 ) : FindObservationPort, FindMediaPort, ObservationEventPort {
 
     override suspend fun findByGbifId(gbifId: Long): Either<WorkflowError, Observation?> = withContextIO {
@@ -35,16 +35,10 @@ internal class ObservationPersistenceAdapter(
         }
     }
 
-    override suspend fun findByTaxonId(taxonId: String): Either<WorkflowError, List<Observation>> = withContextIO {
+    override suspend fun findByGbifIds(gbifIds: Collection<Long>): Either<WorkflowError, List<Observation>> = withContextIO {
         either {
-            workflowBoundary { observationRepository.findByTaxonId(taxonId) }.map { it.toDomain().bind() }
-        }
-    }
-
-    override suspend fun findByTaxonIds(taxonIds: Collection<String>): Either<WorkflowError, List<Observation>> = withContextIO {
-        either {
-            if (taxonIds.isEmpty()) return@either emptyList()
-            workflowBoundary { observationRepository.findByTaxonIdIn(taxonIds.toSet()) }.map { it.toDomain().bind() }
+            if (gbifIds.isEmpty()) return@either emptyList()
+            workflowBoundary { observationRepository.findByGbifIdIn(gbifIds.toSet()) }.map { it.toDomain().bind() }
         }
     }
 
@@ -55,14 +49,31 @@ internal class ObservationPersistenceAdapter(
         }
     }
 
+    override suspend fun findDisplayCandidates(
+        taxonIds: Collection<String>,
+        perTaxon: Int,
+        reuse: MediaReusePolicy,
+    ): Either<WorkflowError, Map<String, List<Observation>>> = withContextIO {
+        either { candidates(taxonIds.distinct(), perTaxon, reuse).bind() }
+    }
+
+    override suspend fun countByTaxonId(taxonId: String): Either<WorkflowError, Int> = withContextIO {
+        either {
+            workflowBoundary {
+                jdbcClient.sql("SELECT count(*) FROM observation WHERE taxon_id = :taxonId OR species_taxon_id = :taxonId")
+                    .param("taxonId", taxonId)
+                    .query(Int::class.java)
+                    .single()
+            }
+        }
+    }
+
     override suspend fun findImagesByTaxonId(taxonId: String, limit: Int, reuse: MediaReusePolicy): Either<WorkflowError, List<MediaItem>> =
         withContextIO {
             either {
-                val entities = workflowBoundary { observationRepository.findByTaxonId(taxonId) }
-                entities
+                candidates(listOf(taxonId), limit, reuse).bind()[taxonId].orEmpty()
                     .asSequence()
-                    .flatMap { it.media.asSequence() }
-                    .map { it.toMediaItem(taxonId).mapLeft { errors -> WorkflowValidationError(errors) }.bind() }
+                    .flatMap { observation -> observation.media.sortedBy { it.id }.asSequence() }
                     .filter { it.matches(reuse) }
                     .take(limit)
                     .toList()
@@ -72,19 +83,54 @@ internal class ObservationPersistenceAdapter(
     override suspend fun findFirstImageByTaxonIds(taxonIds: List<String>, reuse: MediaReusePolicy): Either<WorkflowError, Map<String, MediaItem>> =
         withContextIO {
             either {
-                if (taxonIds.isEmpty()) return@either emptyMap()
-                val entities = workflowBoundary { observationRepository.findByTaxonIdIn(taxonIds) }
-                buildMap {
-                    entities.forEach { entity ->
-                        if (containsKey(entity.taxonId)) return@forEach
-                        entity.media.asSequence()
-                            .map { it.toMediaItem(entity.taxonId).mapLeft { errors -> WorkflowValidationError(errors) }.bind() }
-                            .firstOrNull { it.matches(reuse) }
-                            ?.let { put(entity.taxonId, it) }
+                candidates(taxonIds.distinct(), 1, reuse).bind()
+                    .mapNotNull { (taxonId, observations) ->
+                        observations.firstOrNull()?.media?.filter { it.matches(reuse) }?.minByOrNull { it.id }?.let { taxonId to it }
                     }
-                }
+                    .toMap()
             }
         }
+
+    /**
+     * One query, two index ranges per taxon: the observations whose species is the taxon and those
+     * whose exact taxon is it, each cut at [perTaxon] by `(…, id)` index order, then merged and cut
+     * again. The full observations are then loaded by id, so at most `taxa × perTaxon` aggregates
+     * are read whatever the size of the cache.
+     */
+    private suspend fun candidates(
+        taxonIds: List<String>,
+        perTaxon: Int,
+        reuse: MediaReusePolicy,
+    ): Either<WorkflowError, Map<String, List<Observation>>> = either {
+        if (taxonIds.isEmpty() || perTaxon <= 0) return@either taxonIds.associateWith { emptyList() }
+        val media = if (reuse == MediaReusePolicy.REUSABLE_ONLY) REUSABLE_IMAGE else ANY_IMAGE
+        val pairs = workflowBoundary {
+            jdbcClient.sql(
+                """
+                SELECT t.id AS requested_id, c.id AS observation_id
+                FROM unnest(ARRAY[:taxonIds]::varchar[]) AS t (id)
+                CROSS JOIN LATERAL (
+                    SELECT u.id FROM (
+                        (SELECT o.id FROM observation o WHERE o.species_taxon_id = t.id AND $media ORDER BY o.id LIMIT :perTaxon)
+                        UNION
+                        (SELECT o.id FROM observation o WHERE o.taxon_id = t.id AND $media ORDER BY o.id LIMIT :perTaxon)
+                    ) u
+                    ORDER BY u.id
+                    LIMIT :perTaxon
+                ) c
+                """.trimIndent()
+            )
+                .param("taxonIds", taxonIds)
+                .param("perTaxon", perTaxon)
+                .query { rs, _ -> rs.getString("requested_id") to rs.getLong("observation_id") }
+                .list()
+        }
+        val ids = pairs.map { it.second }.toSet()
+        val byId = if (ids.isEmpty()) emptyMap() else
+            workflowBoundary { observationRepository.findAllById(ids) }.map { it.toDomain().bind() }.associateBy { it.id.value }
+        val grouped = pairs.groupBy({ it.first }, { it.second })
+        taxonIds.associateWith { taxonId -> grouped[taxonId].orEmpty().sorted().mapNotNull(byId::get) }
+    }
 
     // Both image queries return images only; REUSABLE_ONLY additionally restricts to reuse-permitting
     // licenses (what the app is allowed to display), ANY keeps every image regardless of license.
@@ -135,6 +181,7 @@ internal class ObservationPersistenceAdapter(
             CachedObservation.of(
                 id = id!!,
                 taxonId = taxonId,
+                speciesTaxonId = speciesTaxonId,
                 gbifRef = GbifReference.of(gbifId, datasetKey, institutionCode, sourceUrl),
                 eventDate = eventDate,
                 eventTime = eventTime,
@@ -142,18 +189,10 @@ internal class ObservationPersistenceAdapter(
                 location = Location(
                     decimalLatitude = decimalLatitude,
                     decimalLongitude = decimalLongitude,
-                    geodeticDatum = geodeticDatum,
-                    coordinateUncertaintyInMeters = coordinateUncertaintyInMeters,
                     countryCode = countryCode,
                     locality = locality,
                 ),
-                identification = Identification(
-                    identifiedBy = identifiedBy,
-                    dateIdentified = dateIdentified,
-                    verificationStatus = VerificationStatus.valueOf(verificationStatus),
-                ),
                 media = media.map { it.toMediaItem(taxonId).bind() },
-                remarks = remarks,
             )
         }.mapLeft { WorkflowValidationError(it) }
 
@@ -164,16 +203,7 @@ internal class ObservationPersistenceAdapter(
                 taxonId = taxonId,
                 type = MediaType.valueOf(type),
                 url = url,
-                license = License(
-                    type = LicenseType.valueOf(licenseType),
-                    rightsHolder = licenseRightsHolder,
-                    attributionRequired = licenseAttributionRequired,
-                    sourceUrl = licenseSourceUrl,
-                ),
-                format = format,
-                title = title,
-                creator = creator,
-                source = source,
+                license = License(type = LicenseType.valueOf(licenseType), rightsHolder = licenseRightsHolder),
                 createdDate = createdDate,
             )
         }
@@ -181,6 +211,7 @@ internal class ObservationPersistenceAdapter(
     private fun Observation.toEntity(id: Long? = null): ObservationEntity = ObservationEntity(
         id = id,
         taxonId = taxonId.value,
+        speciesTaxonId = speciesTaxonId?.value,
         gbifId = gbifRef.gbifId,
         datasetKey = gbifRef.datasetKey,
         eventDate = eventDate,
@@ -188,14 +219,8 @@ internal class ObservationPersistenceAdapter(
         recordedBy = recordedBy,
         decimalLatitude = location.decimalLatitude,
         decimalLongitude = location.decimalLongitude,
-        geodeticDatum = location.geodeticDatum,
-        coordinateUncertaintyInMeters = location.coordinateUncertaintyInMeters,
         countryCode = location.countryCode,
         locality = location.locality,
-        identifiedBy = identification.identifiedBy,
-        dateIdentified = identification.dateIdentified,
-        verificationStatus = identification.verificationStatus.name,
-        remarks = remarks,
         institutionCode = gbifRef.institutionCode,
         sourceUrl = gbifRef.sourceUrl,
         media = media.map { it.toRecord() }.toSet(),
@@ -204,14 +229,14 @@ internal class ObservationPersistenceAdapter(
     private fun MediaItem.toRecord(): MediaRecord = MediaRecord(
         type = type.name,
         url = url.value,
-        format = format,
-        title = title,
-        creator = creator,
-        source = source,
         licenseType = license.type.name,
         licenseRightsHolder = license.rightsHolder,
-        licenseAttributionRequired = license.attributionRequired,
-        licenseSourceUrl = license.sourceUrl,
         createdDate = createdDate,
     )
 }
+
+/** SQL form of [MediaItem.isReusableImage]; `License.allowsReuse` and this clause change together. */
+private const val REUSABLE_IMAGE = """EXISTS (SELECT 1 FROM observation_media m WHERE m.observation_id = o.id
+    AND m.type = 'STILL_IMAGE' AND m.license_type <> 'ALL_RIGHTS_RESERVED')"""
+
+private const val ANY_IMAGE = """EXISTS (SELECT 1 FROM observation_media m WHERE m.observation_id = o.id AND m.type = 'STILL_IMAGE')"""

@@ -60,8 +60,8 @@ class EnrichCliTest : SeederTestSupport() {
     ) {
         val observationId = jdbcClient.sql(
             """
-            insert into observation (taxon_id, gbif_id, event_date, verification_status, institution_code)
-            values (:taxon, :gbif, '2024-05-01', 'UNVERIFIED', :institution)
+            insert into observation (taxon_id, gbif_id, event_date, institution_code)
+            values (:taxon, :gbif, '2024-05-01', :institution)
             returning id
             """.trimIndent()
         )
@@ -74,8 +74,8 @@ class EnrichCliTest : SeederTestSupport() {
         jdbcClient.sql(
             """
             insert into observation_media
-                (observation_id, type, url, license_type, license_attribution_required)
-            values (:observation, :type, :url, :licence, true)
+                (observation_id, type, url, license_type)
+            values (:observation, :type, :url, :licence)
             """.trimIndent()
         )
             .param("observation", observationId)

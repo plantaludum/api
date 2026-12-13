@@ -1,10 +1,12 @@
 package org.plantaludum.base.observation.domain
 
+/**
+ * The licence of one media item. [rightsHolder] is the credit shown with the image: the source's
+ * rights holder, or its creator when the source names no rights holder.
+ */
 internal data class License(
     val type: LicenseType,
     val rightsHolder: String? = null,
-    val attributionRequired: Boolean = true,
-    val sourceUrl: String? = null,
 ) {
     // Optimistic: only an explicit all-rights-reserved licence blocks reuse. UNKNOWN (an unrecognised
     // or absent licence on media from an already reuse-filtered occurrence) is treated as reusable so

@@ -17,7 +17,7 @@ class ObservationSelectionTest {
   private fun observation(id: Long, taxonId: String = "1", media: List<MediaItem> = listOf(image(id * 10, taxonId = taxonId))) = either {
     CachedObservation.of(
       id = id, taxonId = taxonId, gbifRef = GbifReference.of(gbifId = 1000 + id), eventDate = LocalDate.of(2024, 5, 1),
-      location = Location(), identification = Identification(), media = media,
+      location = Location(), media = media,
     )
   }.getOrNull()!!
 

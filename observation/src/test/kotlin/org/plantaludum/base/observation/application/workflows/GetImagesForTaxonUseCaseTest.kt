@@ -11,7 +11,6 @@ import org.junit.jupiter.api.Test
 import org.plantaludum.base.observation.application.port.`in`.GetImagesForTaxonQuery
 import org.plantaludum.base.observation.domain.CachedObservation
 import org.plantaludum.base.observation.domain.GbifReference
-import org.plantaludum.base.observation.domain.Identification
 import org.plantaludum.base.observation.domain.License
 import org.plantaludum.base.observation.domain.LicenseType
 import org.plantaludum.base.observation.domain.Location
@@ -29,7 +28,6 @@ class GetImagesForTaxonUseCaseTest {
       gbifRef = GbifReference.of(gbifId),
       eventDate = LocalDate.of(2024, 5, 1),
       location = Location(),
-      identification = Identification(),
       media = listOf(
         MediaItem.of(
           id = 0L,
@@ -48,7 +46,7 @@ class GetImagesForTaxonUseCaseTest {
       val store = FakeObservationStore()
       store.seed(anObservation(gbifId = 1L))
       val gbif = FakeGbifOccurrenceClientPort()
-      val ingestUseCase = IngestObservationsForTaxonUseCase(gbif, store, store)
+      val ingestUseCase = IngestObservationsForTaxonUseCase(gbif, store, store, FakeTaxonResolutionPort())
       val useCase = GetImagesForTaxonUseCase(store, ingestUseCase)
 
       val result = useCase.execute(GetImagesForTaxonQuery(taxonId = "1", limit = 1))
@@ -66,7 +64,7 @@ class GetImagesForTaxonUseCaseTest {
     runBlocking {
       val store = FakeObservationStore()
       val gbif = FakeGbifOccurrenceClientPort(result = Either.Right(listOf(anObservation(gbifId = 1L))))
-      val ingestUseCase = IngestObservationsForTaxonUseCase(gbif, store, store)
+      val ingestUseCase = IngestObservationsForTaxonUseCase(gbif, store, store, FakeTaxonResolutionPort())
       val useCase = GetImagesForTaxonUseCase(store, ingestUseCase)
 
       val result = useCase.execute(GetImagesForTaxonQuery(taxonId = "1", limit = 1))
@@ -85,7 +83,7 @@ class GetImagesForTaxonUseCaseTest {
       val store = FakeObservationStore()
       store.seed(anObservation(gbifId = 1L))
       val gbif = FakeGbifOccurrenceClientPort(result = Either.Left(ServerError("gbif unavailable")))
-      val ingestUseCase = IngestObservationsForTaxonUseCase(gbif, store, store)
+      val ingestUseCase = IngestObservationsForTaxonUseCase(gbif, store, store, FakeTaxonResolutionPort())
       val useCase = GetImagesForTaxonUseCase(store, ingestUseCase)
 
       val result = useCase.execute(GetImagesForTaxonQuery(taxonId = "1", limit = 5))

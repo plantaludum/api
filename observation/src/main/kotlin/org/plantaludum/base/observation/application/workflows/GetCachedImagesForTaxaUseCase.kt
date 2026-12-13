@@ -21,10 +21,9 @@ internal class GetCachedImagesForTaxaUseCase(
   suspend fun execute(query: GetCachedImagesForTaxaQuery): Either<ApplicationError, CachedImagesRetrievedEvent> {
     val taxonIds = query.taxonIds.distinct()
     if (taxonIds.isEmpty() || query.perTaxon <= 0) return Either.Right(CachedImagesRetrievedEvent(emptyMap()))
-    return findObservationPort.findByTaxonIds(taxonIds)
+    return findObservationPort.findDisplayCandidates(taxonIds, query.perTaxon)
       .mapLeft { it.toApplicationError() }
-      .map { observations ->
-        val byTaxon = observations.groupBy { it.taxonId.value }
+      .map { byTaxon ->
         val images = taxonIds.associateWith { taxonId ->
           selectForDisplay(taxonId, emptyList(), emptyMap(), byTaxon[taxonId].orEmpty(), query.perTaxon)
             .mapNotNull { it.displayImage()?.toDtoOut() }

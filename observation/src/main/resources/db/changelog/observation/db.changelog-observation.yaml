@@ -290,3 +290,50 @@ databaseChangeLog:
             sql: ALTER TABLE observation ALTER COLUMN taxon_id TYPE BIGINT USING taxon_id::bigint;
         - sql:
             sql: CREATE INDEX idx_observation_taxon_id ON observation (taxon_id);
+
+  # REF-01 (FR-006): the observation cache keeps only what the API serves or what the ingestion
+  # needs to stay idempotent. Credits stay in license_rights_holder, filled with the rights holder
+  # or, without one, the creator at every write.
+  # Rollback: the columns come back empty and nullable (verification_status included), because
+  # the values are not recoverable.
+  - changeSet:
+      id: observation-6-slim
+      author: celestin.besson
+      changes:
+        - sql:
+            sql: >
+              ALTER TABLE observation
+                DROP COLUMN identified_by,
+                DROP COLUMN date_identified,
+                DROP COLUMN remarks,
+                DROP COLUMN geodetic_datum,
+                DROP COLUMN coordinate_uncertainty_in_meters,
+                DROP COLUMN verification_status;
+        - sql:
+            sql: >
+              ALTER TABLE observation_media
+                DROP COLUMN format,
+                DROP COLUMN title,
+                DROP COLUMN source,
+                DROP COLUMN creator,
+                DROP COLUMN license_attribution_required,
+                DROP COLUMN license_source_url;
+      rollback:
+        - sql:
+            sql: >
+              ALTER TABLE observation
+                ADD COLUMN identified_by TEXT,
+                ADD COLUMN date_identified DATE,
+                ADD COLUMN remarks TEXT,
+                ADD COLUMN geodetic_datum TEXT,
+                ADD COLUMN coordinate_uncertainty_in_meters DOUBLE PRECISION,
+                ADD COLUMN verification_status VARCHAR(30);
+        - sql:
+            sql: >
+              ALTER TABLE observation_media
+                ADD COLUMN format TEXT,
+                ADD COLUMN title TEXT,
+                ADD COLUMN source TEXT,
+                ADD COLUMN creator TEXT,
+                ADD COLUMN license_attribution_required BOOLEAN,
+                ADD COLUMN license_source_url TEXT;

@@ -10,7 +10,6 @@ import org.junit.jupiter.api.Test
 import org.plantaludum.base.observation.application.port.`in`.IngestObservationsForTaxonCommand
 import org.plantaludum.base.observation.domain.CachedObservation
 import org.plantaludum.base.observation.domain.GbifReference
-import org.plantaludum.base.observation.domain.Identification
 import org.plantaludum.base.observation.domain.License
 import org.plantaludum.base.observation.domain.LicenseType
 import org.plantaludum.base.observation.domain.Location
@@ -32,7 +31,6 @@ class IngestObservationsForTaxonUseCaseTest {
       gbifRef = GbifReference.of(gbifId),
       eventDate = LocalDate.of(2024, 5, 1),
       location = Location(),
-      identification = Identification(),
       media = listOf(
         MediaItem.of(
           id = 0L,
@@ -50,7 +48,7 @@ class IngestObservationsForTaxonUseCaseTest {
     runBlocking {
       val store = FakeObservationStore()
       val gbif = FakeGbifOccurrenceClientPort(result = Either.Right(listOf(anObservation(gbifId = 1L), anObservation(gbifId = 2L))))
-      val useCase = IngestObservationsForTaxonUseCase(gbif, store, store)
+      val useCase = IngestObservationsForTaxonUseCase(gbif, store, store, FakeTaxonResolutionPort())
 
       val result = useCase.execute(IngestObservationsForTaxonCommand(taxonId = "1", limit = 10))
 
@@ -67,7 +65,7 @@ class IngestObservationsForTaxonUseCaseTest {
       val store = FakeObservationStore()
       store.seed(anObservation(gbifId = 1L))
       val gbif = FakeGbifOccurrenceClientPort(result = Either.Right(listOf(anObservation(gbifId = 1L), anObservation(gbifId = 2L))))
-      val useCase = IngestObservationsForTaxonUseCase(gbif, store, store)
+      val useCase = IngestObservationsForTaxonUseCase(gbif, store, store, FakeTaxonResolutionPort())
 
       val result = useCase.execute(IngestObservationsForTaxonCommand(taxonId = "1", limit = 10))
 
@@ -90,7 +88,7 @@ class IngestObservationsForTaxonUseCaseTest {
           ),
         ),
       )
-      val useCase = IngestObservationsForTaxonUseCase(gbif, store, store)
+      val useCase = IngestObservationsForTaxonUseCase(gbif, store, store, FakeTaxonResolutionPort())
 
       val result = useCase.execute(IngestObservationsForTaxonCommand(taxonId = "1", limit = 10))
 
@@ -114,7 +112,7 @@ class IngestObservationsForTaxonUseCaseTest {
         ),
         subsequentPages = listOf(listOf(anObservation(gbifId = 3L))),
       )
-      val useCase = IngestObservationsForTaxonUseCase(gbif, store, store)
+      val useCase = IngestObservationsForTaxonUseCase(gbif, store, store, FakeTaxonResolutionPort())
 
       val result = useCase.execute(IngestObservationsForTaxonCommand(taxonId = "1", limit = 2))
 
@@ -130,11 +128,38 @@ class IngestObservationsForTaxonUseCaseTest {
   fun `propagates a gbif failure`() {    runBlocking {
       val store = FakeObservationStore()
       val gbif = FakeGbifOccurrenceClientPort(result = Either.Left(ServerError("gbif unavailable")))
-      val useCase = IngestObservationsForTaxonUseCase(gbif, store, store)
+      val useCase = IngestObservationsForTaxonUseCase(gbif, store, store, FakeTaxonResolutionPort())
 
       val result = useCase.execute(IngestObservationsForTaxonCommand(taxonId = "1", limit = 10))
 
       assertThat(result.isLeft()).isTrue()
+    }
+  }
+
+  @Test
+  fun `attaches each new observation to the species of its taxon before saving`() {
+    runBlocking {
+      val store = FakeObservationStore()
+      val gbif = FakeGbifOccurrenceClientPort(result = Either.Right(listOf(anObservation(gbifId = 1L, taxonId = "VAR1"))))
+      val useCase = IngestObservationsForTaxonUseCase(gbif, store, store, FakeTaxonResolutionPort(mapOf("VAR1" to "SP1")))
+
+      useCase.execute(IngestObservationsForTaxonCommand(taxonId = "VAR1", limit = 10))
+
+      assertThat(store.ofTaxon("SP1").single().speciesTaxonId?.value).isEqualTo("SP1")
+    }
+  }
+
+  @Test
+  fun `a failing species resolution saves nothing`() {
+    runBlocking {
+      val store = FakeObservationStore()
+      val gbif = FakeGbifOccurrenceClientPort(result = Either.Right(listOf(anObservation(gbifId = 1L))))
+      val useCase = IngestObservationsForTaxonUseCase(gbif, store, store, FakeTaxonResolutionPort(failing = true))
+
+      val result = useCase.execute(IngestObservationsForTaxonCommand(taxonId = "1", limit = 10))
+
+      assertThat(result.isLeft()).isEqualTo(true)
+      assertThat(store.ofTaxon("1")).isEqualTo(emptyList())
     }
   }
 }

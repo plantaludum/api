@@ -7,12 +7,14 @@ import org.plantaludum.base.observation.application.port.`in`.ObservationsIngest
 import org.plantaludum.base.observation.application.port.out.FindObservationPort
 import org.plantaludum.base.observation.application.port.out.GbifOccurrenceClientPort
 import org.plantaludum.base.observation.application.port.out.ObservationEventPort
+import org.plantaludum.base.observation.application.port.out.TaxonResolutionPort
 import org.plantaludum.common.application.error.ApplicationError
 
 internal class IngestObservationsForTaxonUseCase(
   private val gbifOccurrenceClientPort: GbifOccurrenceClientPort,
   private val findObservationPort: FindObservationPort,
   private val observationEventPort: ObservationEventPort,
+  private val taxonResolutionPort: TaxonResolutionPort,
 ) {
   suspend fun execute(command: IngestObservationsForTaxonCommand): Either<ApplicationError, ObservationsIngestedEvent> =
     either {
@@ -31,7 +33,8 @@ internal class IngestObservationsForTaxonUseCase(
         findObservationPort.findByGbifId(observation.gbifRef.gbifId).mapLeft { it.toApplicationError() }.bind() == null
       }
 
-      val saved = observationEventPort.saveAll(newOnes).mapLeft { it.toApplicationError() }.bind()
+      val attached = taxonResolutionPort.attachSpecies(newOnes).mapLeft { it.toApplicationError() }.bind()
+      val saved = observationEventPort.saveAll(attached).mapLeft { it.toApplicationError() }.bind()
 
       ObservationsIngestedEvent(taxonId = command.taxonId, ingestedCount = saved.size)
     }

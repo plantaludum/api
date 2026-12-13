@@ -17,7 +17,7 @@ import java.sql.Connection
 import java.sql.DriverManager
 
 /**
- * Verifies `observation-3` to `observation-5`, up and down, against a real database.
+ * Verifies `observation-3` to `observation-6`, up and down, against a real database.
  *
  * It has its own container: the adapter contract test shares a migrated schema, which makes a
  * targeted rollback meaningless. Rollbacks apply to the module-local changelog only, because the
@@ -28,6 +28,10 @@ class ObservationMigrationTest {
     companion object {
         private val postgres: PostgreSQLContainer<*> = PostgreSQLContainer("postgres:17-alpine").apply { start() }
         private const val CHANGELOG = "db/changelog/observation/db.changelog-observation.yaml"
+        private val SLIM_OBSERVATION = listOf(
+            "identified_by", "date_identified", "remarks", "geodetic_datum", "coordinate_uncertainty_in_meters", "verification_status",
+        )
+        private val SLIM_MEDIA = listOf("format", "title", "source", "creator", "license_attribution_required", "license_source_url")
     }
 
     private fun connect(): Connection = DriverManager.getConnection(postgres.jdbcUrl, postgres.username, postgres.password)
@@ -63,7 +67,7 @@ class ObservationMigrationTest {
     }
 
     @Test
-    fun `observation-3 to observation-5 apply, roll back and apply again`() {
+    fun `observation-3 to observation-6 apply, roll back and apply again`() {
         migrate { it.update(Contexts()) }
 
         assertThat(columns("observation")).containsAll("event_time", "institution_code", "source_url", "locality", "country_code", "species_taxon_id")
@@ -75,6 +79,15 @@ class ObservationMigrationTest {
             "idx_observation_taxon_id_id", "idx_observation_species_taxon_id_id", "idx_observation_media_observation_id",
         )
         assertThat(indexes()).doesNotContain("idx_observation_taxon_id")
+        SLIM_OBSERVATION.forEach { assertThat(columns("observation")).doesNotContain(it) }
+        SLIM_MEDIA.forEach { assertThat(columns("observation_media")).doesNotContain(it) }
+        assertThat(columns("observation")).containsAll("recorded_by", "decimal_latitude", "decimal_longitude", "dataset_key")
+        assertThat(columns("observation_media")).containsAll("created_date", "type", "url", "license_type", "license_rights_holder")
+
+        migrate { it.rollback(1, Contexts(), LabelExpression()) }
+
+        assertThat(columns("observation")).containsAll(*SLIM_OBSERVATION.toTypedArray())
+        assertThat(columns("observation_media")).containsAll(*SLIM_MEDIA.toTypedArray())
 
         migrate { it.rollback(1, Contexts(), LabelExpression()) }
 

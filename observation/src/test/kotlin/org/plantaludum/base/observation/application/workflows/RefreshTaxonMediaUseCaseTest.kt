@@ -10,7 +10,6 @@ import org.junit.jupiter.api.Test
 import org.plantaludum.base.observation.application.port.`in`.RefreshTaxonMediaCommand
 import org.plantaludum.base.observation.domain.CachedObservation
 import org.plantaludum.base.observation.domain.GbifReference
-import org.plantaludum.base.observation.domain.Identification
 import org.plantaludum.base.observation.domain.License
 import org.plantaludum.base.observation.domain.LicenseType
 import org.plantaludum.base.observation.domain.Location
@@ -46,7 +45,6 @@ class RefreshTaxonMediaUseCaseTest {
       eventTime = eventTime,
       eventDate = java.time.LocalDate.of(2024, 5, 1),
       location = Location(locality = locality),
-      identification = Identification(),
       media = listOf(
         MediaItem.of(
           id = 0L,
@@ -63,11 +61,13 @@ class RefreshTaxonMediaUseCaseTest {
     gbif: FakeGbifOccurrenceClientPort,
     store: FakeObservationStore,
     state: FakeMediaRefreshStatePort,
+    resolution: FakeTaxonResolutionPort = FakeTaxonResolutionPort(),
   ) = RefreshTaxonMediaUseCase(
     gbifOccurrenceClientPort = gbif,
     findObservationPort = store,
     observationEventPort = store,
     mediaRefreshStatePort = state,
+    taxonResolutionPort = resolution,
     guardTtl = Duration.ofDays(30),
     failedRetryTtl = Duration.ofHours(1),
     maxCachedObservations = 10,
@@ -87,7 +87,7 @@ class RefreshTaxonMediaUseCaseTest {
 
       assertThat(event.outcome).isEqualTo(RefreshOutcome.REFRESHED)
       assertThat(event.observationsAdded).isEqualTo(2)
-      assertThat(store.findByTaxonId("1").getOrNull()!!).hasSize(2)
+      assertThat(store.ofTaxon("1")).hasSize(2)
       assertThat(state.recorded.single().outcome).isEqualTo(RefreshOutcome.REFRESHED)
     }
   }
@@ -102,7 +102,7 @@ class RefreshTaxonMediaUseCaseTest {
       val event = useCase(gbif, store, state).execute(RefreshTaxonMediaCommand(taxonId = "1")).getOrNull()!!
 
       assertThat(event.observationsAdded).isEqualTo(10)
-      assertThat(store.findByTaxonId("1").getOrNull()!!).hasSize(10)
+      assertThat(store.ofTaxon("1")).hasSize(10)
     }
   }
 
@@ -118,7 +118,7 @@ class RefreshTaxonMediaUseCaseTest {
       val event = useCase(gbif, store, state).execute(RefreshTaxonMediaCommand(taxonId = "1")).getOrNull()!!
 
       assertThat(event.observationsAdded).isEqualTo(0)
-      assertThat(store.findByTaxonId("1").getOrNull()!!).hasSize(10)
+      assertThat(store.ofTaxon("1")).hasSize(10)
     }
   }
 
@@ -148,7 +148,7 @@ class RefreshTaxonMediaUseCaseTest {
 
       assertThat(event.outcome).isEqualTo(RefreshOutcome.REFRESHED)
       assertThat(event.mediaLicensesUpdated).isEqualTo(1)
-      val refreshed = store.findByTaxonId("1").getOrNull()!!.single()
+      val refreshed = store.ofTaxon("1").single()
       assertThat(refreshed.id.value).isEqualTo(10L)
       assertThat(refreshed.media.single().license.type).isEqualTo(LicenseType.CC_BY_NC)
     }
@@ -164,7 +164,7 @@ class RefreshTaxonMediaUseCaseTest {
       val event = useCase(gbif, store, state).execute(RefreshTaxonMediaCommand(taxonId = "1")).getOrNull()!!
 
       assertThat(event.mediaLicensesUpdated).isEqualTo(0)
-      assertThat(store.findByTaxonId("1").getOrNull()!!.single().media.single().license.type)
+      assertThat(store.ofTaxon("1").single().media.single().license.type)
         .isEqualTo(LicenseType.CC_BY)
     }
   }
@@ -281,7 +281,7 @@ class RefreshTaxonMediaUseCaseTest {
       assertThat(event.outcome).isEqualTo(RefreshOutcome.UP_TO_DATE)
       assertThat(event.mediaNotRefreshed).isEqualTo(1)
       assertThat(store.refreshAllCalls).isEqualTo(0)
-      assertThat(store.findByTaxonId("1").getOrNull()!!.single().media.single().license.type).isEqualTo(LicenseType.CC_BY)
+      assertThat(store.ofTaxon("1").single().media.single().license.type).isEqualTo(LicenseType.CC_BY)
     }
   }
 
@@ -325,7 +325,7 @@ class RefreshTaxonMediaUseCaseTest {
 
       assertThat(event.outcome).isEqualTo(RefreshOutcome.REFRESHED)
       assertThat(event.occurrencesDetailUpdated).isEqualTo(1)
-      val stored = store.findByTaxonId("1").getOrNull()!!.single()
+      val stored = store.ofTaxon("1").single()
       assertThat(stored.id.value).isEqualTo(10L)
       assertThat(stored.gbifRef.institutionCode).isEqualTo("iNaturalist")
       assertThat(stored.eventTime).isEqualTo(java.time.LocalTime.of(10, 59, 13))
@@ -344,7 +344,7 @@ class RefreshTaxonMediaUseCaseTest {
 
       assertThat(event.occurrencesDetailUpdated).isEqualTo(0)
       assertThat(store.refreshAllCalls).isEqualTo(0)
-      assertThat(store.findByTaxonId("1").getOrNull()!!.single().gbifRef.institutionCode).isEqualTo("iNaturalist")
+      assertThat(store.ofTaxon("1").single().gbifRef.institutionCode).isEqualTo("iNaturalist")
     }
   }
 
@@ -360,6 +360,35 @@ class RefreshTaxonMediaUseCaseTest {
       assertThat(event.occurrencesDetailUpdated).isEqualTo(0)
       assertThat(event.mediaNotRefreshed).isEqualTo(1)
       assertThat(store.refreshAllCalls).isEqualTo(0)
+    }
+  }
+
+  @Test
+  fun `new and refreshed observations are attached to their species`() {
+    runBlocking {
+      val store = FakeObservationStore().apply { seed(anObservation(1L, id = 10L, taxonId = "VAR1", licenseType = LicenseType.UNKNOWN)) }
+      val gbif = FakeGbifOccurrenceClientPort(
+        result = Either.Right(listOf(anObservation(1L, taxonId = "VAR1", licenseType = LicenseType.CC_BY_NC), anObservation(2L, taxonId = "VAR1"))),
+      )
+
+      useCase(gbif, store, FakeMediaRefreshStatePort(), FakeTaxonResolutionPort(mapOf("VAR1" to "SP1")))
+        .execute(RefreshTaxonMediaCommand(taxonId = "VAR1", force = true))
+
+      assertThat(store.ofTaxon("SP1").map { it.gbifRef.gbifId to it.speciesTaxonId?.value }.toSet())
+        .isEqualTo(setOf(1L to "SP1", 2L to "SP1"))
+    }
+  }
+
+  @Test
+  fun `the cache ceiling counts the observations of the taxon without loading them`() {
+    runBlocking {
+      val store = FakeObservationStore().apply { (1L..10L).forEach { seed(anObservation(it, id = it)) } }
+      val gbif = FakeGbifOccurrenceClientPort(result = Either.Right(listOf(anObservation(99L))))
+
+      val event = useCase(gbif, store, FakeMediaRefreshStatePort()).execute(RefreshTaxonMediaCommand(taxonId = "1", force = true)).getOrNull()!!
+
+      assertThat(event.observationsAdded).isEqualTo(0)
+      assertThat(event.mediaNotRefreshed).isEqualTo(10)
     }
   }
 }

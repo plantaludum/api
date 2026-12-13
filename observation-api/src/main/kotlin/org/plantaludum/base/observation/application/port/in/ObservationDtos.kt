@@ -8,8 +8,6 @@ data class MediaDtoOut(
     val url: String,
     @get:Schema(description = "Media type as reported by GBIF.", example = "StillImage")
     val type: String,
-    @get:Schema(description = "Media title, when provided.", nullable = true)
-    val title: String?,
     @get:Schema(description = "Attribution text to display alongside the media.", example = "© Jane Doe (CC BY 4.0)")
     val attributionText: String,
     @get:Schema(description = "License identifier.", example = "CC_BY_4_0")
@@ -77,8 +75,6 @@ data class SpeciesImageDtoOut(
     val attributionText: String,
     @get:Schema(description = "License identifier.", example = "CC_BY_NC")
     val licenseType: String,
-    @get:Schema(description = "Creator of the image, when provided.", nullable = true)
-    val creator: String?,
-    @get:Schema(description = "Rights holder of the image, when provided.", nullable = true)
+    @get:Schema(description = "Rights holder of the image (its creator when the source names no rights holder), when known.", nullable = true)
     val rightsHolder: String?,
 )

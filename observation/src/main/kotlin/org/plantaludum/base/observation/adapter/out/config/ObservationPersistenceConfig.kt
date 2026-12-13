@@ -14,9 +14,10 @@ import org.springframework.jdbc.core.simple.JdbcClient
 internal class ObservationPersistenceConfig {
 
   @Bean
-   fun observationPersistenceAdapter(
+  fun observationPersistenceAdapter(
     observationRepository: ObservationRepository,
-  ): ObservationPersistenceAdapter = ObservationPersistenceAdapter(observationRepository)
+    jdbcClient: JdbcClient,
+  ): ObservationPersistenceAdapter = ObservationPersistenceAdapter(observationRepository, jdbcClient)
 
   @Bean
   internal fun mediaRefreshStateAdapter(

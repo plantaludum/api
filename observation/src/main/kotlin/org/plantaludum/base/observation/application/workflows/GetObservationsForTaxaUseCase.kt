@@ -77,8 +77,7 @@ internal class GetObservationsForTaxaUseCase(
     private suspend fun select(taxonIds: List<String>, query: GetObservationsForTaxaQuery): Either<ApplicationError, Map<String, List<Observation>>> =
         either {
             if (taxonIds.isEmpty()) return@either emptyMap()
-            val cached = findObservationPort.findByTaxonIds(taxonIds).mapLeft { it.toApplicationError() }.bind()
-                .groupBy { it.taxonId.value }
+            val cached = findObservationPort.findDisplayCandidates(taxonIds, query.perTaxon).mapLeft { it.toApplicationError() }.bind()
             val pinnedIds = taxonIds.flatMap { query.pinned[it].orEmpty() }.distinct()
             val pinned = if (pinnedIds.isEmpty()) emptyMap() else
                 findObservationPort.findByIds(pinnedIds).mapLeft { it.toApplicationError() }.bind().associateBy { it.id.value }

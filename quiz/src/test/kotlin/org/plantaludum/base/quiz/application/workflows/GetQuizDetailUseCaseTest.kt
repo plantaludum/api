@@ -107,7 +107,7 @@ private class DetailObservationApi(private val failing: Boolean = false) : Obser
 }
 
 private fun observationDto(taxonId: Long) = SpeciesObservationDtoOut(
-  id = taxonId * 10, image = SpeciesImageDtoOut("https://example.org/$taxonId.jpg", "Alex — CC_BY", "CC_BY", "Alex", null),
+  id = taxonId * 10, image = SpeciesImageDtoOut("https://example.org/$taxonId.jpg", "Alex — CC_BY", "CC_BY", null),
   eventDate = "2021-05-21", eventTime = null, countryCode = "FR", locality = null, institutionCode = null,
 )
 

@@ -110,7 +110,6 @@ class GbifOccurrenceClientAdapterTest {
       assertThat(media.map { it.license.type }).isEqualTo(
         listOf(LicenseType.CC_BY_NC, LicenseType.CC0, LicenseType.ALL_RIGHTS_RESERVED),
       )
-      assertThat(media.first().license.sourceUrl).isEqualTo("http://creativecommons.org/licenses/by-nc/4.0/")
     }
   }
 

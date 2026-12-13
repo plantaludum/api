@@ -21,7 +21,6 @@ internal fun Observation.toSpeciesObservationDtoOut(): SpeciesObservationDtoOut?
             url = image.url.value,
             attributionText = image.attributionText(),
             licenseType = image.license.type.name,
-            creator = image.creator,
             rightsHolder = image.license.rightsHolder,
         ),
         eventDate = eventDate.toString(),

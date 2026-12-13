@@ -6,11 +6,13 @@ import org.plantaludum.base.observation.application.port.out.FindObservationPort
 import org.plantaludum.base.observation.application.port.out.GbifOccurrenceClientPort
 import org.plantaludum.base.observation.application.port.out.MediaRefreshStatePort
 import org.plantaludum.base.observation.application.port.out.ObservationEventPort
+import org.plantaludum.base.observation.application.port.out.TaxonResolutionPort
 import org.plantaludum.base.observation.domain.MediaItem
 import org.plantaludum.base.observation.domain.MediaReusePolicy
 import org.plantaludum.base.observation.domain.Observation
 import org.plantaludum.common.enrichment.RefreshAttempt
 import org.plantaludum.common.enrichment.RefreshOutcome
+import org.plantaludum.common.workflow.ServerError
 import org.plantaludum.common.workflow.WorkflowError
 
 internal class FakeGbifOccurrenceClientPort(
@@ -46,19 +48,37 @@ internal class FakeObservationStore(
     observations.add(observation)
   }
 
+  /** Every stored observation of [taxonId], for assertions; the ports themselves never load them all. */
+  fun ofTaxon(taxonId: String): List<Observation> = observations.filter { it.belongsTo(taxonId) }
+
   override suspend fun findByGbifId(gbifId: Long): Either<WorkflowError, Observation?> =
     Either.Right(observations.firstOrNull { it.gbifRef.gbifId == gbifId })
 
-  override suspend fun findByTaxonId(taxonId: String): Either<WorkflowError, List<Observation>> =
-    Either.Right(observations.filter { it.taxonId.value == taxonId })
+  override suspend fun findByGbifIds(gbifIds: Collection<Long>): Either<WorkflowError, List<Observation>> =
+    Either.Right(observations.filter { it.gbifRef.gbifId in gbifIds })
 
-  var findByTaxonIdsCalls: Int = 0
+  var findDisplayCandidatesCalls: Int = 0
     private set
 
-  override suspend fun findByTaxonIds(taxonIds: Collection<String>): Either<WorkflowError, List<Observation>> {
-    findByTaxonIdsCalls++
-    return Either.Right(observations.filter { it.taxonId.value in taxonIds })
+  /** Same rule as the SQL of the real adapter: species or exact taxon, displayable image, id order, cut. */
+  override suspend fun findDisplayCandidates(
+    taxonIds: Collection<String>,
+    perTaxon: Int,
+    reuse: MediaReusePolicy,
+  ): Either<WorkflowError, Map<String, List<Observation>>> {
+    findDisplayCandidatesCalls++
+    return Either.Right(
+      taxonIds.associateWith { taxonId ->
+        observations
+          .filter { it.belongsTo(taxonId) && it.media.any { media -> media.matches(reuse) } }
+          .sortedBy { it.id.value }
+          .take(perTaxon)
+      },
+    )
   }
+
+  override suspend fun countByTaxonId(taxonId: String): Either<WorkflowError, Int> =
+    Either.Right(observations.count { it.belongsTo(taxonId) })
 
   override suspend fun findByIds(ids: Collection<Long>): Either<WorkflowError, List<Observation>> =
     Either.Right(observations.filter { it.id.value in ids })
@@ -66,9 +86,9 @@ internal class FakeObservationStore(
   override suspend fun findImagesByTaxonId(taxonId: String, limit: Int, reuse: MediaReusePolicy): Either<WorkflowError, List<MediaItem>> =
     Either.Right(
       observations
-        .filter { it.taxonId.value == taxonId }
+        .filter { it.belongsTo(taxonId) }
         .flatMap { it.media }
-        .filter { if (reuse == MediaReusePolicy.REUSABLE_ONLY) it.isReusableImage() else it.isImage() }
+        .filter { it.matches(reuse) }
         .take(limit)
     )
 
@@ -76,9 +96,9 @@ internal class FakeObservationStore(
     Either.Right(
       taxonIds.associateWith { taxonId ->
         observations
-          .filter { it.taxonId.value == taxonId }
+          .filter { it.belongsTo(taxonId) }
           .flatMap { it.media }
-          .firstOrNull { if (reuse == MediaReusePolicy.REUSABLE_ONLY) it.isReusableImage() else it.isImage() }
+          .firstOrNull { it.matches(reuse) }
       }.filterValues { it != null }.mapValues { (_, v) -> v!! }
     )
 
@@ -97,6 +117,22 @@ internal class FakeObservationStore(
       if (index >= 0) this.observations[index] = refreshed else this.observations.add(refreshed)
     }
     return Either.Right(observations)
+  }
+}
+
+private fun MediaItem.matches(reuse: MediaReusePolicy) =
+  if (reuse == MediaReusePolicy.REUSABLE_ONLY) isReusableImage() else isImage()
+
+/** Resolves the species from a fixed map; a taxon absent from the map is unknown to the referential. */
+internal class FakeTaxonResolutionPort(
+  private val species: Map<String, String?> = emptyMap(),
+  private val failing: Boolean = false,
+) : TaxonResolutionPort {
+  val calls = mutableListOf<Collection<String>>()
+
+  override suspend fun speciesOf(taxonIds: Collection<String>): Either<WorkflowError, Map<String, String?>> {
+    calls += taxonIds
+    return if (failing) Either.Left(ServerError("taxon down")) else Either.Right(species.filterKeys { it in taxonIds })
   }
 }
 

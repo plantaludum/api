@@ -145,7 +145,7 @@ private fun taxon(id: Long, vernacularName: String? = null) = TaxonDtoOut(
 )
 
 private fun media(url: String) = MediaDtoOut(
-    url = url, type = "StillImage", title = null, attributionText = "© x", licenseType = "CC_BY_4_0", allowsReuse = true,
+    url = url, type = "StillImage", attributionText = "© x", licenseType = "CC_BY_4_0", allowsReuse = true,
 )
 
 private fun friendship(userA: String, userB: String, status: FriendshipStatusDto) = FriendshipDtoOut(

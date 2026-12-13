@@ -14,6 +14,7 @@ import org.plantaludum.base.observation.application.port.out.FindMediaPort
 import org.plantaludum.base.observation.application.port.out.FindObservationPort
 import org.plantaludum.base.observation.application.port.out.MediaRefreshStatePort
 import org.plantaludum.base.observation.application.port.out.ObservationEventPort
+import org.plantaludum.base.observation.application.port.out.TaxonResolutionPort
 import org.plantaludum.base.observation.application.workflows.GetCachedImagesForTaxaUseCase
 import org.plantaludum.base.observation.application.workflows.GetImagesForTaxonUseCase
 import org.plantaludum.base.observation.application.workflows.GetObservationsForTaxaUseCase
@@ -47,6 +48,7 @@ class ObservationApiConfig {
     findObservationPort: FindObservationPort,
     observationEventPort: ObservationEventPort,
     mediaRefreshStatePort: MediaRefreshStatePort,
+    taxonResolutionPort: TaxonResolutionPort,
     enrichmentProperties: ObservationEnrichmentProperties,
     clock: Clock,
   ): RefreshTaxonMediaUseCase = RefreshTaxonMediaUseCase(
@@ -54,6 +56,7 @@ class ObservationApiConfig {
     findObservationPort = findObservationPort,
     observationEventPort = observationEventPort,
     mediaRefreshStatePort = mediaRefreshStatePort,
+    taxonResolutionPort = taxonResolutionPort,
     guardTtl = enrichmentProperties.media.guardTtl,
     failedRetryTtl = enrichmentProperties.media.failedRetryTtl,
     maxCachedObservations = enrichmentProperties.media.maxObservationsPerTaxon,
@@ -89,11 +92,12 @@ class ObservationApiConfig {
     observationEventPort: ObservationEventPort,
     refreshTaxonMediaUseCase: RefreshTaxonMediaUseCase,
     mediaFillScheduler: MediaFillScheduler,
+    taxonResolutionPort: TaxonResolutionPort,
     enrichmentProperties: ObservationEnrichmentProperties,
   ): ModuleApiRegistration<ObservationApi> {
     val detail = enrichmentProperties.detail
     val ingestObservationsForTaxonUseCase =
-      IngestObservationsForTaxonUseCase(pacedGbifOccurrenceClient, findObservationPort, observationEventPort)
+      IngestObservationsForTaxonUseCase(pacedGbifOccurrenceClient, findObservationPort, observationEventPort, taxonResolutionPort)
     val getImagesForTaxonUseCase = GetImagesForTaxonUseCase(findMediaPort, ingestObservationsForTaxonUseCase)
     val getPreviewImagesForTaxaUseCase = GetPreviewImagesForTaxaUseCase(findMediaPort)
     val getCachedImagesForTaxaUseCase = GetCachedImagesForTaxaUseCase(findObservationPort)

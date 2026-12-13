@@ -11,7 +11,6 @@ import org.junit.jupiter.api.Test
 import org.plantaludum.base.observation.application.port.`in`.GetCachedImagesForTaxaQuery
 import org.plantaludum.base.observation.domain.CachedObservation
 import org.plantaludum.base.observation.domain.GbifReference
-import org.plantaludum.base.observation.domain.Identification
 import org.plantaludum.base.observation.domain.License
 import org.plantaludum.base.observation.domain.LicenseType
 import org.plantaludum.base.observation.domain.Location
@@ -31,7 +30,6 @@ class GetCachedImagesForTaxaUseCaseTest {
     CachedObservation.of(
       id = id, taxonId = taxonId, gbifRef = GbifReference.of(gbifId = 7000 + id, institutionCode = "iNaturalist"),
       eventDate = LocalDate.of(2021, 5, 21), location = Location(countryCode = "FR"),
-      identification = Identification(),
       media = listOf(MediaItem.of(id = id * 10, taxonId = taxonId, type = type, url = "https://example.org/$id.jpg", license = License(type = license, rightsHolder = "Alex"))),
     )
   }.getOrNull()!!
@@ -83,7 +81,7 @@ class GetCachedImagesForTaxaUseCaseTest {
 
     run(store, GetCachedImagesForTaxaQuery(listOf("1", "2")))
 
-    assertThat(store.findByTaxonIdsCalls).isEqualTo(1)
+    assertThat(store.findDisplayCandidatesCalls).isEqualTo(1)
     assertThat(store.refreshAllCalls).isEqualTo(0)
   }
 
@@ -92,6 +90,6 @@ class GetCachedImagesForTaxaUseCaseTest {
     val store = FakeObservationStore()
 
     assertThat(run(store, GetCachedImagesForTaxaQuery(emptyList()))).isEmpty()
-    assertThat(store.findByTaxonIdsCalls).isEqualTo(0)
+    assertThat(store.findDisplayCandidatesCalls).isEqualTo(0)
   }
 }

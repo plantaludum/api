@@ -5,7 +5,8 @@ package org.plantaludum.base.observation.domain
  * show. Pinned observations come first, in the order the quiz author chose; a pinned id that is
  * missing, belongs to another taxon or has no displayable image is left out without error. The
  * cached observations of the taxon fill the remaining places by ascending id, so the choice and
- * the order stay the same from one read to the next.
+ * the order stay the same from one read to the next. An observation belongs to the taxon as its
+ * exact taxon or as its species ([Observation.belongsTo]).
  */
 internal fun selectForDisplay(
     taxonId: String,
@@ -18,7 +19,7 @@ internal fun selectForDisplay(
     val pinned = pinnedIds.mapNotNull(observationsById::get)
     val candidates = pinned + cached.sortedBy { it.id.value }
     return candidates
-        .filter { it.taxonId.value == taxonId && it.hasUsableMedia() }
+        .filter { it.belongsTo(taxonId) && it.hasUsableMedia() }
         .distinctBy { it.id.value }
         .take(limit)
 }
