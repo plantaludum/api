@@ -8,13 +8,21 @@ import org.junit.jupiter.api.io.TempDir
 import org.plantaludum.base.server.seeder.SeederTestSupport
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.jdbc.core.JdbcTemplate
+import org.springframework.test.annotation.DirtiesContext
 import picocli.CommandLine
 import java.io.ByteArrayOutputStream
 import java.io.PrintStream
 import java.nio.file.Files
 import java.nio.file.Path
 
-/** The `ingest` command tree against a migrated Testcontainers PostgreSQL and a tiny generated archive. */
+/**
+ * The `ingest` command tree against a migrated Testcontainers PostgreSQL and a tiny generated archive.
+ *
+ * The context is rebuilt before this class: `ModuleApiRegistry` is static for the whole JVM, so the
+ * import API would otherwise resolve to the context of whichever test class booted last, and write
+ * into that class's database instead of this one (analyze A12).
+ */
+@DirtiesContext(classMode = DirtiesContext.ClassMode.BEFORE_CLASS)
 class IngestCliTest : SeederTestSupport() {
 
     @Autowired lateinit var factory: CommandLine.IFactory

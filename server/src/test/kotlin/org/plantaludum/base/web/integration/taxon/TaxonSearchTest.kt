@@ -55,12 +55,12 @@ class TaxonSearchTest : BaseWebTest() {
 
     private val user by lazy { tokenFor("token-taxon-search", subject = "taxon-search-0001", roles = listOf("USER")) }
 
-    private fun insertTaxon(id: Long, canonical: String, vernacular: String? = null) {
+    private fun insertTaxon(id: Long, canonical: String, vernacular: String? = null, rank: String = "species") {
         jdbcClient.sql(
             "insert into taxon (id, scientific_name_full, scientific_name_canonical, scientific_name_authorship, rank, status) " +
-                "values (:id, :full, :canonical, 'L.', 'species', 'accepted')"
+                "values (:id, :full, :canonical, 'L.', :rank, 'accepted')"
         )
-            .param("id", id.toString()).param("full", "$canonical L.").param("canonical", canonical)
+            .param("id", id.toString()).param("full", "$canonical L.").param("canonical", canonical).param("rank", rank)
             .update()
         if (vernacular != null) {
             jdbcClient.sql("insert into taxon_vernacular_name (taxon_id, language, name, preferred) values (:id, 'fra', :name, true)")
@@ -228,5 +228,23 @@ class TaxonSearchTest : BaseWebTest() {
 
         assertThat(json.ids()).containsExactly(920_301L)
         assertThat(json.getString("items[0].classification.kingdom")).isEqualTo("Plantae")
+    }
+
+    @Test
+    fun `only species are returned, with the same page shape`() {
+        insertTaxon(920_401, "Tsrank", rank = "genus")
+        insertTaxon(920_402, "Tsrank alba")
+        insertTaxon(920_403, "Tsrank alba var. minor", rank = "variety")
+
+        val json = page("q=tsrank")
+
+        assertThat(json.ids()).containsExactly(920_402L)
+        assertThat(json.getLong("totalElements")).isEqualTo(1L)
+        assertThat(json.getMap<String, Any>("").keys).containsExactlyInAnyOrder("items", "page", "size", "totalElements", "totalPages")
+    }
+
+    @Test
+    fun `an excluded id that is not a taxon id is a 400`() {
+        search("q=tsknomatch&excludeTaxonIds=not-an-id").then().statusCode(400)
     }
 }

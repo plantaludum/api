@@ -314,4 +314,41 @@ class TaxonPersistenceAdapterArrowContractTest {
       mapOf("910081" to null, "910082" to "910082", "910083" to "910082", "910084" to "910082"),
     )
   }
+
+  @Test
+  fun `search returns species only, even when a genus or a variety matches`() {
+    register(910_091, "Qrankpapaver", rank = "genus")
+    register(910_092, "Qrankpapaver alba")
+    register(910_093, "Qrankpapaver alba var. minor", rank = "variety")
+    register(910_094, "Qrankpapaver group", rank = "unranked")
+
+    assertThat(ids("qrankpapaver")).containsExactly(910_092L)
+    assertThat(search("qrankpapaver").totalElements).isEqualTo(1L)
+  }
+
+  @Test
+  fun `a French name of a non-species taxon does not bring it into the results`() {
+    register(910_095, "Qrankgenus", rank = "genus", vernacularName = "Genre qrankfr")
+    register(910_096, "Qrankgenus beta", vernacularName = "Espece qrankfr")
+
+    assertThat(ids("qrankfr")).containsExactly(910_096L)
+  }
+
+  @Test
+  fun `a quote in the term is matched literally`() {
+    register(910_097, "Qquote o'neilii")
+
+    assertThat(ids("o'neil")).containsExactly(910_097L)
+    assertThat(ids("qquote' OR '1'='1")).isEmpty()
+  }
+
+  @Test
+  fun `a page past the end is empty and still reports the total`() {
+    (1L..3L).forEach { register(910_200 + it, "Qpastend $it") }
+
+    val page = search("qpastend", page = 5, size = 2)
+
+    assertThat(page.items).isEmpty()
+    assertThat(page.totalElements).isEqualTo(3L)
+  }
 }

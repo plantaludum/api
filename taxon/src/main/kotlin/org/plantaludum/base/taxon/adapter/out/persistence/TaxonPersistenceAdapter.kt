@@ -49,22 +49,32 @@ internal class TaxonPersistenceAdapter(
 
     override suspend fun search(criteria: TaxonSearchCriteria): Either<WorkflowError, PagedResult<Taxon>> = withContextIO {
         either {
-            val params = mutableMapOf<String, Any>("term" to criteria.term.value.escapeLikeWildcards())
+            val pattern = workflowBoundary {
+                jdbcClient.sql("SELECT '%' || plantaludum_unaccent(lower(:term)) || '%'")
+                    .param("term", criteria.term.value.escapeLikeWildcards())
+                    .query(String::class.java)
+                    .single()
+            }
+            val params = mutableMapOf<String, Any>("size" to criteria.page.safeSize, "offset" to criteria.page.offset)
             // NOT IN () is invalid SQL, so the clause is only added when there is something to exclude.
             val exclusion = if (criteria.excludedIds.isEmpty()) "" else {
                 params["excluded"] = criteria.excludedIds.map { it.value }
-                " AND t.id NOT IN (:excluded)"
+                "WHERE id NOT IN (:excluded)"
             }
-            val where = SEARCH_WHERE + exclusion
-            val total = workflowBoundary {
-                jdbcClient.sql("SELECT count(*) FROM taxon t $where").params(params).query(Long::class.javaObjectType).single()
-            }
-            val ids = workflowBoundary {
-                jdbcClient.sql("SELECT t.id FROM taxon t $where ORDER BY lower(t.scientific_name_canonical), t.id LIMIT :size OFFSET :offset")
-                    .params(params + mapOf("size" to criteria.page.safeSize, "offset" to criteria.page.offset))
-                    .query(String::class.java)
+            val matching = searchMatching(pattern.toSqlLiteral())
+            val page = workflowBoundary {
+                jdbcClient.sql("$matching SELECT id, count(*) OVER () AS total FROM matching $exclusion ORDER BY canonical_key, id LIMIT :size OFFSET :offset")
+                    .params(params)
+                    .query { rs, _ -> rs.getString("id") to rs.getLong("total") }
                     .list()
-                    .filterNotNull()
+            }
+            val ids = page.map { it.first }
+            // A page past the end has no row to carry the total, so it is counted on its own.
+            val total = page.firstOrNull()?.second ?: if (criteria.page.offset == 0L) 0L else workflowBoundary {
+                jdbcClient.sql("$matching SELECT count(*) FROM matching $exclusion")
+                    .params(params - "size" - "offset")
+                    .query(Long::class.javaObjectType)
+                    .single()
             }
             PagedResult.of(load(ids).bind(), criteria.page, total)
         }
@@ -192,16 +202,32 @@ internal class TaxonPersistenceAdapter(
 }
 
 /**
- * Canonical name OR any French name, case- and accent-insensitive, as a substring. Every French
- * row matches, not only the preferred one, because the exposed name falls back to a non-preferred
- * French name (`preferredFrench()`). The term goes through the same normalization as the columns.
+ * The species whose canonical name or any French name contains the term, case- and
+ * accent-insensitive, as a `matching (id, canonical_key)` CTE. The two name sources are matched
+ * separately on their precomputed `search_name` (each served by its trigram index) and united,
+ * because an `OR` across the two tables prevents both indexes. Every French row matches, not only
+ * the preferred one, because the exposed name falls back to a non-preferred French name. Only
+ * `rank = 'species'` is kept: the referential also holds genera, families and unranked groups
+ * that a quiz cannot use.
+ *
+ * [sqlPattern] is the already folded and escaped LIKE pattern, written as a SQL literal on
+ * purpose. With a bind parameter, a prepared statement soon runs on a generic plan, which reads
+ * the whole trigram index for a 2-character term (no trigram to look up) instead of a sequential
+ * scan, and takes seconds instead of tens of milliseconds on the full referential.
  */
-private const val SEARCH_WHERE = """
-WHERE (plantaludum_unaccent(lower(t.scientific_name_canonical)) LIKE '%' || plantaludum_unaccent(lower(:term)) || '%' ESCAPE '\'
-    OR EXISTS (SELECT 1 FROM taxon_vernacular_name v
-               WHERE v.taxon_id = t.id
-                 AND v.language = '${VernacularName.FRENCH}'
-                 AND plantaludum_unaccent(lower(v.name)) LIKE '%' || plantaludum_unaccent(lower(:term)) || '%' ESCAPE '\'))"""
+private fun searchMatching(sqlPattern: String): String = """
+WITH matching AS (
+    SELECT t.id, lower(t.scientific_name_canonical) AS canonical_key
+    FROM taxon t
+    WHERE t.rank = '${Rank.SPECIES}' AND t.search_name LIKE $sqlPattern ESCAPE '\'
+    UNION
+    SELECT t.id, lower(t.scientific_name_canonical)
+    FROM taxon_vernacular_name v JOIN taxon t ON t.id = v.taxon_id
+    WHERE v.language = '${VernacularName.FRENCH}' AND v.search_name LIKE $sqlPattern ESCAPE '\' AND t.rank = '${Rank.SPECIES}'
+)"""
+
+/** A standard SQL string literal (standard_conforming_strings is on: only quotes are doubled). */
+private fun String.toSqlLiteral(): String = "'" + replace("'", "''") + "'"
 
 /**
  * Walks up `parent_id` from each requested taxon and stops at the first taxon of rank species.

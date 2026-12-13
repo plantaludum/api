@@ -577,5 +577,21 @@ Baselines :
   - `resolveObservationTaxa` (T482) était déjà livré au chantier 2.
   - La progression (toutes les 100 000 lignes) est **journalisée** (INFO) ; le CLI démarre en profil `cli-quiet` comme `./enrich`, donc elle n'est visible qu'avec `-v`. Les compteurs finaux sont toujours imprimés.
   - `--dry-run` ne détecte pas les doublons d'id ni les noms de taxons non importés (détection faite en SQL au chargement) ; il compte les lignes lues et retenues.
+  - `IngestCliTest` porte `@DirtiesContext(BEFORE_CLASS)` : dans la suite complète, `ModuleApiRegistry` (statique, partagé par tous les contextes Spring de la JVM) résolvait `TaxonImportApi` vers le contexte d'une autre classe de test, donc une autre base ; l'import réussissait ailleurs (constat A12 déjà relevé par `DemoQuizGamesSeederTest`).
   - Tests : `ColdpFileReaderTest` (6 cas), `ColdpImportIntegrationTest` (10 cas, mini-archive générée de 162 lignes et 12 noms, paquet `taxon.integration` hors couches hexagonales car il assemble un workflow et deux adapters), `IngestCliTest` (4 cas).
+- **Chantier 5 (T485–T487)** :
+  - SQL final, différent du plan §F sur trois points, tous dictés par la gate de performance : (1) le filtre `rank = 'species'` est posé **dans chaque branche** de l'union (le plan le posait après une jointure qui relisait les 406 k espèces) ; (2) total et page sortent d'**une seule requête** (`count(*) OVER ()`) ; un second `COUNT` n'est fait que pour une page au-delà de la fin ; (3) le motif LIKE est calculé par une petite requête (`'%' || plantaludum_unaccent(lower(:term)) || '%'`) puis **inscrit comme littéral SQL** (guillemets doublés) : avec un paramètre lié, la requête préparée passe en plan générique, qui lit tout l'index trigram pour un terme de 2 caractères (3,6 s mesurées pour `pa`) au lieu d'un scan séquentiel (≈ 50 ms). Test : guillemet dans le terme pris littéralement.
+  - **Gate de performance (T487)**, base jetable `postgres:17-alpine` dédiée (conteneur `ref01-perf-pg`, port 55499, supprimé après mesure ; la base de dev n'est pas touchée) : 709 792 taxons (406 467 espèces), 590 001 noms (28 001 `fra`), 2 600 000 observations + médias ; `pgbench`, 50 exécutions par terme, requête finale :
+
+    | Terme | Espèces trouvées | p50 | p95 |
+    |---|---|---|---|
+    | `pa` | 2 | 47,9 ms | 52,2 ms |
+    | `ra` | ≈ 42 000 | 76,7 ms | 78,9 ms |
+    | `er` | 39 756 | 116,8 ms | 120,6 ms |
+    | `pap` | 2 | 0,4 ms | 0,6 ms |
+    | `coquelicot` | 1 | 0,6 ms | 0,7 ms |
+    | terme absent | 0 | 0,4 ms | 0,5 ms |
+    | candidats d'affichage, 10 taxons × 3 (SC-007) | — | 0,3 ms | 0,4 ms |
+
+    Cible p95 ≤ 300 ms tenue, y compris pour les termes de 2 caractères (pas de remontée nécessaire). Les noms de la base jetable sont des pseudo-mots générés : la mesure réelle se refait sur base pleine (SC-002).
 - **T503/T504 avancés dans le chantier 2** : les seeders ne compilaient plus sans `TaxonRefDtoIn`/`GbifReferenceDtoIn` ; ils sont réécrits directement en résolution par nom canonique (`TaxonApi.resolveSpeciesIdsByCanonicalName`, fonction d'extension dans `quiz.adapter.out.persistence` car l'ArchUnit des seeders interdit toute classe non-seeder dans leur paquet). Les tests serveur de seeders insèrent un mini-référentiel (`SeedReferentialFixture.kt`, 40 espèces, *Hepatica nobilis* sans nom FR) ; l'éditorial asserte désormais qu'**une** espèce n'a pas de nom FR (celui du référentiel) et qu'un nom introuvable fait échouer le seed avec le message « `./ingest coldp` ».
