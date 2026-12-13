@@ -68,6 +68,10 @@ database is described in `docs/seeders.md` and `docs/liquibase-notes.md`.
 The 2026-11-20 archive has 1,928,516 data lines in `NameUsage.tsv` (header
 excluded), of which 709,792 accepted usages are kept.
 
+Measured on a disposable database (2026-12-13, `--limit 5000` run twice): 5,000
+taxa and 6,059 vernacular names written in 2.1 s; the second run inserted
+nothing, left the 5,000 taxa unchanged and wrote no duplicate.
+
 ## `./ingest gbif`
 
 ### Download
