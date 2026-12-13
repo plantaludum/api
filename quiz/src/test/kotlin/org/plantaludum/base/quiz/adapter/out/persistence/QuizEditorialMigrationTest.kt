@@ -24,8 +24,9 @@ import java.util.UUID
  * already applied the whole module changelog, which makes a targeted rollback meaningless.
  *
  * The rollback is applied to the **module-local** changelog only. Never roll back the master
- * changelog: `user` and `seeder` changesets run after `quiz` there, so the last applied changeset is
- * not `quiz-6`.
+ * changelog: `user` and `seeder` changesets run after `quiz` there. `quiz-7` and `quiz-8` follow
+ * `quiz-6` in this changelog, so the test rolls them back too and re-applies everything but them,
+ * because `quiz-7` purges the quizzes the test inserts.
  */
 class QuizEditorialMigrationTest {
 
@@ -52,7 +53,13 @@ class QuizEditorialMigrationTest {
         }
     }
 
-    private fun rollBackLastChangeSet() = migrate { it.rollback(1, Contexts(), LabelExpression()) }
+    /**
+     * Applies the pending changeSets except the REF-01 purge (`quiz-7`, `quiz-8`, labelled
+     * `ref01-purge`), which would delete the quizzes the test has just inserted.
+     */
+    private fun applyAllButThePurge() = migrate { it.update(Contexts(), LabelExpression("!ref01-purge")) }
+
+    private fun rollBack(count: Int) = migrate { it.rollback(count, Contexts(), LabelExpression()) }
 
     private fun insertQuiz(connection: Connection, id: String, visibility: String, author: String) {
         connection.prepareStatement(
@@ -83,7 +90,7 @@ class QuizEditorialMigrationTest {
     fun `quiz-6 backfills only the editorial author's GLOBAL quizzes, re-runs as a no-op and rolls back`() {
         // Apply the whole schema once, then remove just quiz-6 to simulate a pre-migration base.
         migrate { it.update(Contexts()) }
-        rollBackLastChangeSet()
+        rollBack(3)
 
         val editorialGlobal = UUID.randomUUID().toString()
         val editorialFriend = UUID.randomUUID().toString()
@@ -96,7 +103,7 @@ class QuizEditorialMigrationTest {
             insertQuiz(connection, communityGlobal, "GLOBAL", "user-community-1")
         }
 
-        migrate { it.update(Contexts()) }
+        applyAllButThePurge()
 
         connect().use { connection ->
             assertThat(typeOf(connection, editorialGlobal)).isEqualTo("EDITORIAL")
@@ -115,12 +122,56 @@ class QuizEditorialMigrationTest {
             assertThat(reRunCount).isEqualTo(0)
         }
 
-        rollBackLastChangeSet()
+        rollBack(1)
 
         connect().use { connection ->
             assertThat(typeOf(connection, editorialGlobal)).isEqualTo("USER_REGISTERED")
             assertThat(typeOf(connection, editorialFriend)).isEqualTo("USER_REGISTERED")
             assertThat(typeOf(connection, communityGlobal)).isEqualTo("USER_REGISTERED")
         }
+    }
+
+    private fun columnType(connection: Connection, table: String, column: String): String =
+        connection.prepareStatement("SELECT data_type FROM information_schema.columns WHERE table_name = ? AND column_name = ?").use { statement ->
+            statement.setString(1, table)
+            statement.setString(2, column)
+            statement.executeQuery().use { rows ->
+                require(rows.next()) { "$table.$column not found" }
+                rows.getString(1)
+            }
+        }
+
+    @Test
+    fun `quiz-7 purges the quiz data and types the taxon ids as strings, and rolls back`() {
+        migrate { it.update(Contexts()) }
+        rollBack(2)
+
+        val quiz = UUID.randomUUID().toString()
+        connect().use { connection ->
+            insertQuiz(connection, quiz, "GLOBAL", "user-community-2")
+            connection.prepareStatement("INSERT INTO quiz_species (quiz_id, taxon_id) VALUES (?, 5386231)").use {
+                it.setString(1, quiz)
+                it.executeUpdate()
+            }
+        }
+
+        migrate { it.update(Contexts()) }
+
+        connect().use { connection ->
+            assertThat(columnType(connection, "quiz_species", "taxon_id")).isEqualTo("character varying")
+            assertThat(columnType(connection, "quiz_game_error", "correct_taxon_id")).isEqualTo("character varying")
+            assertThat(columnType(connection, "quiz_game_error", "answered_taxon_id")).isEqualTo("character varying")
+            val remaining = connection.prepareStatement("SELECT count(*) FROM quiz").use { s -> s.executeQuery().use { it.next(); it.getInt(1) } }
+            assertThat(remaining).isEqualTo(0)
+        }
+
+        rollBack(2)
+
+        connect().use { connection ->
+            assertThat(columnType(connection, "quiz_species", "taxon_id")).isEqualTo("bigint")
+            assertThat(columnType(connection, "quiz_game_error", "correct_taxon_id")).isEqualTo("bigint")
+        }
+
+        migrate { it.update(Contexts()) }
     }
 }

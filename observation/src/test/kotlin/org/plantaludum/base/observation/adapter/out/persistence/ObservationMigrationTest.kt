@@ -17,8 +17,7 @@ import java.sql.Connection
 import java.sql.DriverManager
 
 /**
- * Verifies `observation-3-occurrence-detail` and `observation-4-drop-observation-country`, up and
- * down, against a real database.
+ * Verifies `observation-3` to `observation-5`, up and down, against a real database.
  *
  * It has its own container: the adapter contract test shares a migrated schema, which makes a
  * targeted rollback meaningless. Rollbacks apply to the module-local changelog only, because the
@@ -55,13 +54,35 @@ class ObservationMigrationTest {
 
     private fun tableExists(table: String): Boolean = columns(table).isNotEmpty()
 
+    private fun columnType(table: String, column: String): String = connect().use { connection ->
+        connection.prepareStatement("SELECT data_type FROM information_schema.columns WHERE table_name = ? AND column_name = ?").use { statement ->
+            statement.setString(1, table)
+            statement.setString(2, column)
+            statement.executeQuery().use { rows -> rows.next(); rows.getString(1) }
+        }
+    }
+
     @Test
-    fun `observation-3 and observation-4 apply, roll back and apply again`() {
+    fun `observation-3 to observation-5 apply, roll back and apply again`() {
         migrate { it.update(Contexts()) }
 
-        assertThat(columns("observation")).containsAll("event_time", "institution_code", "source_url", "locality", "country_code")
+        assertThat(columns("observation")).containsAll("event_time", "institution_code", "source_url", "locality", "country_code", "species_taxon_id")
         assertThat(columns("observation")).doesNotContain("country")
-        assertThat(indexes()).containsAll("idx_observation_taxon_id", "idx_observation_media_observation_id")
+        assertThat(columnType("observation", "taxon_id")).isEqualTo("character varying")
+        // The refresh state is keyed by the same taxon ids as the observations.
+        assertThat(columnType("taxon_media_refresh", "taxon_id")).isEqualTo("character varying")
+        assertThat(indexes()).containsAll(
+            "idx_observation_taxon_id_id", "idx_observation_species_taxon_id_id", "idx_observation_media_observation_id",
+        )
+        assertThat(indexes()).doesNotContain("idx_observation_taxon_id")
+
+        migrate { it.rollback(1, Contexts(), LabelExpression()) }
+
+        assertThat(columnType("observation", "taxon_id")).isEqualTo("bigint")
+        assertThat(columnType("taxon_media_refresh", "taxon_id")).isEqualTo("bigint")
+        assertThat(columns("observation")).doesNotContain("species_taxon_id")
+        assertThat(indexes()).containsAll("idx_observation_taxon_id")
+        assertThat(indexes()).doesNotContain("idx_observation_taxon_id_id")
 
         migrate { it.rollback(2, Contexts(), LabelExpression()) }
 

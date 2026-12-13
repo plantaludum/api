@@ -147,3 +147,201 @@ databaseChangeLog:
         - dropColumn:
             tableName: taxon
             columnName: vernacular_lookup_outcome
+
+  # REF-01: the taxon identity becomes the Catalogue of Life id (alphanumeric, e.g. '3W7ZK').
+  # Destructive on every environment: the stored ids are GBIF backbone keys that the GBIF
+  # renumbering made wrong, so they cannot be converted. This is acceptable only because the
+  # application is not deployed; the referential is rebuilt by `./ingest coldp`.
+  # Deploy the code and this migration together (stop the API, liquibase:update, start the new
+  # API): the previous code cannot read the new schema.
+  # The vernacular FK is dropped around the two type changes because PostgreSQL refuses to
+  # change the type of a column under a foreign key whose other side has the old type, in
+  # either order. taxon_ancestor is dropped first, which removes fk_taxon_ancestor_taxon.
+  # Rollback: the previous structure comes back empty (all data lost).
+  - changeSet:
+      id: taxon-4-col-referential
+      author: celestin.besson
+      changes:
+        - sql:
+            sql: TRUNCATE TABLE taxon, taxon_ancestor, taxon_vernacular_name;
+        - sql:
+            sql: DROP TABLE taxon_ancestor;
+        - sql:
+            sql: ALTER TABLE taxon_vernacular_name DROP CONSTRAINT fk_taxon_vernacular_name_taxon;
+        - sql:
+            sql: ALTER TABLE taxon ALTER COLUMN id TYPE VARCHAR(32);
+        - sql:
+            sql: ALTER TABLE taxon_vernacular_name ALTER COLUMN taxon_id TYPE VARCHAR(32);
+        - sql:
+            sql: >
+              ALTER TABLE taxon_vernacular_name ADD CONSTRAINT fk_taxon_vernacular_name_taxon
+              FOREIGN KEY (taxon_id) REFERENCES taxon (id) ON DELETE CASCADE;
+        - sql:
+            sql: >
+              ALTER TABLE taxon
+                DROP COLUMN gbif_nub_key,
+                DROP COLUMN gbif_parent_key,
+                DROP COLUMN gbif_accepted_key,
+                DROP COLUMN vernacular_lookup_at,
+                DROP COLUMN vernacular_lookup_outcome;
+        # rank is the ColDP rank in lowercase ('species', 'genus', 'unranked'...). The six
+        # classification columns are denormalized from the ColDP row so that a read never joins.
+        - sql:
+            sql: >
+              ALTER TABLE taxon
+                ADD COLUMN rank VARCHAR(64) NOT NULL,
+                ADD COLUMN status VARCHAR(30) NOT NULL,
+                ADD COLUMN parent_id VARCHAR(32),
+                ADD COLUMN kingdom TEXT,
+                ADD COLUMN phylum TEXT,
+                ADD COLUMN clazz TEXT,
+                ADD COLUMN "order" TEXT,
+                ADD COLUMN family TEXT,
+                ADD COLUMN genus TEXT;
+        # Deferred so that a bulk load can insert a child before its parent in one transaction.
+        - sql:
+            sql: >
+              ALTER TABLE taxon ADD CONSTRAINT fk_taxon_parent
+              FOREIGN KEY (parent_id) REFERENCES taxon (id) DEFERRABLE INITIALLY DEFERRED;
+      rollback:
+        - sql:
+            sql: TRUNCATE TABLE taxon, taxon_vernacular_name;
+        - sql:
+            sql: ALTER TABLE taxon DROP CONSTRAINT fk_taxon_parent;
+        - sql:
+            sql: >
+              ALTER TABLE taxon
+                DROP COLUMN rank, DROP COLUMN status, DROP COLUMN parent_id,
+                DROP COLUMN kingdom, DROP COLUMN phylum, DROP COLUMN clazz,
+                DROP COLUMN "order", DROP COLUMN family, DROP COLUMN genus;
+        - sql:
+            sql: >
+              ALTER TABLE taxon
+                ADD COLUMN gbif_nub_key BIGINT,
+                ADD COLUMN gbif_parent_key BIGINT,
+                ADD COLUMN gbif_accepted_key BIGINT,
+                ADD COLUMN vernacular_lookup_at TIMESTAMP WITH TIME ZONE,
+                ADD COLUMN vernacular_lookup_outcome VARCHAR(30);
+        - sql:
+            sql: ALTER TABLE taxon_vernacular_name DROP CONSTRAINT fk_taxon_vernacular_name_taxon;
+        - sql:
+            sql: ALTER TABLE taxon ALTER COLUMN id TYPE BIGINT USING id::bigint;
+        - sql:
+            sql: ALTER TABLE taxon_vernacular_name ALTER COLUMN taxon_id TYPE BIGINT USING taxon_id::bigint;
+        - sql:
+            sql: >
+              ALTER TABLE taxon_vernacular_name ADD CONSTRAINT fk_taxon_vernacular_name_taxon
+              FOREIGN KEY (taxon_id) REFERENCES taxon (id) ON DELETE CASCADE;
+        - sql:
+            sql: >
+              CREATE TABLE taxon_ancestor (
+                taxon_id BIGINT NOT NULL,
+                key BIGINT NOT NULL,
+                name TEXT NOT NULL,
+                rank VARCHAR(20) NOT NULL,
+                CONSTRAINT pk_taxon_ancestor PRIMARY KEY (taxon_id, rank),
+                CONSTRAINT fk_taxon_ancestor_taxon FOREIGN KEY (taxon_id) REFERENCES taxon (id) ON DELETE CASCADE
+              );
+
+  # REF-01 (Q6=C): every language of the referential, several names per language. At most one
+  # name per (taxon, language) is preferred; the ingestion picks it deterministically.
+  # Rollback: the table is emptied first, because the old key allows one name per language.
+  - changeSet:
+      id: taxon-5-multilingual-names
+      author: celestin.besson
+      changes:
+        - sql:
+            sql: ALTER TABLE taxon_vernacular_name DROP CONSTRAINT pk_taxon_vernacular_name;
+        - sql:
+            sql: >
+              ALTER TABLE taxon_vernacular_name
+              ADD CONSTRAINT pk_taxon_vernacular_name PRIMARY KEY (taxon_id, language, name);
+        - sql:
+            sql: >
+              CREATE UNIQUE INDEX uq_taxon_vernacular_name_preferred
+              ON taxon_vernacular_name (taxon_id, language) WHERE preferred;
+        - sql:
+            sql: DROP INDEX idx_taxon_vernacular_name_language;
+      rollback:
+        - sql:
+            sql: TRUNCATE TABLE taxon_vernacular_name;
+        - sql:
+            sql: CREATE INDEX idx_taxon_vernacular_name_language ON taxon_vernacular_name (language);
+        - sql:
+            sql: DROP INDEX uq_taxon_vernacular_name_preferred;
+        - sql:
+            sql: ALTER TABLE taxon_vernacular_name DROP CONSTRAINT pk_taxon_vernacular_name;
+        - sql:
+            sql: >
+              ALTER TABLE taxon_vernacular_name
+              ADD CONSTRAINT pk_taxon_vernacular_name PRIMARY KEY (taxon_id, language);
+
+  - changeSet:
+      id: taxon-6-unaccent
+      author: celestin.besson
+      comment: >
+        Declares the accent-folding wrapper also created by quiz-3/quiz-4 and user-profile-1.
+        The master runs the taxon changelog before the quiz one, and the taxon tests run this
+        changelog alone, so taxon-7 needs the function declared here. CREATE OR REPLACE with a
+        body identical to quiz-4 (pinned by UnaccentFunctionDriftTest).
+      changes:
+        - sql:
+            sql: CREATE EXTENSION IF NOT EXISTS unaccent;
+        - sql:
+            sql: |
+              CREATE OR REPLACE FUNCTION plantaludum_unaccent(value text)
+              RETURNS text
+              LANGUAGE sql
+              IMMUTABLE STRICT PARALLEL SAFE
+              SET search_path = pg_catalog, public
+              AS $$
+                SELECT public.unaccent('public.unaccent'::regdictionary, value)
+              $$;
+      # Intentionally a no-op: the extension and the function are owned by quiz-3/quiz-4.
+      # quiz-4's rollback (DROP FUNCTION without CASCADE) fails while taxon-7 columns depend on
+      # the function: roll back taxon-7 first.
+      rollback:
+        - sql:
+            sql: SELECT 1;
+
+  # REF-01 (FR-007): the search reads precomputed, accent-folded lowercase names. The trigram
+  # indexes serve substring LIKE patterns of 3 characters or more; they do not add fuzzy matching.
+  # The bulk loader drops and recreates these indexes around an initial load, from their
+  # definitions in pg_indexes, so this changeSet stays their only source.
+  - changeSet:
+      id: taxon-7-search
+      author: celestin.besson
+      changes:
+        - sql:
+            sql: CREATE EXTENSION IF NOT EXISTS pg_trgm;
+        - sql:
+            sql: >
+              ALTER TABLE taxon ADD COLUMN search_name TEXT
+              GENERATED ALWAYS AS (plantaludum_unaccent(lower(scientific_name_canonical))) STORED;
+        - sql:
+            sql: >
+              ALTER TABLE taxon_vernacular_name ADD COLUMN search_name TEXT
+              GENERATED ALWAYS AS (plantaludum_unaccent(lower(name))) STORED;
+        - sql:
+            sql: CREATE INDEX idx_taxon_search_name ON taxon USING gin (search_name gin_trgm_ops);
+        - sql:
+            sql: >
+              CREATE INDEX idx_taxon_vernacular_name_search_name_fra ON taxon_vernacular_name
+              USING gin (search_name gin_trgm_ops) WHERE language = 'fra';
+        - sql:
+            sql: CREATE INDEX idx_taxon_parent_id ON taxon (parent_id);
+        - sql:
+            sql: CREATE INDEX idx_taxon_rank_canonical ON taxon (rank, lower(scientific_name_canonical), id);
+      rollback:
+        - sql:
+            sql: DROP INDEX IF EXISTS idx_taxon_rank_canonical;
+        - sql:
+            sql: DROP INDEX IF EXISTS idx_taxon_parent_id;
+        - sql:
+            sql: DROP INDEX IF EXISTS idx_taxon_vernacular_name_search_name_fra;
+        - sql:
+            sql: DROP INDEX IF EXISTS idx_taxon_search_name;
+        - sql:
+            sql: ALTER TABLE taxon_vernacular_name DROP COLUMN IF EXISTS search_name;
+        - sql:
+            sql: ALTER TABLE taxon DROP COLUMN IF EXISTS search_name;

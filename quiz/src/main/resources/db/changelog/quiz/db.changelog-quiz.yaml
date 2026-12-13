@@ -204,3 +204,62 @@ databaseChangeLog:
       rollback:
         - sql:
             sql: UPDATE quiz SET type = 'USER_REGISTERED' WHERE type = 'EDITORIAL';
+
+  # REF-01: taxon ids become Catalogue of Life ids (VARCHAR). The stored ids are GBIF backbone
+  # keys that no longer point to the right taxa, so the quiz data that holds them is purged on
+  # every environment. This is acceptable only because the application is not deployed; the demo
+  # and editorial quizzes are reseeded from the new referential (quiz-8 resets their seeders).
+  # quiz_like and quiz_progression have no FK to quiz, so TRUNCATE ... CASCADE does not reach
+  # them and they are listed explicitly. Accounts, profiles and friendships are not touched.
+  # Still no FK from quiz_species to taxon: a quiz may reference an id that is not a taxon.
+  # Rollback: BIGINT columns come back empty (all quiz data lost).
+  # The ref01-purge label lets a test apply the earlier changeSets without the purge; a run
+  # without a label filter (liquibase:update, the application tests) applies it as usual.
+  - changeSet:
+      id: quiz-7-col-taxon-id
+      author: celestin.besson
+      labels: ref01-purge
+      changes:
+        - sql:
+            sql: >
+              TRUNCATE TABLE quiz, quiz_species, quiz_species_observation,
+                quiz_game, quiz_game_error, quiz_progression, quiz_like;
+        - sql:
+            sql: ALTER TABLE quiz_species ALTER COLUMN taxon_id TYPE VARCHAR(32);
+        - sql:
+            sql: >
+              ALTER TABLE quiz_game_error
+                ALTER COLUMN correct_taxon_id TYPE VARCHAR(32),
+                ALTER COLUMN answered_taxon_id TYPE VARCHAR(32);
+      rollback:
+        - sql:
+            sql: >
+              TRUNCATE TABLE quiz, quiz_species, quiz_species_observation,
+                quiz_game, quiz_game_error, quiz_progression, quiz_like;
+        - sql:
+            sql: ALTER TABLE quiz_species ALTER COLUMN taxon_id TYPE BIGINT USING taxon_id::bigint;
+        - sql:
+            sql: >
+              ALTER TABLE quiz_game_error
+                ALTER COLUMN correct_taxon_id TYPE BIGINT USING correct_taxon_id::bigint,
+                ALTER COLUMN answered_taxon_id TYPE BIGINT USING answered_taxon_id::bigint;
+
+  # REF-01: lets `./seed up` recreate the quizzes purged by quiz-7. The ids are the seeder ids
+  # recorded by SeederRunner. seeder_history is created by the server changelog, which the master
+  # runs after this one: on a new database the table does not exist yet and nothing is to reset.
+  - changeSet:
+      id: quiz-8-reset-quiz-seeders
+      author: celestin.besson
+      labels: ref01-purge
+      preConditions:
+        - onFail: MARK_RAN
+        - tableExists:
+            tableName: seeder_history
+      changes:
+        - sql:
+            sql: >
+              DELETE FROM seeder_history
+              WHERE id IN ('quiz:demo-quizzes', 'quiz:editorial-quizzes', 'quiz:demo-quiz-games');
+      rollback:
+        - sql:
+            sql: SELECT 1;

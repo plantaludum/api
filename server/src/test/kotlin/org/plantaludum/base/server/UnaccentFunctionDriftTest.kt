@@ -7,9 +7,10 @@ import org.junit.jupiter.api.Test
 
 /**
  * `plantaludum_unaccent` is declared by `quiz-4` and re-declared (CREATE OR REPLACE) by
- * `user-profile-1` so that the user module's changelog runs alone in its tests. Both bodies must
+ * `user-profile-1` and `taxon-6`, so that the user and taxon changelogs run alone in their tests
+ * (and `taxon` runs before `quiz` in the master changelog). Both bodies must
  * stay identical, because a drift would silently change the tokenization of one side on a full
- * database (the last one applied wins). Only `server` sees both changelogs on its classpath.
+ * database (the last one applied wins). Only `server` sees every changelog on its classpath.
  */
 class UnaccentFunctionDriftTest {
 
@@ -26,5 +27,13 @@ class UnaccentFunctionDriftTest {
         val user = functionDefinition("db/changelog/user/db.changelog-user-profile.yaml")
         assertThat(quiz).isNotNull()
         assertThat(user).isEqualTo(quiz)
+    }
+
+    @Test
+    fun `taxon-6 declares the same function body as quiz-4`() {
+        val quiz = functionDefinition("db/changelog/quiz/db.changelog-quiz.yaml")
+        val taxon = functionDefinition("db/changelog/taxon/db.changelog-taxon.yaml")
+        assertThat(quiz).isNotNull()
+        assertThat(taxon).isEqualTo(quiz)
     }
 }

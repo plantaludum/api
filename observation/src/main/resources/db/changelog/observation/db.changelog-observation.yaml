@@ -246,3 +246,47 @@ databaseChangeLog:
               - column:
                   name: country
                   type: TEXT
+
+  # REF-01: taxon ids become Catalogue of Life ids (VARCHAR). The cached observations hold GBIF
+  # backbone keys that no longer point to the right taxa, so the cache and its refresh state are
+  # purged on every environment (acceptable only because the application is not deployed).
+  # taxon_media_refresh.taxon_id (the PK of the refresh state) changes type too: the refresh
+  # writes the same taxon ids.
+  # taxon_id is the exact taxon of the occurrence; species_taxon_id is its species, resolved by
+  # the taxon module at write time and NULL above the species rank. Reads by species and by exact
+  # taxon each use their (…, id) index, so a bounded read stops after N rows. No FK: the
+  # observation context does not couple to the taxon schema.
+  # Rollback: the previous types and index come back empty.
+  - changeSet:
+      id: observation-5-col-taxon-id
+      author: celestin.besson
+      changes:
+        - sql:
+            sql: TRUNCATE TABLE observation, observation_media, taxon_media_refresh;
+        - sql:
+            sql: ALTER TABLE observation ALTER COLUMN taxon_id TYPE VARCHAR(32);
+        - sql:
+            sql: ALTER TABLE taxon_media_refresh ALTER COLUMN taxon_id TYPE VARCHAR(32);
+        - sql:
+            sql: ALTER TABLE observation ADD COLUMN species_taxon_id VARCHAR(32);
+        - sql:
+            sql: DROP INDEX idx_observation_taxon_id;
+        - sql:
+            sql: CREATE INDEX idx_observation_taxon_id_id ON observation (taxon_id, id);
+        - sql:
+            sql: CREATE INDEX idx_observation_species_taxon_id_id ON observation (species_taxon_id, id);
+      rollback:
+        - sql:
+            sql: TRUNCATE TABLE observation, observation_media, taxon_media_refresh;
+        - sql:
+            sql: DROP INDEX idx_observation_species_taxon_id_id;
+        - sql:
+            sql: DROP INDEX idx_observation_taxon_id_id;
+        - sql:
+            sql: ALTER TABLE observation DROP COLUMN species_taxon_id;
+        - sql:
+            sql: ALTER TABLE taxon_media_refresh ALTER COLUMN taxon_id TYPE BIGINT USING taxon_id::bigint;
+        - sql:
+            sql: ALTER TABLE observation ALTER COLUMN taxon_id TYPE BIGINT USING taxon_id::bigint;
+        - sql:
+            sql: CREATE INDEX idx_observation_taxon_id ON observation (taxon_id);
