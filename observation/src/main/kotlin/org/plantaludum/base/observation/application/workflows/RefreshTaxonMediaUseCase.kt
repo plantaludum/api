@@ -125,7 +125,7 @@ internal class RefreshTaxonMediaUseCase(
       .take(missingSlots)
     val addedResult: Either<WorkflowError, List<Observation>> =
       if (newOnes.isEmpty()) Either.Right(emptyList())
-      else taxonResolutionPort.attachSpecies(newOnes).flatMap { observationEventPort.saveAll(it) }
+      else taxonResolutionPort.attachSpecies(newOnes, taxonId).flatMap { observationEventPort.saveAll(it) }
     addedResult.leftOrNull()?.let { error ->
       log.warn("Saving ${newOnes.size} refreshed observations failed for taxonId=$taxonId: ${error.message}")
       record(taxonId, now, RefreshOutcome.FAILED, 0, 0)
@@ -163,7 +163,7 @@ internal class RefreshTaxonMediaUseCase(
         notRefreshed++
         continue
       }
-      taxonResolutionPort.attachSpecies(listOf(refreshed)).flatMap { observationEventPort.refreshAll(it) }.leftOrNull()?.let { error ->
+      taxonResolutionPort.attachSpecies(listOf(refreshed), taxonId).flatMap { observationEventPort.refreshAll(it) }.leftOrNull()?.let { error ->
         log.warn("Refreshing observation ${old.gbifRef.gbifId} failed for taxonId=$taxonId: ${error.message}")
         record(taxonId, now, RefreshOutcome.FAILED, 0, 0)
         return failure(taxonId, cachedCount, error.message)

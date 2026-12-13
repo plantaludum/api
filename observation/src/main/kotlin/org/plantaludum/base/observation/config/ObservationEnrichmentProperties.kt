@@ -29,8 +29,11 @@ class ObservationEnrichmentProperties(
    * on demand, in the background, at a pace that keeps GBIF from blocking the server.
    */
   class DetailProperties(
-    /** false turns the read-through off: the detail serves the cache only. */
-    val enabled: Boolean = true,
+    /**
+     * Off by default (REF-01, Q10=B): the cache is filled by the GBIF occurrence import, and the
+     * detail serves the cache only. true restores the on-demand fill, with the same guards.
+     */
+    val enabled: Boolean = false,
     /**
      * Observations asked from GBIF for a taxon filled on demand. Higher than the CLI ceiling
      * ([MediaProperties.maxObservationsPerTaxon]) so that one fill gives a choice of images.

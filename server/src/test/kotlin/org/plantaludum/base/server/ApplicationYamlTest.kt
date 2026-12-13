@@ -47,7 +47,7 @@ class ApplicationYamlTest {
     assertThat(media["max-observations-per-taxon"]).isEqualTo(10)
 
     val detail = root.child("observation").child("enrichment").child("detail")
-    assertThat(detail["enabled"]).isEqualTo(true)
+    assertThat(detail["enabled"]).isEqualTo(false)
 
     assertThat(root.containsKey("taxon")).isFalse()
   }

@@ -12,6 +12,7 @@ import org.plantaludum.base.observation.domain.Location
 import org.plantaludum.base.observation.domain.MediaItem
 import org.plantaludum.base.observation.domain.MediaType
 import org.plantaludum.base.observation.domain.Observation
+import org.plantaludum.base.taxon.TaxonId
 import org.plantaludum.common.ext.withContextIO
 import org.plantaludum.common.types.ValidationErrors
 import org.plantaludum.common.workflow.ServerError
@@ -32,6 +33,7 @@ import java.time.LocalTime
  */
 internal class GbifOccurrenceClientAdapter(
     private val gbifClient: GbifClient,
+    private val checklistKey: String,
 ) : GbifOccurrenceClientPort {
 
     override suspend fun fetchObservations(taxonId: String, limit: Int, offset: Int): Either<WorkflowError, List<Observation>> =
@@ -40,6 +42,7 @@ internal class GbifOccurrenceClientAdapter(
                 val response = try {
                     gbifClient.occurrence.search.searchOccurrence(
                         taxonKey = listOf(taxonId),
+                        checklistKey = checklistKey,
                         mediaType = listOf("StillImage"),
                         // Server-side reuse filter: only pull occurrences whose license lets us
                         // re-display their images, so we never spend a fetch on media we'd drop.
@@ -74,8 +77,9 @@ internal class GbifOccurrenceClientAdapter(
             }
         }
 
-    private fun Occurrence.toObservation(taxonId: String): Observation? {
+    private fun Occurrence.toObservation(requestedTaxonId: String): Observation? {
         val gbifId = key ?: return null
+        val taxonId = exactTaxonId() ?: requestedTaxonId
         val images = media.orEmpty().mapNotNull { it.toMediaItem(taxonId, license) }
         if (images.isEmpty()) return null
 
@@ -136,6 +140,14 @@ internal class GbifOccurrenceClientAdapter(
         Occurrence.License.UNSUPPORTED -> LicenseType.ALL_RIGHTS_RESERVED
         Occurrence.License.UNSPECIFIED, null -> LicenseType.UNKNOWN
     }
+
+    /**
+     * The accepted taxon of the occurrence in the configured checklist, which can be below the
+     * requested one (a variety of a requested species). The top-level `taxonKey` fields of the
+     * record are backbone keys and are never used.
+     */
+    private fun Occurrence.exactTaxonId(): String? =
+        classifications?.get(checklistKey)?.acceptedUsage?.key?.trim()?.takeIf { TaxonId.isValid(it) }
 
     private fun String.toLocalDateOrNull(): LocalDate? = runCatching { LocalDate.parse(take(10)) }.getOrNull()
 

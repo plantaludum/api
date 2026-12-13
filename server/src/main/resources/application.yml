@@ -45,8 +45,8 @@ observation:
       max-observations-per-taxon: 10
     # Quiz detail read-through (EXP-04): species without images are filled from GBIF on demand.
     detail:
-      # false serves the detail from the cache only.
-      enabled: true
+      # Off since REF-01: the GBIF occurrence import fills the cache. true restores the fill.
+      enabled: false
       # Observations asked from GBIF per filled taxon; one fill gives a choice of images.
       top-up-target: 20
       # Fill a taxon that has fewer observations to show than this (1 = only taxa without images).

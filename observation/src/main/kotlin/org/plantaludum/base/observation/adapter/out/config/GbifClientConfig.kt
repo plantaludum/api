@@ -11,6 +11,12 @@ import org.springframework.context.annotation.Configuration
 @ConfigurationProperties(prefix = "observation.gbif")
 class GbifClientProperties(
   val baseUrl: String = GbifClient.PROD_BASE_URL,
+  /**
+   * GBIF dataset key of the checklist the taxon ids belong to: the Catalogue of Life. GBIF reads
+   * a `taxonKey` in this checklist only when the key is sent; without it, GBIF falls back to its
+   * obsolete backbone and finds nothing for a Catalogue of Life id.
+   */
+  val checklistKey: String = CATALOGUE_OF_LIFE_CHECKLIST,
   val connectTimeoutMillis: Long = 5_000,
   val requestTimeoutMillis: Long = 15_000,
 )
@@ -35,8 +41,12 @@ class GbifClientConfig {
 
   @Bean
   internal fun gbifOccurrenceClientAdapter(
-    // Qualified by name: the taxon module registers its own same-typed client, and resolving by
-    // parameter name alone would depend on Kotlin parameter metadata being available.
+    // Qualified by name so that injection does not depend on there being a single GbifClient bean
+    // in the composed application context.
     @Qualifier("gbifClient") gbifClient: GbifClient,
-  ): GbifOccurrenceClientAdapter = GbifOccurrenceClientAdapter(gbifClient)
+    properties: GbifClientProperties,
+  ): GbifOccurrenceClientAdapter = GbifOccurrenceClientAdapter(gbifClient, properties.checklistKey)
 }
+
+/** GBIF dataset key of the Catalogue of Life checklist. */
+const val CATALOGUE_OF_LIFE_CHECKLIST = "7ddf754f-d193-4cc9-b351-99906754a03b"

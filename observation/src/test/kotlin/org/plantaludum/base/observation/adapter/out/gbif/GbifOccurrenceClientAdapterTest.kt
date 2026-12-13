@@ -18,6 +18,8 @@ import org.plantaludum.base.observation.domain.MediaType
 import org.plantaludum.gbif.sdk.GbifClient
 import java.time.LocalTime
 
+private const val COL = "7ddf754f-d193-4cc9-b351-99906754a03b"
+
 class GbifOccurrenceClientAdapterTest {
 
   private fun adapterWithResponse(body: String, status: HttpStatusCode = HttpStatusCode.OK): GbifOccurrenceClientAdapter {
@@ -28,7 +30,7 @@ class GbifOccurrenceClientAdapterTest {
         headers = Headers.build { append(HttpHeaders.ContentType, "application/json") },
       )
     }
-    return GbifOccurrenceClientAdapter(GbifClient(engine = engine))
+    return GbifOccurrenceClientAdapter(GbifClient(engine = engine), COL)
   }
 
   @Test
@@ -237,7 +239,7 @@ class GbifOccurrenceClientAdapterTest {
     }
 
     runBlocking {
-      GbifOccurrenceClientAdapter(GbifClient(engine = engine))
+      GbifOccurrenceClientAdapter(GbifClient(engine = engine), COL)
         .fetchObservations(taxonId = "42", limit = 10, offset = 20)
     }
 
@@ -256,7 +258,7 @@ class GbifOccurrenceClientAdapterTest {
     }
 
     runBlocking {
-      GbifOccurrenceClientAdapter(GbifClient(engine = engine)).fetchObservations(taxonId = "42", limit = 10)
+      GbifOccurrenceClientAdapter(GbifClient(engine = engine), COL).fetchObservations(taxonId = "42", limit = 10)
     }
 
     assertThat(capturedUrl!!.parameters.getAll("license"))
@@ -335,5 +337,42 @@ class GbifOccurrenceClientAdapterTest {
 
     assertThat(observation.location.locality).isEqualTo("Comunidad de Madrid")
     assertThat(observation.gbifRef.sourceUrl).isNull()
+  }
+
+  @Test
+  fun `sends the Catalogue of Life id as taxonKey together with the checklist key`() {
+    runBlocking {
+      var query: io.ktor.http.Parameters? = null
+      val engine = MockEngine { request ->
+        query = request.url.parameters
+        respond("""{"count":0,"endOfRecords":true,"results":[]}""", HttpStatusCode.OK, Headers.build { append(HttpHeaders.ContentType, "application/json") })
+      }
+
+      GbifOccurrenceClientAdapter(GbifClient(engine = engine), COL).fetchObservations(taxonId = "3W7ZK", limit = 10)
+
+      assertThat(query!!.getAll("taxonKey")).isEqualTo(listOf("3W7ZK"))
+      assertThat(query!!["checklistKey"]).isEqualTo(COL)
+      assertThat(query!!.getAll("mediaType")).isEqualTo(listOf("StillImage"))
+    }
+  }
+
+  @Test
+  fun `the exact taxon is the accepted usage of the checklist classification, else the requested id`() {
+    val body = """
+      {"count": 2, "endOfRecords": true, "results": [
+        {"key": 1, "eventDate": "2024-05-01", "taxonKey": 3117424, "occurrenceStatus": "PRESENT", "license": "CC_BY_4_0",
+         "classifications": {
+           "$COL": {"usage": {"key": "OLDSYN"}, "acceptedUsage": {"key": "4QHKG-V"}},
+           "d7dddbf4-2cf0-4f39-9b2a-bb099caae36c": {"acceptedUsage": {"key": "3117424"}}
+         },
+         "media": [{"type": "StillImage", "identifier": "https://example.org/1.jpg"}]},
+        {"key": 2, "eventDate": "2024-05-01", "occurrenceStatus": "PRESENT", "license": "CC_BY_4_0",
+         "media": [{"type": "StillImage", "identifier": "https://example.org/2.jpg"}]}
+      ]}
+    """.trimIndent()
+
+    val observations = runBlocking { adapterWithResponse(body).fetchObservations(taxonId = "4QHKG", limit = 10) }.getOrNull()!!
+
+    assertThat(observations.map { it.taxonId.value }).isEqualTo(listOf("4QHKG-V", "4QHKG"))
   }
 }

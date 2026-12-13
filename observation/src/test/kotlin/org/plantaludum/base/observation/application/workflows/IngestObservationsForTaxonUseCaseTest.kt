@@ -162,4 +162,19 @@ class IngestObservationsForTaxonUseCaseTest {
       assertThat(store.ofTaxon("1")).isEqualTo(emptyList())
     }
   }
+
+  @Test
+  fun `an observation of a taxon unknown to the referential is attached to the requested taxon`() {
+    runBlocking {
+      val store = FakeObservationStore()
+      val gbif = FakeGbifOccurrenceClientPort(result = Either.Right(listOf(anObservation(gbifId = 1L, taxonId = "NOTINGESTED"))))
+      val useCase = IngestObservationsForTaxonUseCase(gbif, store, store, FakeTaxonResolutionPort(mapOf("SP1" to "SP1")))
+
+      useCase.execute(IngestObservationsForTaxonCommand(taxonId = "SP1", limit = 10))
+
+      val saved = store.ofTaxon("SP1").single()
+      assertThat(saved.taxonId.value).isEqualTo("SP1")
+      assertThat(saved.speciesTaxonId?.value).isEqualTo("SP1")
+    }
+  }
 }

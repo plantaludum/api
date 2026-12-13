@@ -53,6 +53,9 @@ internal sealed class Observation : ObservationFields {
     /** Same observation attached to [species], as resolved in the referential for [taxonId]. */
     abstract fun withSpecies(species: TaxonId?): Observation
 
+    /** Same observation re-attached to another exact taxon and its species. */
+    abstract fun withTaxa(taxon: TaxonId, species: TaxonId?): Observation
+
     /**
      * Same observation with the occurrence detail (time, place name, institution, source URL) of
      * [fresh], a newer copy of the same GBIF record. A value that [fresh] lacks keeps the stored
@@ -108,6 +111,9 @@ internal data class CachedObservation(private val data: ObservationData) : Obser
     override fun withMedia(media: List<MediaItem>): Observation = CachedObservation(data.copy(media = media))
 
     override fun withSpecies(species: TaxonId?): Observation = CachedObservation(data.copy(speciesTaxonId = species))
+
+    override fun withTaxa(taxon: TaxonId, species: TaxonId?): Observation =
+        CachedObservation(data.copy(taxonId = taxon, speciesTaxonId = species))
 
     override fun withOccurrenceDetail(fresh: Observation): Observation = CachedObservation(
         data.copy(

@@ -33,7 +33,7 @@ internal class IngestObservationsForTaxonUseCase(
         findObservationPort.findByGbifId(observation.gbifRef.gbifId).mapLeft { it.toApplicationError() }.bind() == null
       }
 
-      val attached = taxonResolutionPort.attachSpecies(newOnes).mapLeft { it.toApplicationError() }.bind()
+      val attached = taxonResolutionPort.attachSpecies(newOnes, command.taxonId).mapLeft { it.toApplicationError() }.bind()
       val saved = observationEventPort.saveAll(attached).mapLeft { it.toApplicationError() }.bind()
 
       ObservationsIngestedEvent(taxonId = command.taxonId, ingestedCount = saved.size)
