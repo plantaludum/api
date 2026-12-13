@@ -399,19 +399,19 @@
 
 ## Phase 8 — Chantier 8 : seeders, purge, `./enrich` (FR-011)
 
-- [ ] T503 [chantier-8] [api] **Seeders par nom canonique** : `quiz/.../adapter/out/persistence/seeders/DemoQuizzesSeeder.kt` (32 noms) et `EditorialQuizzesSeeder.kt` (8 noms, 3 quiz, type PROD) — **plus de `registerTaxon`**, plus de clés GBIF ni `GbifReferenceDtoIn`/`TaxonRefDtoIn` ; résolution via `TaxonApi.getTaxaByCanonicalNames` (**accepté, rang `species`**) ; un nom absent ou ambigu ⇒ échec explicite « lancer d'abord `./ingest coldp` » ; les noms FR manuscrits du seeder éditorial disparaissent (ceux du référentiel les remplacent ; *Hepatica nobilis* n'en a aucun : nom latin affiché).
+- [x] T503 [chantier-8] [api] **Seeders par nom canonique** : `quiz/.../adapter/out/persistence/seeders/DemoQuizzesSeeder.kt` (32 noms) et `EditorialQuizzesSeeder.kt` (8 noms, 3 quiz, type PROD) — **plus de `registerTaxon`**, plus de clés GBIF ni `GbifReferenceDtoIn`/`TaxonRefDtoIn` ; résolution via `TaxonApi.getTaxaByCanonicalNames` (**accepté, rang `species`**) ; un nom absent ou ambigu ⇒ échec explicite « lancer d'abord `./ingest coldp` » ; les noms FR manuscrits du seeder éditorial disparaissent (ceux du référentiel les remplacent ; *Hepatica nobilis* n'en a aucun : nom latin affiché).
   **Critère** : les 40 noms sont résolus de façon unique (40/40) contre un mini-référentiel de fixture ; aucun id GBIF dans les seeders.
   **Gate** : `mvn -pl quiz -am test`. *(plan §I ; FR-011 ; Q4=A)*
 
-- [ ] T504 [chantier-8] [api] **Tests de seeders** : fixtures d'un mini-référentiel (taxons + noms FR) ; cas 40/40, nom absent (message), nom ambigu (message), *Hepatica nobilis* sans nom FR ; `DemoQuizGamesSeeder` **inchangé** hors types (ids de quiz stables) — vérifier qu'il ne porte aucun id de taxon ; `SeedCliTest` adapté si nécessaire.
+- [x] T504 [chantier-8] [api] **Tests de seeders** : fixtures d'un mini-référentiel (taxons + noms FR) ; cas 40/40, nom absent (message), nom ambigu (message), *Hepatica nobilis* sans nom FR ; `DemoQuizGamesSeeder` **inchangé** hors types (ids de quiz stables) — vérifier qu'il ne porte aucun id de taxon ; `SeedCliTest` adapté si nécessaire.
   **Critère** : tests verts ; les ids de quiz de démo sont identiques à ceux d'avant (stabilité `seeder_history`).
   **Gate** : `mvn -pl quiz,server -am test`. *(plan §I/§Tests ; FR-011)*
 
-- [ ] T505 [chantier-8] [api] **`./enrich` adapté** : `EnrichCommand.kt` — `--taxon` en `String` ; `EnrichmentTargets` — cibles et compteurs adaptés (`taxa_without_observation`, `unlicensed_media`, `observations_without_detail` ; plus de vernaculaire) ; `PacedGbifOccurrenceClient` inchangé ; `EnrichCliTest` adapté ; la cible A reste restreinte aux taxons **enregistrés** (les ids 1..4 ne sont plus des règnes mais des ids COL arbitraires : vérifier la requête).
+- [x] T505 [chantier-8] [api] **`./enrich` adapté** : `EnrichCommand.kt` — `--taxon` en `String` ; `EnrichmentTargets` — cibles et compteurs adaptés (`taxa_without_observation`, `unlicensed_media`, `observations_without_detail` ; plus de vernaculaire) ; `PacedGbifOccurrenceClient` inchangé ; `EnrichCliTest` adapté ; la cible A reste restreinte aux taxons **enregistrés** (les ids 1..4 ne sont plus des règnes mais des ids COL arbitraires : vérifier la requête).
   **Critère** : `./enrich status` sur base pleine affiche des compteurs cohérents (SC-006) ; `--taxon 3W7ZK` fonctionne.
   **Gate** : `mvn -pl server -am test -Dtest=EnrichCliTest -Dsurefire.failIfNoSpecifiedTests=false`. *(plan §I/§B ; FR-004/FR-009)*
 
-- [ ] T506 [chantier-8] [api] **Ordre opérateur et purge** : consigner dans `docs/seeders.md` (et `docs/liquibase-notes.md` pour la partie migration) l'ordre : `mvn -N liquibase:update` → `./ingest coldp …` → `./seed up` (+ `--type prod`) → `./ingest gbif …` ; vérifier que la purge est **entièrement** faite par les migrations (aucune commande manuelle) ; noter la perte assumée des quiz créés à la main (🛑 T454) et des noms FR manuscrits.
+- [x] T506 [chantier-8] [api] **Ordre opérateur et purge** : consigner dans `docs/seeders.md` (et `docs/liquibase-notes.md` pour la partie migration) l'ordre : `mvn -N liquibase:update` → `./ingest coldp …` → `./seed up` (+ `--type prod`) → `./ingest gbif …` ; vérifier que la purge est **entièrement** faite par les migrations (aucune commande manuelle) ; noter la perte assumée des quiz créés à la main (🛑 T454) et des noms FR manuscrits.
   **Critère** : la doc décrit l'ordre exact ; aucune tâche manuelle de purge ne subsiste.
   **Gate** : lecture du diff. *(plan §I ; FR-011 ; Q4=A)*
 

@@ -37,6 +37,36 @@ boot logs:
 ./seed up -v --only quiz:demo-quizzes
 ```
 
+## Operator order on a database (REF-01)
+
+The quiz seeders resolve their species by canonical name in the Catalogue of Life
+referential, so the referential must be loaded before them, and the observation
+cache needs both:
+
+```
+mvn -N liquibase:update                                   # schema, and the REF-01 purge on an existing database
+./ingest coldp --path <ColDP directory>                   # taxon referential (docs/ingestion.md)
+./seed up                                                 # DEV seeders: demo quizzes and games
+./seed up --type prod                                     # PROD seeders: editorial quizzes
+./ingest gbif from-zip <download.zip>                     # observation cache (optional)
+```
+
+A quiz seeder fails before writing anything when one of its canonical names is
+missing from the referential or matches several accepted species, and lists them.
+
+On a database created before REF-01, the migrations do the whole purge; no
+manual command is needed:
+
+- `taxon-4` rebuilds the taxon tables with Catalogue of Life ids (taxa, names,
+  ancestors are lost, including hand-written French names);
+- `observation-5` empties the observation cache and its refresh state;
+- `quiz-7` empties quizzes, quiz species and pins, games and their errors,
+  progression and likes, including quizzes created by hand in the app;
+- `quiz-8` forgets the three quiz seeders in `seeder_history`, so `./seed up`
+  applies them again.
+
+Accounts, profiles and friendships are kept, and so is `user:demo-user-profiles`.
+
 ## Interactive shell
 
 `./seed shell` opens an interactive prompt (JLine). Type `up`, `down`,

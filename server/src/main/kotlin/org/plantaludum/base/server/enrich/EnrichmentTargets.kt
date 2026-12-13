@@ -36,7 +36,8 @@ class EnrichmentTargets(
     ).query { rs, _ -> rs.getString("state") to rs.getInt("n") }.list().toMap()
 
     /**
-     * A ∪ C ∪ D: registered taxa with a quiz species but no cached observation, taxa with an unknown media
+     * A ∪ C ∪ D: registered taxa with a quiz species but no cached observation (as exact taxon or
+     * as species, the rule the quiz detail reads with), taxa with an unknown media
      * licence, and taxa with an observation that has none of the occurrence details yet.
      */
     fun mediaTargets(): List<String> = jdbcClient.sql(
@@ -47,7 +48,7 @@ class EnrichmentTargets(
             select qs.taxon_id
               from quiz_species qs
               join taxon t on t.id = qs.taxon_id
-             where not exists (select 1 from observation o where o.taxon_id = qs.taxon_id)
+             where not exists (select 1 from observation o where o.taxon_id = qs.taxon_id or o.species_taxon_id = qs.taxon_id)
             union
             select o.taxon_id
               from observation o
@@ -70,11 +71,11 @@ class EnrichmentTargets(
         select
             (select count(*)
                from quiz_species qs
-              where not exists (select 1 from observation o where o.taxon_id = qs.taxon_id))
+              where not exists (select 1 from observation o where o.taxon_id = qs.taxon_id or o.species_taxon_id = qs.taxon_id))
                 as quiz_species_without_observation,
             (select count(distinct qs.taxon_id)
                from quiz_species qs
-              where not exists (select 1 from observation o where o.taxon_id = qs.taxon_id))
+              where not exists (select 1 from observation o where o.taxon_id = qs.taxon_id or o.species_taxon_id = qs.taxon_id))
                 as taxa_without_observation,
             (select count(*) from observation_media where license_type = 'UNKNOWN')
                 as media_with_unknown_licence,

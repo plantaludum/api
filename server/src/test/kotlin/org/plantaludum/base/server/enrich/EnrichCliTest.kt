@@ -176,4 +176,29 @@ class EnrichCliTest : SeederTestSupport() {
 
         assertThat(targets.mediaTargets().contains("99701")).isFalse()
     }
+
+    @Test
+    fun `a quiz species whose observations belong to its variety is not a media target`() {
+        seedTaxon(99801)
+        seedQuizSpecies("enrich-fixture-species", 99801)
+        seedObservation(99802, gbifId = 99_800_001, licence = "CC_BY")
+        jdbcClient.sql("update observation set species_taxon_id = '99801' where gbif_id = 99800001").update()
+
+        assertThat(targets.mediaTargets().contains("99801")).isFalse()
+    }
+
+    @Test
+    fun `media dry-run accepts a Catalogue of Life id`() {
+        val out = ByteArrayOutputStream()
+        val original = System.out
+        val exit = try {
+            System.setOut(PrintStream(out, true))
+            CommandLine(enrichCommand, factory).execute("media", "--dry-run", "--taxon", "3W7ZK")
+        } finally {
+            System.setOut(original)
+        }
+
+        assertThat(exit).isEqualTo(0)
+        assertThat(out.toString()).contains("WOULD_REFRESH taxon=3W7ZK")
+    }
 }

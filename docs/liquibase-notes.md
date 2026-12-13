@@ -437,3 +437,39 @@ afterwards.
 sequential scan at this size (0.05 ms, 20 buffers); with sequential scans
 disabled it uses `idx_observation_taxon_id` (bitmap index scan, 6 buffers). The
 index is there for the detail read path as the cache grows.
+
+## Catalogue of Life referential: `taxon-4..7`, `observation-5/6`, `quiz-7/8` (REF-01)
+
+Taxon ids become Catalogue of Life ids (`VARCHAR(32)`, e.g. `3W7ZK`). The stored
+GBIF backbone keys cannot be converted, so these changeSets are **destructive on
+every environment**; this is acceptable only because the application is not
+deployed.
+
+| ChangeSet | Change |
+|---|---|
+| `taxon-4-col-referential` | taxon tables rebuilt empty with `VARCHAR` ids and the ColDP columns |
+| `taxon-5-multilingual-names` | names in every language, several per language, one preferred |
+| `taxon-6-unaccent` | no-op marker: `plantaludum_unaccent` stays owned by `quiz-3`/`quiz-4` |
+| `taxon-7-search` | precomputed folded names and their trigram indexes |
+| `observation-5-col-taxon-id` | cache and refresh state emptied, `VARCHAR` ids, `species_taxon_id` |
+| `observation-6-slim` | columns no read uses dropped |
+| `quiz-7-col-taxon-id` | quizzes, species, pins, games, errors, progression and likes emptied, `VARCHAR` ids (label `ref01-purge`) |
+| `quiz-8-reset-quiz-seeders` | the three quiz seeders removed from `seeder_history` (label `ref01-purge`) |
+
+### Deployment order
+
+The previous code cannot read the new schema: stop the API,
+`mvn -N liquibase:update`, start the new one, then follow the operator order of
+`docs/seeders.md` (`./ingest coldp`, `./seed up`, `./seed up --type prod`,
+`./ingest gbif from-zip`). The purge needs no manual command. Accounts,
+profiles and friendships are kept.
+
+### Rollback
+
+Every rollback restores the previous structure **empty**. Roll back `taxon-7`
+before `quiz-4`: `quiz-4`'s rollback drops `plantaludum_unaccent` without
+`CASCADE` and fails while the `taxon-7` columns depend on it.
+
+`QuizEditorialMigrationTest` applies the quiz changelog with `!ref01-purge` to
+test the earlier changeSets on data the purge would erase.
+
