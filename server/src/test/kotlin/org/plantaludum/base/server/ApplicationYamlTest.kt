@@ -46,10 +46,9 @@ class ApplicationYamlTest {
     assertThat(media["failed-retry-ttl"]).isEqualTo("1h")
     assertThat(media["max-observations-per-taxon"]).isEqualTo(10)
 
-    val vernacular = root.child("taxon").child("enrichment").child("vernacular")
-    assertThat(vernacular["guard-ttl"]).isEqualTo("7d")
-    assertThat(vernacular["failed-retry-ttl"]).isEqualTo("1h")
-    assertThat(vernacular["top-up-enabled"]).isEqualTo(true)
-    assertThat(vernacular["top-up-max-taxa"]).isEqualTo(3)
+    val detail = root.child("observation").child("enrichment").child("detail")
+    assertThat(detail["enabled"]).isEqualTo(true)
+
+    assertThat(root.containsKey("taxon")).isFalse()
   }
 }

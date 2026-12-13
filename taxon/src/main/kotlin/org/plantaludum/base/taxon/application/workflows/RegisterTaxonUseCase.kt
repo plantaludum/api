@@ -4,10 +4,8 @@ import arrow.core.Either
 import arrow.core.raise.either
 import org.plantaludum.base.taxon.application.port.`in`.RegisterTaxonCommand
 import org.plantaludum.base.taxon.application.port.`in`.TaxonAlreadyExistError
-import org.plantaludum.base.taxon.application.port.`in`.TaxonDtoIn
 import org.plantaludum.base.taxon.application.port.`in`.TaxonRegisteredEvent
 import org.plantaludum.base.taxon.application.port.out.FindTaxonPort
-import org.plantaludum.base.taxon.application.port.out.GbifVernacularNamePort
 import org.plantaludum.base.taxon.application.port.out.ObservationIngestionPort
 import org.plantaludum.base.taxon.application.port.out.TaxonEventPort
 import org.plantaludum.base.taxon.domain.GbifReference
@@ -25,7 +23,6 @@ internal class RegisterTaxonUseCase(
   private val findTaxonPort: FindTaxonPort,
   private val taxonEventPort: TaxonEventPort,
   private val observationIngestionPort: ObservationIngestionPort,
-  private val gbifVernacularNamePort: GbifVernacularNamePort,
 ) {
   private val log by LoggerDelegate()
 
@@ -50,8 +47,7 @@ internal class RegisterTaxonUseCase(
         raise(TaxonAlreadyExistError("Taxon with GBIF usageKey ${dto.gbifReference.usageKey} already exists"))
       }
 
-      val enriched = dto.enrichVernacularName()
-      val toRegister = TaxonRegisteredEvent(taxonId = dto.gbifReference.usageKey, taxonDto = enriched)
+      val toRegister = TaxonRegisteredEvent(taxonId = dto.gbifReference.usageKey, taxonDto = dto)
       val registered = taxonEventPort.handle(toRegister).mapLeft { it.toApplicationError() }.bind()
 
       // Best-effort pre-warm: a failure here must not fail taxon registration itself.
@@ -61,20 +57,4 @@ internal class RegisterTaxonUseCase(
       registered
     }
 
-  /**
-   * Fills [TaxonDtoIn.vernacularName] from GBIF when the caller did not supply one. A supplied name
-   * is always kept and never triggers a call (seeds stay reproducible offline); a GBIF failure or a
-   * missing French name leaves the DTO untouched, so registration never fails because of GBIF.
-   */
-  private suspend fun TaxonDtoIn.enrichVernacularName(): TaxonDtoIn {
-    if (vernacularName != null) return this
-    val usageKey = gbifReference.usageKey
-    return gbifVernacularNamePort.findPreferredFrenchName(usageKey).fold(
-      { error ->
-        log.warn("GBIF vernacular enrichment failed for usageKey=$usageKey (taxon registered without a name): ${error.message}")
-        this
-      },
-      { name -> name?.let { copy(vernacularName = it) } ?: this },
-    )
-  }
 }

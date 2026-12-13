@@ -10,8 +10,8 @@ data class TaxonDtoIn(
     val lineage: List<TaxonRefDtoIn>,
     val gbifReference: GbifReferenceDtoIn,
     @get:Schema(
-        description = "French vernacular name. When omitted, registration best-effort enriches it " +
-            "from GBIF; when supplied it is kept as-is and no GBIF call is made.",
+        description = "French vernacular name, stored as the taxon's preferred French name. " +
+            "Registration never looks a name up.",
         nullable = true,
         example = "Coquelicot",
     )

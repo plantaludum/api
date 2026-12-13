@@ -1,7 +1,6 @@
 package org.plantaludum.base.taxon.config
 
 import org.plantaludum.base.taxon.adapter.out.persistence.TaxonPersistenceAdapter
-import org.plantaludum.base.taxon.adapter.out.persistence.TaxonEnrichmentStateAdapter
 import org.plantaludum.base.taxon.adapter.out.persistence.TaxonRepository
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
@@ -18,8 +17,4 @@ internal class TaxonPersistenceConfig {
     jdbcAggregateOperations: JdbcAggregateOperations,
     jdbcClient: JdbcClient,
   ): TaxonPersistenceAdapter = TaxonPersistenceAdapter(taxonRepository, jdbcAggregateOperations, jdbcClient)
-
-  @Bean
-  internal fun taxonEnrichmentStateAdapter(jdbcClient: JdbcClient): TaxonEnrichmentStateAdapter =
-    TaxonEnrichmentStateAdapter(jdbcClient)
 }

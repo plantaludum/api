@@ -14,7 +14,6 @@ import org.testcontainers.containers.PostgreSQLContainer
 @SpringBootTest(
     classes = [PlantaludumApplication::class, FakeSecurityConfig::class],
     webEnvironment = SpringBootTest.WebEnvironment.NONE,
-    properties = ["taxon.enrichment.vernacular.top-up-enabled=false"],
 )
 abstract class SeederTestSupport {
 

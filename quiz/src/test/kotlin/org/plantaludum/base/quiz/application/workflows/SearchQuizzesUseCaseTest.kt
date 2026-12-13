@@ -30,7 +30,6 @@ import org.plantaludum.base.taxon.application.port.`in`.GbifReferenceDtoOut
 import org.plantaludum.base.taxon.application.port.`in`.GetTaxaWithIdsQuery
 import org.plantaludum.base.taxon.application.port.`in`.GetTaxonWithIdQuery
 import org.plantaludum.base.taxon.application.port.`in`.RegisterTaxonCommand
-import org.plantaludum.base.taxon.application.port.`in`.RefreshTaxonVernacularNameCommand
 import org.plantaludum.base.taxon.application.port.`in`.TaxaRetrievedEvent
 import org.plantaludum.base.taxon.application.port.`in`.TaxonApi
 import org.plantaludum.base.taxon.application.port.`in`.TaxonDtoOut
@@ -104,7 +103,6 @@ private class FakeTaxonApi(private val taxa: Map<Long, TaxonDtoOut>) : TaxonApi 
         }
     override suspend fun getTaxonWithId(query: GetTaxonWithIdQuery) = TODO()
     override suspend fun registerTaxon(command: RegisterTaxonCommand) = TODO()
-    override suspend fun refreshTaxonVernacularName(command: RefreshTaxonVernacularNameCommand) = TODO()
 }
 
 // `failSearch`/`failLookup` simulate a mirror outage.

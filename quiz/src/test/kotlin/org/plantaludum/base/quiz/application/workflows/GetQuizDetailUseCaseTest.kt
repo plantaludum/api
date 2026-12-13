@@ -36,7 +36,6 @@ import org.plantaludum.base.taxon.application.port.`in`.ClassificationDtoOut
 import org.plantaludum.base.taxon.application.port.`in`.GbifReferenceDtoOut
 import org.plantaludum.base.taxon.application.port.`in`.GetTaxaWithIdsQuery
 import org.plantaludum.base.taxon.application.port.`in`.GetTaxonWithIdQuery
-import org.plantaludum.base.taxon.application.port.`in`.RefreshTaxonVernacularNameCommand
 import org.plantaludum.base.taxon.application.port.`in`.RegisterTaxonCommand
 import org.plantaludum.base.taxon.application.port.`in`.TaxaRetrievedEvent
 import org.plantaludum.base.taxon.application.port.`in`.TaxonApi
@@ -67,7 +66,6 @@ private class DetailTaxonApi(private val known: Set<Long>, private val failing: 
     else Either.Right(TaxaRetrievedEvent(query.taxonIds.filter { it in known }.associateWith { taxon(it) }))
   override suspend fun getTaxonWithId(query: GetTaxonWithIdQuery) = TODO()
   override suspend fun registerTaxon(command: RegisterTaxonCommand) = TODO()
-  override suspend fun refreshTaxonVernacularName(command: RefreshTaxonVernacularNameCommand) = TODO()
 }
 
 private fun taxon(id: Long) = TaxonDtoOut(

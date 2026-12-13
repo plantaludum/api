@@ -23,7 +23,6 @@ import org.plantaludum.base.taxon.application.port.`in`.ScientificNameDtoIn
 import org.plantaludum.base.taxon.application.port.`in`.TaxonDtoIn
 import org.plantaludum.base.taxon.application.port.`in`.TaxonRefDtoIn
 import org.plantaludum.base.taxon.application.port.`in`.TaxonRegisteredEvent
-import org.plantaludum.base.taxon.application.port.`in`.TaxonVernacularNameEnrichedEvent
 import org.plantaludum.base.taxon.application.port.out.TaxonSearchCriteria
 import org.plantaludum.base.taxon.domain.TaxonSearchTerm
 import org.plantaludum.common.application.pagination.PageQuery
@@ -53,10 +52,6 @@ internal class TestPersistenceConfig {
     jdbcAggregateOperations: JdbcAggregateOperations,
     jdbcClient: JdbcClient,
   ): TaxonPersistenceAdapter = TaxonPersistenceAdapter(taxonRepository, jdbcAggregateOperations, jdbcClient)
-
-  @Bean
-  fun taxonEnrichmentStateAdapter(jdbcClient: JdbcClient): TaxonEnrichmentStateAdapter =
-    TaxonEnrichmentStateAdapter(jdbcClient)
 }
 
 @Testcontainers
@@ -112,9 +107,6 @@ class TaxonPersistenceAdapterArrowContractTest {
 
   @Autowired
   private lateinit var taxonPersistenceAdapter: TaxonPersistenceAdapter
-
-  @Autowired
-  private lateinit var taxonEnrichmentStateAdapter: TaxonEnrichmentStateAdapter
 
   @Autowired
   private lateinit var jdbcClient: JdbcClient
@@ -183,61 +175,6 @@ class TaxonPersistenceAdapterArrowContractTest {
 
           val taxon = (taxonPersistenceAdapter.findById(usageKey) as Either.Right).value!!
           assertThat(taxon.vernacularNames).isEmpty()
-      }
-  }
-
-  @Test
-  fun `enrichment adds a French name without touching the ancestors`() {
-      runBlocking {
-          val usageKey = 3170051L
-          taxonPersistenceAdapter.handle(TaxonRegisteredEvent(taxonId = usageKey, taxonDto = taxonDtoInFixture(usageKey)))
-
-          val handled = taxonPersistenceAdapter.handle(
-              TaxonVernacularNameEnrichedEvent(taxonId = usageKey, vernacularName = "Barbe de capucin")
-          )
-          assertThat(handled.isRight()).isTrue()
-
-          val taxon = (taxonPersistenceAdapter.findById(usageKey) as Either.Right).value!!
-          assertThat(taxon.vernacularNames).hasSize(1)
-          assertThat(taxon.vernacularNames.first().name.value).isEqualTo("Barbe de capucin")
-          // The DTO carries two ranks; Spring Data JDBC deletes/reinserts children on update, so
-          // this asserts the ancestor collection survives the aggregate update.
-          assertThat(taxon.lineage.ancestors).hasSize(2)
-      }
-  }
-
-  @Test
-  fun `enrichment never overwrites an existing French name`() {
-      runBlocking {
-          val usageKey = 3170052L
-          taxonPersistenceAdapter.handle(
-              TaxonRegisteredEvent(taxonId = usageKey, taxonDto = taxonDtoInFixture(usageKey, vernacularName = "Chicorée sauvage"))
-          )
-
-          taxonPersistenceAdapter.handle(
-              TaxonVernacularNameEnrichedEvent(taxonId = usageKey, vernacularName = "Barbe de capucin")
-          )
-
-          val taxon = (taxonPersistenceAdapter.findById(usageKey) as Either.Right).value!!
-          assertThat(taxon.vernacularNames.single().name.value).isEqualTo("Chicorée sauvage")
-      }
-  }
-
-  @Test
-  fun `records and reads back the vernacular lookup state`() {
-      runBlocking {
-          val usageKey = 3170053L
-          taxonPersistenceAdapter.handle(TaxonRegisteredEvent(taxonId = usageKey, taxonDto = taxonDtoInFixture(usageKey)))
-          val at = java.time.Instant.parse("2026-11-30T10:00:00Z")
-
-          taxonEnrichmentStateAdapter.record(usageKey, at, org.plantaludum.common.enrichment.RefreshOutcome.NOTHING_AT_SOURCE)
-              .onLeft { throw AssertionError("record failed: ${it.message}") }
-          val attempt = taxonEnrichmentStateAdapter.find(usageKey)
-              .onLeft { throw AssertionError("find failed: ${it.message}") }
-              .getOrNull()!!
-
-          assertThat(attempt.at).isEqualTo(at)
-          assertThat(attempt.outcome).isEqualTo(org.plantaludum.common.enrichment.RefreshOutcome.NOTHING_AT_SOURCE)
       }
   }
 

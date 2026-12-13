@@ -4,8 +4,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import org.plantaludum.base.observation.application.port.`in`.ObservationApi
 import org.plantaludum.base.observation.application.port.`in`.RefreshTaxonMediaCommand
-import org.plantaludum.base.taxon.application.port.`in`.RefreshTaxonVernacularNameCommand
-import org.plantaludum.base.taxon.application.port.`in`.TaxonApi
 import org.plantaludum.common.enrichment.RefreshOutcome
 import org.springframework.context.annotation.Scope
 import org.springframework.stereotype.Component
@@ -17,20 +15,19 @@ import picocli.CommandLine.Spec
 import java.util.concurrent.Callable
 
 /**
- * One-shot operational CLI for the enrichment catch-up (chantiers A/B/C/D). Sibling of `seed`: same
+ * One-shot operational CLI for the media enrichment catch-up (chantiers A/C/D). Sibling of `seed`: same
  * quiet boot (`cli` / `cli-quiet` profiles), same jar wrapper, same "schema is already migrated"
  * prerequisite. Selection is SQL-only ([EnrichmentTargets]); every write goes through the module
- * APIs, so the guard, licence non-degradation and naming rules are the ones the application uses.
+ * APIs, so the guard and licence non-degradation rules are the ones the application uses.
  */
 @Component
 @Command(
     name = "enrich",
     mixinStandardHelpOptions = true,
-    description = ["Refresh taxon enrichment (media, licences, French vernacular names)."],
+    description = ["Refresh the observation media cache (media, licences, occurrence details)."],
     subcommands = [
         EnrichStatusCommand::class,
         EnrichMediaCommand::class,
-        EnrichVernacularCommand::class,
     ],
 )
 class EnrichCommand : Runnable {
@@ -38,7 +35,7 @@ class EnrichCommand : Runnable {
 
     override fun run() = throw ParameterException(
         spec.commandLine(),
-        "Missing subcommand (status|media|vernacular)",
+        "Missing subcommand (status|media)",
     )
 }
 
@@ -54,11 +51,9 @@ class EnrichStatusCommand(
         println("quiz_species_without_observation ${status.quizSpeciesWithoutObservation}")
         println("taxa_without_observation        ${status.taxaWithoutObservation}")
         println("media_with_unknown_licence      ${status.mediaWithUnknownLicence}")
-        println("taxa_without_french_name        ${status.taxaWithoutFrenchName}")
         println("observations_without_detail     ${status.observationsWithoutDetail}")
         println("observations_without_displayable_media ${status.observationsWithoutDisplayableMedia}")
         printStates("media_refresh_state", targets.mediaRefreshStates())
-        printStates("vernacular_lookup_state", targets.vernacularLookupStates())
         return 0
     }
 
@@ -136,65 +131,3 @@ class EnrichMediaCommand(
     }
 }
 
-@Component
-@Scope("prototype")
-@Command(
-    name = "vernacular",
-    description = ["Refresh French vernacular names from GBIF (chantier B)."],
-)
-class EnrichVernacularCommand(
-    private val taxonApi: TaxonApi,
-    private val targets: EnrichmentTargets,
-) : Callable<Int> {
-
-    @Option(names = ["--taxon"], description = ["Refresh a single taxon id (GBIF usage key)."])
-    var taxonId: Long? = null
-
-    @Option(names = ["--force"], description = ["Bypass the anti-retry guard (never overwrites an existing name)."])
-    var force: Boolean = false
-
-    @Option(names = ["--dry-run"], description = ["List targets without calling GBIF."])
-    var dryRun: Boolean = false
-
-    @Option(names = ["--limit"], description = ["Process at most N targets."])
-    var limit: Int? = null
-
-    @Option(names = ["--pause-ms"], defaultValue = "350", description = ["Pause between taxa (GBIF politeness)."])
-    var pauseMs: Long = 350
-
-    override fun call(): Int = runBlocking {
-        val ids = (taxonId?.let { listOf(it) } ?: targets.vernacularTargets()).let { all ->
-            limit?.let { all.take(it) } ?: all
-        }
-
-        if (ids.isEmpty()) {
-            println("No taxon to refresh.")
-            return@runBlocking 0
-        }
-        if (dryRun) {
-            ids.forEach { println("WOULD_REFRESH taxon=$it") }
-            println("dry-run: ${ids.size} vernacular target(s), no GBIF call")
-            return@runBlocking 0
-        }
-
-        var failures = 0
-        ids.forEachIndexed { index, id ->
-            taxonApi.refreshTaxonVernacularName(RefreshTaxonVernacularNameCommand(taxonId = id, force = force)).fold(
-                { error ->
-                    failures++
-                    println("FAILED taxon=$id error=${error.message}")
-                },
-                { event ->
-                    if (event.outcome == RefreshOutcome.FAILED) failures++
-                    println(
-                        "${event.outcome} taxon=$id name=${event.vernacularName ?: "-"}" +
-                            (event.detail?.let { " detail=$it" } ?: "")
-                    )
-                },
-            )
-            if (index < ids.lastIndex && pauseMs > 0) delay(pauseMs)
-        }
-        println("Summary: ${ids.size} vernacular target(s), $failures failure(s)")
-        if (failures > 0) 1 else 0
-    }
-}

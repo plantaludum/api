@@ -127,33 +127,10 @@ class EnrichCliTest : SeederTestSupport() {
     }
 
     @Test
-    fun `vernacular dry-run lists a single requested taxon without refreshing it`() {
-        seedTaxon(99401)
-        val out = ByteArrayOutputStream()
-        val original = System.out
-        val exit = try {
-            System.setOut(PrintStream(out, true))
-            CommandLine(enrichCommand, factory).execute("vernacular", "--dry-run", "--taxon", "99401")
-        } finally {
-            System.setOut(original)
-        }
+    fun `vernacular is not a subcommand`() {
+        val exit = CommandLine(enrichCommand, factory).execute("vernacular", "--dry-run")
 
-        assertThat(exit).isEqualTo(0)
-        assertThat(out.toString()).contains("WOULD_REFRESH taxon=99401")
-    }
-
-    @Test
-    fun `vernacular targets are the taxa without a French name`() {
-        seedTaxon(99301)
-        jdbcClient.sql(
-            "insert into taxon_vernacular_name (taxon_id, language, name, preferred) values (99301, 'fra', 'Test', true)"
-        ).update()
-        seedTaxon(99302)
-
-        val vernacularTargets = targets.vernacularTargets()
-
-        assertThat(vernacularTargets.contains(99301L)).isFalse()
-        assertThat(vernacularTargets.contains(99302L)).isTrue()
+        assertThat(exit).isEqualTo(CommandLine.ExitCode.USAGE)
     }
 
     @Test

@@ -7,8 +7,6 @@ import org.plantaludum.base.taxon.application.port.`in`.TaxonDtoIn
 import org.plantaludum.base.taxon.application.port.`in`.TaxonEvent
 import org.plantaludum.base.taxon.application.port.`in`.TaxonRegisteredEvent
 import org.plantaludum.base.taxon.application.port.`in`.TaxonRetrievedEvent
-import org.plantaludum.base.taxon.application.port.`in`.TaxonVernacularNameEnrichedEvent
-import org.plantaludum.base.taxon.application.port.`in`.TaxonVernacularNameRefreshedEvent
 import org.plantaludum.base.taxon.application.port.out.FindTaxonPort
 import org.plantaludum.base.taxon.application.port.out.TaxonSearchCriteria
 import org.plantaludum.base.taxon.application.port.out.TaxonEventPort
@@ -91,25 +89,6 @@ internal class TaxonPersistenceAdapter(
                 }
                 is TaxonRetrievedEvent -> raise(ServerError("TaxonRetrievedEvent is not a persistable event"))
                 is TaxaRetrievedEvent -> raise(ServerError("TaxaRetrievedEvent is not a persistable event"))
-                is TaxonVernacularNameRefreshedEvent -> raise(ServerError("TaxonVernacularNameRefreshedEvent is not a persistable event"))
-                is TaxonVernacularNameEnrichedEvent -> {
-                    val entity = workflowBoundary { taxonRepository.findById(event.taxonId).orElse(null) }
-                        ?: raise(ServerError("Taxon ${event.taxonId} not found for vernacular enrichment"))
-                    // Never overwrite an existing French name (editorial names included).
-                    if (entity.vernacularNames.any { it.language == VernacularName.FRENCH }) {
-                        return@either event as T
-                    }
-                    val updated = entity.copy(
-                        vernacularNames = entity.vernacularNames +
-                            TaxonVernacularNameRecord(
-                                language = VernacularName.FRENCH,
-                                name = event.vernacularName,
-                                preferred = true,
-                            )
-                    )
-                    workflowBoundary { jdbcAggregateOperations.update(updated) }
-                    event as T
-                }
             }
         }
     }

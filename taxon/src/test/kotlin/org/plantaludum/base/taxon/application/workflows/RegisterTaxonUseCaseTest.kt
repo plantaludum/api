@@ -3,7 +3,6 @@ package org.plantaludum.base.taxon.application.workflows
 import arrow.core.Either
 import arrow.core.raise.either
 import assertk.assertThat
-import assertk.assertions.isEmpty
 import assertk.assertions.isEqualTo
 import assertk.assertions.isInstanceOf
 import assertk.assertions.isNull
@@ -34,8 +33,7 @@ class RegisterTaxonUseCaseTest {
   private fun useCase(
     findTaxonPort: FakeFindTaxonPort = FakeFindTaxonPort(),
     observationIngestionPort: FakeObservationIngestionPort = FakeObservationIngestionPort(),
-    gbifVernacularNamePort: FakeGbifVernacularNamePort = FakeGbifVernacularNamePort(),
-  ) = RegisterTaxonUseCase(findTaxonPort, FakeTaxonEventPort(), observationIngestionPort, gbifVernacularNamePort)
+  ) = RegisterTaxonUseCase(findTaxonPort, FakeTaxonEventPort(), observationIngestionPort)
 
   @Test
   fun `registers a new taxon whose id is its gbif usage key`() {
@@ -119,71 +117,31 @@ class RegisterTaxonUseCaseTest {
   @Test
   fun `rejects a blank supplied vernacular name`() {
     runBlocking {
-      val gbif = FakeGbifVernacularNamePort(result = Either.Right("Coquelicot"))
-
-      val result = useCase(gbifVernacularNamePort = gbif)
-        .execute(RegisterTaxonCommand(dtoFixture(usageKey = 3170048L, vernacularName = "   ")))
+      val result = useCase().execute(RegisterTaxonCommand(dtoFixture(usageKey = 3170048L, vernacularName = "   ")))
 
       result.fold(
         { assertThat(it).isInstanceOf(ApplicationError.Validation::class) },
         { throw AssertionError("expected a validation error, got success") },
       )
-      assertThat(gbif.calls).isEmpty()
     }
   }
 
   @Test
-  fun `keeps a supplied vernacular name and never calls GBIF`() {
+  fun `keeps a supplied vernacular name`() {
     runBlocking {
-      val gbif = FakeGbifVernacularNamePort(result = Either.Right("should not be used"))
-
-      val result = useCase(gbifVernacularNamePort = gbif)
-        .execute(RegisterTaxonCommand(dtoFixture(usageKey = 3170048L, vernacularName = "Coquelicot")))
+      val result = useCase().execute(RegisterTaxonCommand(dtoFixture(usageKey = 3170048L, vernacularName = "Coquelicot")))
 
       result.fold(
         { throw AssertionError("expected success, got error $it") },
         { assertThat(it.taxonDto.vernacularName).isEqualTo("Coquelicot") },
       )
-      assertThat(gbif.calls).isEmpty()
     }
   }
 
   @Test
-  fun `enriches a missing vernacular name from GBIF`() {
+  fun `registers without a name when none is supplied`() {
     runBlocking {
-      val gbif = FakeGbifVernacularNamePort(result = Either.Right("Coquelicot"))
-
-      val result = useCase(gbifVernacularNamePort = gbif)
-        .execute(RegisterTaxonCommand(dtoFixture(usageKey = 3170048L)))
-
-      result.fold(
-        { throw AssertionError("expected success, got error $it") },
-        { assertThat(it.taxonDto.vernacularName).isEqualTo("Coquelicot") },
-      )
-      assertThat(gbif.calls).isEqualTo(listOf(3170048L))
-    }
-  }
-
-  @Test
-  fun `registers without a name when GBIF fails`() {
-    runBlocking {
-      val gbif = FakeGbifVernacularNamePort(result = Either.Left(ServerError("gbif timeout")))
-
-      val result = useCase(gbifVernacularNamePort = gbif)
-        .execute(RegisterTaxonCommand(dtoFixture(usageKey = 3170048L)))
-
-      result.fold(
-        { throw AssertionError("expected success, got error $it") },
-        { assertThat(it.taxonDto.vernacularName).isNull() },
-      )
-    }
-  }
-
-  @Test
-  fun `registers without a name when GBIF knows no French name`() {
-    runBlocking {
-      val result = useCase(gbifVernacularNamePort = FakeGbifVernacularNamePort(result = Either.Right(null)))
-        .execute(RegisterTaxonCommand(dtoFixture(usageKey = 3170048L)))
+      val result = useCase().execute(RegisterTaxonCommand(dtoFixture(usageKey = 3170048L)))
 
       result.fold(
         { throw AssertionError("expected success, got error $it") },

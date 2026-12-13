@@ -10,14 +10,12 @@ import org.plantaludum.base.taxon.application.port.`in`.TaxonDtoOut
 import org.plantaludum.base.taxon.application.port.`in`.TaxonNotFoundError
 import org.plantaludum.base.taxon.application.port.`in`.TaxonRetrievedEvent
 import org.plantaludum.base.taxon.application.port.out.FindTaxonPort
-import org.plantaludum.base.taxon.application.port.out.VernacularNameTopUp
 import org.plantaludum.base.taxon.domain.Taxon
 import org.plantaludum.base.taxon.domain.preferredFrench
 import org.plantaludum.common.application.error.ApplicationError
 
 internal class GetTaxonUseCase(
   private val findTaxonPort: FindTaxonPort,
-  private val vernacularNameTopUp: VernacularNameTopUp,
 ) {
   suspend fun execute(query: GetTaxonWithIdQuery): Either<ApplicationError, TaxonRetrievedEvent> =
     either {
@@ -30,14 +28,7 @@ internal class GetTaxonUseCase(
   suspend fun executeBatch(query: GetTaxaWithIdsQuery): Either<ApplicationError, TaxaRetrievedEvent> =
     either {
       val taxa = findTaxonPort.findByIds(query.taxonIds.distinct()).mapLeft { it.toApplicationError() }.bind()
-      val event = TaxaRetrievedEvent(taxa = taxa.associate { it.id.value to it.toDtoOut() })
-      // Read-path top-up (bounded, fire-and-forget): the response is already built, and the call
-      // returns immediately. Only taxa without a French name are proposed; the refresh use case's
-      // guard still decides whether GBIF is asked.
-      vernacularNameTopUp.requestRefresh(
-        taxa.filter { it.vernacularNames.preferredFrench() == null }.map { it.id.value }
-      )
-      event
+      TaxaRetrievedEvent(taxa = taxa.associate { it.id.value to it.toDtoOut() })
     }
 
   private fun Taxon.toDtoOut(): TaxonDtoOut = TaxonDtoOut(

@@ -20,8 +20,6 @@ class DependencyRuleTests {
       .incoming("in.web")
       .outgoing("out.persistence")
       .outgoing("out.module")
-      .outgoing("out.gbif")
-      .outgoing("out.async")
       .and()
 
       .withApplicationLayer("application")
@@ -91,6 +89,22 @@ class DependencyRuleTests {
       .should()
       .dependOnClassesThat()
       .haveFullyQualifiedName(ModuleApiRegistry::class.java.name)
+      .check(
+        ClassFileImporter()
+          .importPackages("org.plantaludum.base.$module..")
+      )
+  }
+
+  // Vernacular names come from the ingested referential only, so the taxon context has no GBIF
+  // client. A GBIF dependency here would bring back a lookup that bypasses the referential.
+  @Test
+  fun noDependencyOnGbif() {
+    noClasses()
+      .that()
+      .resideInAPackage("org.plantaludum.base.$module..")
+      .should()
+      .dependOnClassesThat()
+      .resideInAnyPackage("org.plantaludum.gbif..")
       .check(
         ClassFileImporter()
           .importPackages("org.plantaludum.base.$module..")
