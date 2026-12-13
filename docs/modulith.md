@@ -530,6 +530,26 @@ they live in the `taxon` module, not in `taxon-api`: no other module reads a sea
 and `taxon-api` stays free of `observation-api`. The search port (`SearchTaxaPort`) is
 internal to `taxon` and is not part of `TaxonApi`.
 
+### Example: bulk ingestion through `TaxonImportApi` and `ObservationImportApi` (REF-01)
+
+`./ingest` lives in `server`, which composes the modules and owns no data. It drives
+the two imports through contracts published in the `*-api` modules, like `./seed`
+and `./enrich`:
+
+- `TaxonImportApi` (`taxon-api`): `importColdp` loads the Catalogue of Life
+  referential;
+- `ObservationImportApi` (`observation-api`): count, request, follow and save a
+  GBIF download, then `importDwca`.
+
+The DWCA import needs the species of each occurrence's taxon. `observation` already
+depends on `taxon-api` and asks `TaxonApi.resolveObservationTaxa` through its own
+port (`TaxonResolutionPort`, adapter `TaxonResolutionAdapter` in
+`adapter.out.module`), the same call its other writes make: no new Maven edge. The
+staging tables and the `COPY` streams stay inside each module's
+`adapter.out.persistence`; the zip reader is the `adapter.out.dwca` adapter of
+`observation`, declared in its ArchUnit rules. Neither module reads the other's
+tables.
+
 ## Architectural Enforcement
 
 This architecture is only useful if it is hard to violate.

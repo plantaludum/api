@@ -149,8 +149,9 @@ other modules only through their `*-api` contracts.
 
 ## See also
 
+- `docs/ingestion.md` — `./ingest`, the bulk load of the taxon referential and
+  of the GBIF occurrences that the seeders and the app read.
 - `docs/enrichment.md` — `./enrich` maintenance CLI (media backfill, licence
-  repair, French vernacular names), its anti-retry guards and the read-path
-  vernacular top-up. Seeders create data; `./enrich` repairs data already in
-  the database.
+  repair) and its anti-retry guards. Seeders create data; `./enrich` repairs
+  data already in the database.
 

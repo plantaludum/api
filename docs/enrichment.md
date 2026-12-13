@@ -1,16 +1,17 @@
 # Enrichment catch-up (`./enrich`)
 
-Operational, one-shot maintenance for the three enrichment debts left by
-"enrichment only happens at registration":
+Operational, one-shot maintenance for the enrichment debts left by
+"enrichment only happens at registration". Since REF-01 the bulk data comes
+from `./ingest` (`docs/ingestion.md`); `./enrich` repairs what remains.
 
 | Chantier | Debt | What `./enrich` does |
 |---|---|---|
 | **A** | A quiz taxon with no cached observation has no preview image. | Adds missing observations (up to 10 per taxon) from GBIF. |
-| **B** | Taxa registered before `3c49ab8` never got a French vernacular name. | Looks the name up on GBIF, never overwrites an existing one. |
+| ~~B~~ | French vernacular names. | Removed by REF-01: the names come from the ColDP import, in every language. |
 | **C** | 417 media rows created before `5875934` kept `license_type = UNKNOWN`. | Re-parses cached media licences in the same GBIF pass as A. |
 
 A and C share one use case and one GBIF round trip per taxon, so they cannot
-diverge. B is a separate bounded context (`taxon`) with its own state.
+diverge.
 
 Nothing here is a scheduled job: there is no `@Scheduled` in this repository.
 A backfill is an execution, never committed data.
@@ -35,16 +36,14 @@ Then:
 ./enrich status                  # counters + last-outcome diagnostics
 ./enrich media --dry-run         # list A ∪ C targets, no GBIF call
 ./enrich media                   # backfill media + licences
-./enrich vernacular --dry-run    # list taxa without a French name
-./enrich vernacular              # backfill French names
 ```
 
-Options common to `media` and `vernacular`:
+`vernacular` is no longer a subcommand (REF-01). Options of `media`:
 
 | Option | Effect |
 |---|---|
-| `--taxon <id>` | Single taxon (GBIF usage key = taxon id). |
-| `--force` | Bypasses the anti-retry guard only. It never overwrites an existing vernacular name, and never degrades a known licence to UNKNOWN. |
+| `--taxon <id>` | Single taxon (Catalogue of Life id, e.g. `3W7ZK`). |
+| `--force` | Bypasses the anti-retry guard only. It never degrades a known licence to UNKNOWN. |
 | `--dry-run` | Prints `WOULD_REFRESH taxon=…`, performs no network call. |
 | `--limit <n>` | Processes at most N targets. |
 | `--pause-ms <n>` | Politeness pause between taxa (default 350 ms). |
@@ -54,22 +53,18 @@ The CLI exits `1` when at least one target ended `FAILED` (usable in cron).
 
 ## Anti-retry guard
 
-Both refreshes persist the **outcome** of the last attempt and apply one shared
-rule (`common.enrichment.RefreshGuard`):
+The media refresh persists the **outcome** of the last attempt and applies the
+shared rule `common.enrichment.RefreshGuard`:
 
 | Previous outcome | Retried after | Property |
 |---|---|---|
 | never attempted | immediately | — |
-| `NOTHING_AT_SOURCE` (vernacular) | **7 days** | `taxon.enrichment.vernacular.guard-ttl` |
-| `FAILED` (vernacular) | **1 hour** | `taxon.enrichment.vernacular.failed-retry-ttl` |
 | any non-failure outcome (media) | **30 days** | `observation.enrichment.media.guard-ttl` |
 | `FAILED` (media) | **1 hour** | `observation.enrichment.media.failed-retry-ttl` |
 
 A failure is retried far sooner than an empty answer: a GBIF outage must not
-hide a taxon for a month. State lives where the aggregate lives — columns
-`vernacular_lookup_at` / `vernacular_lookup_outcome` on `taxon`, table
-`taxon_media_refresh` for the observation cache. No schema is shared between
-modules.
+hide a taxon for a month. The state lives in the table `taxon_media_refresh`
+of the observation module.
 
 The defaults are also written in `server/src/main/resources/application.yml`;
 they can be changed without a code change.
@@ -81,7 +76,9 @@ Per taxon, in one GBIF pass:
 1. load the cached observations;
 2. check the guard (unless `--force`);
 3. page through GBIF (`limit` up to 300, at most 3 pages) with the same filters
-   as ingestion (`StillImage`, `CC0`/`CC_BY`/`CC_BY_NC`, `PRESENT`);
+   as ingestion (`StillImage`, `CC0`/`CC_BY`/`CC_BY_NC`, `PRESENT`), the
+   Catalogue of Life `taxonKey` and `checklistKey` (REF-01); each occurrence is
+   attached to its exact taxon and to its species, resolved by the taxon module;
 4. **unknown** observations with a reusable image are inserted, bounded by
    `observation.enrichment.media.max-observations-per-taxon` (default 10). The
    cache ceiling keeps `search` cheap: listings load a taxon's observation rows;
@@ -143,6 +140,10 @@ kingdoms), and the CLI must not cache observations for it.
 
 ## Quiz detail read-through (EXP-04)
 
+**Off by default since REF-01** (`enabled: false`): the cache is filled by
+`./ingest gbif`, and a species with nothing cached answers `UNAVAILABLE` without
+calling GBIF. When turned on, the rules below apply.
+
 `GET /api/v1/quizzes/{id}/detail` is the first read path that may call GBIF.
 `ObservationApi.getObservationsForTaxa` serves up to three observations per
 species (pinned first, then the cache by ascending id) and fills a species
@@ -165,7 +166,7 @@ that has nothing to show:
 
 | Property (`observation.enrichment.detail.*`) | Default |
 |---|---|
-| `enabled` (false = cache only) | `true` |
+| `enabled` (false = cache only) | `false` |
 | `top-up-target` | `20` |
 | `top-up-below` (1 = only species without any image; 3 = complete to 3) | `1` |
 | `wait-budget` | `4s` |
@@ -174,45 +175,16 @@ that has nothing to show:
 | `max-queue` | `50` |
 | `breaker-failures` / `breaker-cooldown` | `3` / `60s` |
 
-## Vernacular refresh (B)
-
-1. an existing French name wins immediately (`UP_TO_DATE`, no network call) —
-   **nothing is ever overwritten**, `--force` included;
-2. the guard decides whether a lookup is due;
-3. GBIF's `fra` name (preferred first) is persisted through
-   `TaxonVernacularNameEnrichedEvent`; the aggregate re-checks "no existing
-   French name" before writing;
-4. a GBIF failure is `FAILED` + 1-hour TTL, not an exception.
-
-### Read-path top-up (bounded, asynchronous)
-
-`GetTaxonUseCase.executeBatch` (the call behind quiz `search` and therefore the
-`feed`) builds its response first, then hands the taxa **without** a French name
-to a fire-and-forget top-up:
-
-- **bounded**: at most `taxon.enrichment.vernacular.top-up-max-taxa` (3) taxa
-  per request, at most 2 concurrent refreshes via a bounded dispatcher;
-- **single-flight**: a taxon already being refreshed is not scheduled twice;
-- **non-blocking**: `requestRefresh` only launches coroutines — the response is
-  already served;
-- **guard-aware**: it calls the use case without `force`, so the 7-day / 1-hour
-  TTLs still apply; a taxon answered `NOTHING_AT_SOURCE` yesterday is not asked
-  again;
-- **silent**: every error is logged and swallowed; a read must never fail
-  because of an opportunistic enrichment;
-- **vernacular only**: media are not refreshed from the read path.
-
-Disable it with `taxon.enrichment.vernacular.top-up-enabled: false`. The scope
-is cancelled when the application context closes.
-
 ## Selection and control SQL
 
 Targets (`EnrichmentTargets`, read-only):
 
 ```sql
--- A: taxa referenced by a quiz with no cached observation
+-- A: registered taxa referenced by a quiz with no cached observation, as exact taxon or as species
 select distinct qs.taxon_id from quiz_species qs
- where not exists (select 1 from observation o where o.taxon_id = qs.taxon_id);
+  join taxon t on t.id = qs.taxon_id
+ where not exists (select 1 from observation o
+                    where o.taxon_id = qs.taxon_id or o.species_taxon_id = qs.taxon_id);
 
 -- C: taxa with at least one media whose licence is unknown
 select distinct o.taxon_id from observation o
@@ -220,11 +192,6 @@ select distinct o.taxon_id from observation o
  where m.license_type = 'UNKNOWN';
 
 -- A ∪ C is what `enrich media` iterates.
-
--- B: taxa without a French name
-select t.id from taxon t
- where not exists (select 1 from taxon_vernacular_name v
-                    where v.taxon_id = t.id and v.language = 'fra');
 ```
 
 Control after a backfill:
@@ -232,17 +199,18 @@ Control after a backfill:
 ```sql
 -- expected 0
 select count(*) from quiz_species qs
- where not exists (select 1 from observation o where o.taxon_id = qs.taxon_id);
+ where not exists (select 1 from observation o
+                    where o.taxon_id = qs.taxon_id or o.species_taxon_id = qs.taxon_id);
 
 select license_type, count(*) from observation_media group by 1 order by 2 desc;
 
-select count(*) as rows, count(distinct taxon_id) as taxa from taxon_vernacular_name;
-
 select last_outcome, count(*) from taxon_media_refresh group by 1;
-select vernacular_lookup_outcome, count(*) from taxon group by 1;
 ```
 
 ## Backfill of 2026-11-30 (dev database)
+
+The two backfills below predate REF-01: their ids are GBIF backbone keys and
+their tables were purged by the REF-01 migrations. They are kept as a record.
 
 Before → after, on the seeded dev database:
 

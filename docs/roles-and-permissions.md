@@ -181,8 +181,8 @@ checked:
 
 - a name made of spaces only is accepted (only the empty name is rejected);
 - the name has no maximum length and does not have to be unique;
-- `taxonId` values are not checked against the `taxon` table, and `observationIds`
-  are not checked against observations.
+- `taxonId` values (Catalogue of Life ids, `String`) are not checked against the
+  `taxon` table, and `observationIds` are not checked against observations.
 
 **Visibility.** A `GLOBAL` quiz is visible to everyone (feed, search, detail). A
 `PRIVATE` quiz is visible to its author only: another caller does not find it in
@@ -206,17 +206,19 @@ The route has no `@PreAuthorize` and no `permitAll` line: the `/api/**`
 `.authenticated()` rule of `SecurityConfig` answers `401` to an anonymous call. The
 mobile app calls it from the quiz creation form only, where the user is signed in.
 
-**Matching.** `q` matches registered taxa only (no GBIF call): the canonical
+**Matching.** `q` matches taxa of the Catalogue of Life referential only (no GBIF
+call), and since REF-01 **species only** (`rank = 'species'`): the canonical
 scientific name, or any French vernacular name (`language = 'fra'`), as a substring,
-ignoring case and accents. `%` and `_` in `q` match literally. Results are sorted by
+ignoring case and accents. Ids are Catalogue of Life ids (`String`, e.g. `3W7ZK`). `%` and `_` in `q` match literally. Results are sorted by
 lower-cased canonical name, then id. A term without a match answers `200` with an
 empty page, never `404`.
 
 **Errors.** `400 VALIDATION_ERROR` when `q` has fewer than 2 characters after
 trimming, or when `excludeTaxonIds` holds more than 10 ids (10 is accepted, 11 is
-refused). A missing `q`, or an `excludeTaxonIds` value that is not a number, is
-refused by Spring before the controller: the status is `400`, but the body is
-Spring's default error body, not `ApplicationError`.
+refused), or when an `excludeTaxonIds` value is not a taxon id (1 to 32 characters
+among `0-9`, `A-Z` and `-`). A missing `q` is refused by Spring before the
+controller: the status is `400`, but the body is Spring's default error body, not
+`ApplicationError`.
 
 **Exclusion.** `excludeTaxonIds` (repeated parameter) removes taxa before pagination,
 so `totalElements` counts what remains. Unknown ids are ignored. The bound of 10
@@ -229,9 +231,10 @@ writes the cache; a taxon whose cache is cold has `previewMedia: null`, and a fa
 image lookup also gives `null` instead of an error. Warming the cache stays the job of
 `./enrich` and the admin ingestion endpoint.
 
-**Scale.** The search is a plain `LIKE` over `plantaludum_unaccent(lower(...))`
-without an index, sized for a catalogue of a few dozen taxa. Past about 10,000
-taxa, a dedicated change (trigram index or full-text search) should replace it.
+**Scale.** The search reads precomputed accent-folded names (`taxon-7-search`)
+served by trigram indexes. Measured on a referential of 709,792 taxa (406,467
+species): p95 52 ms for `pa`, 121 ms for `er`, under 1 ms for a term of 3
+characters or more (`specs/REF-01-…/tasks.md`, T487).
 
 ## Adding a new role
 

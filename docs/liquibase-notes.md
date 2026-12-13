@@ -464,6 +464,13 @@ The previous code cannot read the new schema: stop the API,
 `./ingest gbif from-zip`). The purge needs no manual command. Accounts,
 profiles and friendships are kept.
 
+### Foreign key around the type change (B-1)
+
+`taxon-4` drops `taxon_vernacular_name`'s foreign key to `taxon` before changing
+both `taxon_id` columns to `VARCHAR`, then adds it back: PostgreSQL refuses to
+change the type of a column on either side of a foreign key whose other side
+still has the old type, whatever the order.
+
 ### Rollback
 
 Every rollback restores the previous structure **empty**. Roll back `taxon-7`
