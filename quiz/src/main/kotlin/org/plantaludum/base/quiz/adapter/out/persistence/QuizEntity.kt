@@ -28,7 +28,7 @@ internal data class QuizEntity(
 @Table("quiz_species")
 internal data class QuizSpeciesRecord(
     @Id val id: Long? = null,
-    val taxonId: Long,
+    val taxonId: String,
     @MappedCollection(idColumn = "quiz_species_id")
     val observations: Set<QuizSpeciesObservationRecord> = emptySet(),
 )

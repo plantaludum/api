@@ -29,7 +29,7 @@ class PacedGbifOccurrenceClientTest {
 
         fun delegate(result: Either<WorkflowError, List<Observation>> = Either.Right(emptyList())) =
             object : GbifOccurrenceClientPort {
-                override suspend fun fetchObservations(taxonId: Long, limit: Int, offset: Int): Either<WorkflowError, List<Observation>> {
+                override suspend fun fetchObservations(taxonId: String, limit: Int, offset: Int): Either<WorkflowError, List<Observation>> {
                     maxActive = maxOf(maxActive, active.incrementAndGet())
                     starts += now
                     kotlinx.coroutines.yield()
@@ -47,7 +47,7 @@ class PacedGbifOccurrenceClientTest {
     fun `the first call does not wait`() {
       runBlocking {
           val time = FakeTime()
-          time.client(time.delegate()).fetchObservations(1L, 20)
+          time.client(time.delegate()).fetchObservations("1", 20)
           assertThat(time.pauses).isEqualTo(emptyList())
       }
     }
@@ -58,8 +58,8 @@ class PacedGbifOccurrenceClientTest {
           val time = FakeTime(callMillis = 100)
           val client = time.client(time.delegate())
 
-          client.fetchObservations(1L, 20)
-          client.fetchObservations(2L, 20)
+          client.fetchObservations("1", 20)
+          client.fetchObservations("2", 20)
 
           assertThat(time.pauses).containsExactly(350L)
           assertThat(time.starts[1] - (time.starts[0] + 100) >= 350).isTrue()
@@ -72,7 +72,7 @@ class PacedGbifOccurrenceClientTest {
           val time = FakeTime()
           val client = time.client(time.delegate())
 
-          coroutineScope { (1L..5L).map { async { client.fetchObservations(it, 20) } }.awaitAll() }
+          coroutineScope { (1..5).map { async { client.fetchObservations("$it", 20) } }.awaitAll() }
 
           assertThat(time.maxActive).isEqualTo(1)
           assertThat(time.pauses.size).isEqualTo(4)
@@ -85,8 +85,8 @@ class PacedGbifOccurrenceClientTest {
           val time = FakeTime()
           val client = time.client(time.delegate(Either.Left(ServerError("down"))))
 
-          val first = client.fetchObservations(1L, 20)
-          client.fetchObservations(2L, 20)
+          val first = client.fetchObservations("1", 20)
+          client.fetchObservations("2", 20)
 
           assertThat(first.isLeft()).isTrue()
           assertThat(time.pauses).containsExactly(350L)
@@ -98,7 +98,7 @@ class PacedGbifOccurrenceClientTest {
       runBlocking {
           val time = FakeTime()
           val client = time.client(time.delegate(), minInterval = 0)
-          repeat(3) { client.fetchObservations(1L, 20) }
+          repeat(3) { client.fetchObservations("1", 20) }
           assertThat(time.pauses).isEqualTo(emptyList())
       }
     }

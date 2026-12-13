@@ -12,7 +12,7 @@ import java.time.LocalTime
 class ObservationTest {
 
   private fun aStillImage(
-    taxonId: Long = 1L,
+    taxonId: String = "1",
     allowsReuse: Boolean = true,
     licenseType: LicenseType = if (allowsReuse) LicenseType.CC_BY else LicenseType.ALL_RIGHTS_RESERVED,
   ) = either {
@@ -33,7 +33,7 @@ class ObservationTest {
   ) = either {
     MediaItem.of(
       id = 1L,
-      taxonId = 1L,
+      taxonId = "1",
       type = MediaType.STILL_IMAGE,
       url = url,
       license = License(type = licenseType, rightsHolder = rightsHolder),
@@ -41,7 +41,7 @@ class ObservationTest {
     )
   }.getOrNull()!!
 
-  private fun anObservation(id: Long = 1L, taxonId: Long = 1L, media: List<MediaItem> = listOf(aStillImage(taxonId))) = either {
+  private fun anObservation(id: Long = 1L, taxonId: String = "1", media: List<MediaItem> = listOf(aStillImage(taxonId))) = either {
     CachedObservation.of(
       id = id,
       taxonId = taxonId,
@@ -100,7 +100,7 @@ class ObservationTest {
     val verified = either {
       CachedObservation.of(
         id = 1L,
-        taxonId = 1L,
+        taxonId = "1",
         gbifRef = GbifReference.of(gbifId = 42L),
         eventDate = LocalDate.of(2024, 5, 1),
         location = Location(),
@@ -142,7 +142,7 @@ class ObservationTest {
   ): Observation = either {
     CachedObservation.of(
       id = id,
-      taxonId = 1L,
+      taxonId = "1",
       gbifRef = GbifReference.of(gbifId = 42L, institutionCode = institutionCode, sourceUrl = sourceUrl),
       eventDate = LocalDate.of(2024, 5, 1),
       location = Location(countryCode = "FR", locality = locality),

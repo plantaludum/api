@@ -101,7 +101,7 @@ class ObservationPersistenceAdapterArrowContractTest {
   @Autowired
   private lateinit var jdbcClient: JdbcClient
 
-  private fun observationFixture(gbifId: Long, taxonId: Long = 1L) = either {
+  private fun observationFixture(gbifId: Long, taxonId: String = "1") = either {
     CachedObservation.of(
       id = 0L,
       taxonId = taxonId,
@@ -133,7 +133,7 @@ class ObservationPersistenceAdapterArrowContractTest {
   fun `saves observations and finds them by gbifId and taxonId`() {
     runBlocking {
       val gbifId = 9001L
-      val observation = observationFixture(gbifId = gbifId, taxonId = 501L)
+      val observation = observationFixture(gbifId = gbifId, taxonId = "501")
 
       val saved = observationPersistenceAdapter.saveAll(listOf(observation))
       assertThat(saved.isRight()).isTrue()
@@ -144,7 +144,7 @@ class ObservationPersistenceAdapterArrowContractTest {
       assertThat(byGbifId.isRight()).isTrue()
       assertThat((byGbifId as Either.Right).value?.id?.value).isEqualTo(savedObservation.id.value)
 
-      val byTaxonId = observationPersistenceAdapter.findByTaxonId(501L)
+      val byTaxonId = observationPersistenceAdapter.findByTaxonId("501")
       assertThat(byTaxonId.isRight()).isTrue()
       assertThat((byTaxonId as Either.Right).value).hasSize(1)
     }
@@ -153,7 +153,7 @@ class ObservationPersistenceAdapterArrowContractTest {
   @Test
   fun `findImagesByTaxonId filters to reusable licenses only when requested`() {
     runBlocking {
-      val taxonId = 502L
+      val taxonId = "502"
       observationPersistenceAdapter.saveAll(listOf(observationFixture(gbifId = 9002L, taxonId = taxonId)))
 
       val reusableOnly = observationPersistenceAdapter.findImagesByTaxonId(taxonId, limit = 10, reuse = MediaReusePolicy.REUSABLE_ONLY)
@@ -179,7 +179,7 @@ class ObservationPersistenceAdapterArrowContractTest {
   fun `refreshAll keeps the observation id and replaces its media rows`() {
     runBlocking {
       val gbifId = 9100L
-      val taxonId = 503L
+      val taxonId = "503"
       val saved = (observationPersistenceAdapter.saveAll(listOf(observationFixture(gbifId, taxonId))) as Either.Right).value.first()
 
       val refreshedMedia = listOf(
@@ -208,10 +208,10 @@ class ObservationPersistenceAdapterArrowContractTest {
   fun `records and reads back the media refresh attempt state`() {
     runBlocking {
       val at = java.time.Instant.parse("2026-11-30T10:00:00Z")
-      mediaRefreshStateAdapter.record(504L, at, RefreshOutcome.NOTHING_AT_SOURCE, 0, 2)
+      mediaRefreshStateAdapter.record("504", at, RefreshOutcome.NOTHING_AT_SOURCE, 0, 2)
         .onLeft { throw AssertionError("record failed: ${it.message}") }
 
-      val attempt = mediaRefreshStateAdapter.find(504L)
+      val attempt = mediaRefreshStateAdapter.find("504")
         .onLeft { throw AssertionError("find failed: ${it.message}") }
         .getOrNull()!!
 
@@ -224,12 +224,12 @@ class ObservationPersistenceAdapterArrowContractTest {
   fun `stores and reads back the occurrence detail`() {
     runBlocking {
       val gbifId = 9200L
-      val base = observationFixture(gbifId, taxonId = 505L)
+      val base = observationFixture(gbifId, taxonId = "505")
       val detailed = base.withOccurrenceDetail(
         either {
           CachedObservation.of(
             id = 0L,
-            taxonId = 505L,
+            taxonId = "505",
             gbifRef = GbifReference.of(gbifId, institutionCode = "iNaturalist", sourceUrl = "https://example.org/o/9200"),
             eventDate = LocalDate.of(2024, 5, 1),
             location = Location(locality = "Marroquina, 28030 Madrid, España"),
@@ -254,7 +254,7 @@ class ObservationPersistenceAdapterArrowContractTest {
   fun `an observation without detail is stored with null columns`() {
     runBlocking {
       val gbifId = 9201L
-      observationPersistenceAdapter.saveAll(listOf(observationFixture(gbifId, taxonId = 506L))).onLeft { throw AssertionError(it.message) }
+      observationPersistenceAdapter.saveAll(listOf(observationFixture(gbifId, taxonId = "506"))).onLeft { throw AssertionError(it.message) }
 
       val reread = (observationPersistenceAdapter.findByGbifId(gbifId) as Either.Right).value!!
       assertThat(reread.eventTime).isNull()
@@ -279,8 +279,8 @@ class ObservationPersistenceAdapterArrowContractTest {
   @Test
   fun `saveAll refuses a batch holding an observation without a displayable image and writes nothing`() {
     runBlocking {
-      val usable = observationFixture(gbifId = 9300L, taxonId = 507L)
-      val locked = withOnlyLockedMedia(observationFixture(gbifId = 9301L, taxonId = 507L))
+      val usable = observationFixture(gbifId = 9300L, taxonId = "507")
+      val locked = withOnlyLockedMedia(observationFixture(gbifId = 9301L, taxonId = "507"))
 
       val result = observationPersistenceAdapter.saveAll(listOf(usable, locked))
 
@@ -292,7 +292,7 @@ class ObservationPersistenceAdapterArrowContractTest {
   @Test
   fun `refreshAll refuses a rewrite that would leave an observation without a displayable image`() {
     runBlocking {
-      val saved = (observationPersistenceAdapter.saveAll(listOf(observationFixture(9302L, 508L))) as Either.Right).value.first()
+      val saved = (observationPersistenceAdapter.saveAll(listOf(observationFixture(9302L, "508"))) as Either.Right).value.first()
 
       val result = observationPersistenceAdapter.refreshAll(listOf(withOnlyLockedMedia(saved)))
 
@@ -306,11 +306,11 @@ class ObservationPersistenceAdapterArrowContractTest {
   fun `a stored row without a displayable image stays readable and untouched`() {
     runBlocking {
       // Rows such as observation 201 predate the rule: they are read like any other row.
-      val saved = (observationPersistenceAdapter.saveAll(listOf(observationFixture(9303L, 509L))) as Either.Right).value.first()
+      val saved = (observationPersistenceAdapter.saveAll(listOf(observationFixture(9303L, "509"))) as Either.Right).value.first()
       jdbcClient.sql("update observation_media set license_type = 'ALL_RIGHTS_RESERVED' where observation_id = :id")
         .param("id", saved.id.value).update()
 
-      val reread = (observationPersistenceAdapter.findByTaxonId(509L) as Either.Right).value.single()
+      val reread = (observationPersistenceAdapter.findByTaxonId("509") as Either.Right).value.single()
       assertThat(reread.id.value).isEqualTo(saved.id.value)
       assertThat(reread.hasUsableMedia()).isEqualTo(false)
     }

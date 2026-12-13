@@ -99,7 +99,7 @@ internal class RefreshTaxonMediaUseCase(
     }
 
   private suspend fun applyRefresh(
-    taxonId: Long,
+    taxonId: String,
     cached: List<Observation>,
     fetched: List<Observation>,
     now: Instant,
@@ -239,7 +239,7 @@ internal class RefreshTaxonMediaUseCase(
     ).joinToString("|")
 
   private suspend fun record(
-    taxonId: Long,
+    taxonId: String,
     at: Instant,
     outcome: RefreshOutcome,
     observationsAdded: Int,
@@ -249,7 +249,7 @@ internal class RefreshTaxonMediaUseCase(
       .onLeft { log.warn("Could not record media refresh state for taxonId=$taxonId: ${it.message}") }
   }
 
-  private fun failure(taxonId: Long, cachedCount: Int, detail: String) = TaxonMediaRefreshedEvent(
+  private fun failure(taxonId: String, cachedCount: Int, detail: String) = TaxonMediaRefreshedEvent(
     taxonId = taxonId,
     outcome = RefreshOutcome.FAILED,
     mediaNotRefreshed = cachedCount,

@@ -72,7 +72,7 @@ internal sealed class Observation : ObservationFields {
         context(_: Raise<ValidationErrors>)
         fun newObservationData(
             id: Long,
-            taxonId: Long,
+            taxonId: String,
             gbifRef: GbifReference,
             eventDate: LocalDate,
             recordedBy: String?,
@@ -115,7 +115,7 @@ internal data class CachedObservation(private val data: ObservationData) : Obser
         context(_: Raise<ValidationErrors>)
         fun of(
             id: Long,
-            taxonId: Long,
+            taxonId: String,
             gbifRef: GbifReference,
             eventDate: LocalDate,
             location: Location,

@@ -5,6 +5,7 @@ import arrow.core.nonEmptyListOf
 import arrow.core.raise.either
 import arrow.core.raise.ensure
 import org.plantaludum.base.observation.application.port.`in`.MediaDtoOut
+import org.plantaludum.base.taxon.TaxonId
 import org.plantaludum.base.taxon.application.port.`in`.MAX_EXCLUDED_TAXA
 import org.plantaludum.base.taxon.application.port.`in`.SearchTaxaPort
 import org.plantaludum.base.taxon.application.port.`in`.SearchTaxaQuery
@@ -33,18 +34,18 @@ internal class SearchTaxaUseCase(
 
   override suspend fun searchTaxa(query: SearchTaxaQuery): Either<ApplicationError, TaxaSearchedEvent> = either {
     val term = either<ValidationErrors, TaxonSearchTerm> { TaxonSearchTerm.of(query.term) }
-    val excluded = either<ValidationErrors, Set<Long>> {
+    val excluded = either<ValidationErrors, Set<TaxonId>> {
       ensure(query.excludedTaxonIds.size <= MAX_EXCLUDED_TAXA) {
         nonEmptyListOf(ValidationError("At most $MAX_EXCLUDED_TAXA taxa can be excluded, got ${query.excludedTaxonIds.size}"))
       }
-      query.excludedTaxonIds
+      query.excludedTaxonIds.map { TaxonId.of(it) }.toSet()
     }
     val criteria = Either.zipOrAccumulate({ a, b -> a + b }, term, excluded) { validTerm, ids ->
       TaxonSearchCriteria(validTerm, ids, query.page)
     }.mapLeft { errors -> ApplicationError.Validation(message = errors.toErrStrings().joinToString("; ")) }.bind()
 
     val page = findTaxonPort.search(criteria).mapLeft { it.toApplicationError() }.bind()
-    val previews = previewsFor(page.items.map { it.id.value })
+    val previews = previewsFor(page.items.map { it.id })
     TaxaSearchedEvent(
       TaxonSearchPageDtoOut(
         items = page.items.map { it.toSearchDtoOut(previews[it.id.value]) },
@@ -59,7 +60,7 @@ internal class SearchTaxaUseCase(
   // A search stays useful without photos, so a failing image lookup degrades to cards without
   // images instead of failing the request. The preview is the first image of the quiz detail
   // selection, so a species shows the same photo in the search and first in a quiz detail.
-  private suspend fun previewsFor(taxonIds: List<Long>): Map<Long, MediaDtoOut> {
+  private suspend fun previewsFor(taxonIds: List<TaxonId>): Map<String, MediaDtoOut> {
     if (taxonIds.isEmpty()) return emptyMap()
     return taxonMediaPort.cachedImagesFor(taxonIds, perTaxon = 1).fold(
       { error ->

@@ -9,10 +9,22 @@ import org.plantaludum.common.usecase.Command
 import org.plantaludum.common.usecase.Query
 
 // Inputs
-data class GetTaxonWithIdQuery(val taxonId: Long): Query
+data class GetTaxonWithIdQuery(val taxonId: String): Query
 
 /** Batch counterpart of [GetTaxonWithIdQuery]; unknown ids are simply absent from the result. */
-data class GetTaxaWithIdsQuery(val taxonIds: List<Long>): Query
+data class GetTaxaWithIdsQuery(val taxonIds: List<String>): Query
+
+/**
+ * Accepted species whose canonical name is one of [names], matched exactly. A name absent from the
+ * result is unknown; a name with several taxa is ambiguous and the caller decides what to do.
+ */
+data class GetTaxaByCanonicalNamesQuery(val names: List<String>): Query
+
+/**
+ * The species of each taxon in [taxonIds]: the taxon itself when it is a species, else its closest
+ * species ancestor. Used to attach an observation to its species as well as to its exact taxon.
+ */
+data class ResolveObservationTaxaQuery(val taxonIds: List<String>): Query
 
 data class RegisterTaxonCommand(
     val taxonDto: TaxonDtoIn
@@ -26,11 +38,24 @@ data class TaxonRetrievedEvent(
 ): AppEvent(), TaxonEvent
 
 data class TaxaRetrievedEvent(
-    val taxa: Map<Long, TaxonDtoOut>
+    val taxa: Map<String, TaxonDtoOut>
+): AppEvent(), TaxonEvent
+
+/** Every requested name is a key; its list is empty when no accepted species has that name. */
+data class TaxaByCanonicalNameRetrievedEvent(
+    val byName: Map<String, List<TaxonDtoOut>>
+): AppEvent(), TaxonEvent
+
+/**
+ * Unknown taxon ids are absent from [speciesByTaxon]. The value is null when the taxon is above
+ * the species rank, or when no species ancestor is in the referential.
+ */
+data class ObservationTaxaResolvedEvent(
+    val speciesByTaxon: Map<String, String?>
 ): AppEvent(), TaxonEvent
 
 data class TaxonRegisteredEvent(
-    val taxonId: Long,
+    val taxonId: String,
     val taxonDto: TaxonDtoIn
 ): AppEvent(), TaxonEvent
 
@@ -54,4 +79,6 @@ interface TaxonApi {
     suspend fun getTaxonWithId(query: GetTaxonWithIdQuery): Either<ApplicationError, TaxonRetrievedEvent>
     suspend fun getTaxaWithIds(query: GetTaxaWithIdsQuery): Either<ApplicationError, TaxaRetrievedEvent>
     suspend fun registerTaxon(command: RegisterTaxonCommand): Either<ApplicationError, TaxonRegisteredEvent>
+    suspend fun getTaxaByCanonicalNames(query: GetTaxaByCanonicalNamesQuery): Either<ApplicationError, TaxaByCanonicalNameRetrievedEvent>
+    suspend fun resolveObservationTaxa(query: ResolveObservationTaxaQuery): Either<ApplicationError, ObservationTaxaResolvedEvent>
 }

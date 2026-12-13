@@ -54,7 +54,7 @@ class ObservationController(
   )
   @GetMapping(V1ObservationPaths.GET_IMAGES)
   suspend fun getImages(
-    @Parameter(description = "Taxon id (GBIF usage key).", example = "5386231") @PathVariable taxonId: Long,
+    @Parameter(description = "Catalogue of Life id of the taxon.", example = "3W7ZK") @PathVariable taxonId: String,
     @Parameter(description = "Maximum number of images to return.", example = "12")
     @RequestParam(defaultValue = "12") limit: Int,
   ): ResponseEntity<*> =
@@ -80,7 +80,7 @@ class ObservationController(
   @PostMapping(V1ObservationPaths.INGEST_OBSERVATIONS)
   @PreAuthorize(HasRole.ADMIN)
   suspend fun ingest(
-    @Parameter(description = "Taxon id (GBIF usage key).", example = "5386231") @PathVariable taxonId: Long,
+    @Parameter(description = "Catalogue of Life id of the taxon.", example = "3W7ZK") @PathVariable taxonId: String,
     @Parameter(description = "Maximum number of observations to ingest.", example = "10")
     @RequestParam(defaultValue = "10") limit: Int,
   ): ResponseEntity<*> =

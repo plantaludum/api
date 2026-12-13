@@ -47,14 +47,14 @@ class QuizSearchControllerTest {
 
             val response = controller.search(
                 user = null, name = "flore", visibility = "GLOBAL", type = null, author = null,
-                taxonId = 42L, createdAfter = null, createdBefore = null,
+                taxonId = "42", createdAfter = null, createdBefore = null,
                 sort = QuizSortField.NAME, direction = SortDirection.ASC,
                 page = 1, size = 500, includeTaxonPreview = true, includeTaxon = true,
             )
 
             assertThat(captured!!.callerId).isEqualTo(null)
             assertThat(captured!!.name).isEqualTo("flore")
-            assertThat(captured!!.taxonId).isEqualTo(42L)
+            assertThat(captured!!.taxonId).isEqualTo("42")
             assertThat(captured!!.includeTaxonPreview).isEqualTo(true)
             assertThat(captured!!.includeTaxon).isEqualTo(true)
             assertThat(captured!!.page.safeSize).isEqualTo(100) // clamped

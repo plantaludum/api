@@ -24,7 +24,7 @@ class GetCachedImagesForTaxaUseCaseTest {
 
   private fun observation(
     id: Long,
-    taxonId: Long,
+    taxonId: String,
     license: LicenseType = LicenseType.CC_BY,
     type: MediaType = MediaType.STILL_IMAGE,
   ): Observation = either {
@@ -41,47 +41,47 @@ class GetCachedImagesForTaxaUseCaseTest {
 
   @Test
   fun `at most three images per taxon, by ascending observation id`() {
-    val store = FakeObservationStore().apply { listOf(5L, 2L, 4L, 1L, 3L).forEach { seed(observation(it, 1L)) } }
+    val store = FakeObservationStore().apply { listOf(5L, 2L, 4L, 1L, 3L).forEach { seed(observation(it, "1")) } }
 
-    val images = run(store, GetCachedImagesForTaxaQuery(listOf(1L)))
+    val images = run(store, GetCachedImagesForTaxaQuery(listOf("1")))
 
-    assertThat(images.getValue(1L).map { it.url })
+    assertThat(images.getValue("1").map { it.url })
       .containsExactly("https://example.org/1.jpg", "https://example.org/2.jpg", "https://example.org/3.jpg")
   }
 
   @Test
   fun `a taxon with fewer images gets all of them, a taxon without any is absent`() {
     val store = FakeObservationStore().apply {
-      seed(observation(1, 1L))
-      seed(observation(2, 2L))
-      seed(observation(3, 2L))
+      seed(observation(1, "1"))
+      seed(observation(2, "2"))
+      seed(observation(3, "2"))
     }
 
-    val images = run(store, GetCachedImagesForTaxaQuery(listOf(1L, 2L, 3L)))
+    val images = run(store, GetCachedImagesForTaxaQuery(listOf("1", "2", "3")))
 
-    assertThat(images.getValue(1L).size).isEqualTo(1)
-    assertThat(images.getValue(2L).size).isEqualTo(2)
-    assertThat(images).doesNotContainKey(3L)
+    assertThat(images.getValue("1").size).isEqualTo(1)
+    assertThat(images.getValue("2").size).isEqualTo(2)
+    assertThat(images).doesNotContainKey("3")
   }
 
   @Test
   fun `media the app may not show are left out`() {
     val store = FakeObservationStore().apply {
-      seed(observation(1, 1L, license = LicenseType.ALL_RIGHTS_RESERVED))
-      seed(observation(2, 1L, type = MediaType.SOUND))
-      seed(observation(3, 1L))
+      seed(observation(1, "1", license = LicenseType.ALL_RIGHTS_RESERVED))
+      seed(observation(2, "1", type = MediaType.SOUND))
+      seed(observation(3, "1"))
     }
 
-    val images = run(store, GetCachedImagesForTaxaQuery(listOf(1L)))
+    val images = run(store, GetCachedImagesForTaxaQuery(listOf("1")))
 
-    assertThat(images.getValue(1L).map { it.url }).containsExactly("https://example.org/3.jpg")
+    assertThat(images.getValue("1").map { it.url }).containsExactly("https://example.org/3.jpg")
   }
 
   @Test
   fun `reads the cache in one batch query and never writes it`() {
-    val store = FakeObservationStore().apply { seed(observation(1, 1L)); seed(observation(2, 2L)) }
+    val store = FakeObservationStore().apply { seed(observation(1, "1")); seed(observation(2, "2")) }
 
-    run(store, GetCachedImagesForTaxaQuery(listOf(1L, 2L)))
+    run(store, GetCachedImagesForTaxaQuery(listOf("1", "2")))
 
     assertThat(store.findByTaxonIdsCalls).isEqualTo(1)
     assertThat(store.refreshAllCalls).isEqualTo(0)

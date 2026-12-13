@@ -30,7 +30,7 @@ import java.time.LocalTime
 
 class GetObservationsForTaxaUseCaseTest {
 
-  private fun observation(id: Long, taxonId: Long) = either {
+  private fun observation(id: Long, taxonId: String) = either {
     CachedObservation.of(
       id = id, taxonId = taxonId, gbifRef = GbifReference.of(gbifId = 5000 + id, institutionCode = "iNaturalist", sourceUrl = "https://example.org/o/$id"),
       eventDate = LocalDate.of(2021, 5, 21), location = Location(countryCode = "ES", locality = "Madrid"),
@@ -45,26 +45,26 @@ class GetObservationsForTaxaUseCaseTest {
    */
   private class FakeFill(
     private val store: FakeObservationStore,
-    private val fillWith: Map<Long, List<Observation>> = emptyMap(),
+    private val fillWith: Map<String, List<Observation>> = emptyMap(),
     private val autoFill: Boolean = true,
     private val result: MediaFillResult = MediaFillResult.Filled(RefreshOutcome.REFRESHED),
   ) : MediaFillPort {
-    val requested = mutableListOf<Long>()
-    private val open = mutableMapOf<Long, CompletableDeferred<MediaFillResult>>()
+    val requested = mutableListOf<String>()
+    private val open = mutableMapOf<String, CompletableDeferred<MediaFillResult>>()
 
-    override fun request(taxonIds: List<Long>): Map<Long, Deferred<MediaFillResult>> = taxonIds.associateWith { taxonId ->
+    override fun request(taxonIds: List<String>): Map<String, Deferred<MediaFillResult>> = taxonIds.associateWith { taxonId ->
       requested += taxonId
       open.getOrPut(taxonId) {
         CompletableDeferred<MediaFillResult>().also { if (autoFill) { fill(taxonId); it.complete(result) } }
       }
     }
 
-    fun complete(taxonId: Long) {
+    fun complete(taxonId: String) {
       fill(taxonId)
       open.getValue(taxonId).complete(result)
     }
 
-    private fun fill(taxonId: Long) = fillWith[taxonId].orEmpty().forEach(store::seed)
+    private fun fill(taxonId: String) = fillWith[taxonId].orEmpty().forEach(store::seed)
   }
 
   private fun useCase(store: FakeObservationStore, fill: MediaFillPort, enabled: Boolean = true, waitBudget: Duration = Duration.ofMillis(200)) =
@@ -75,21 +75,21 @@ class GetObservationsForTaxaUseCaseTest {
 
   @Test
   fun `a warm taxon is READY with at most three observations and no fill`() {
-    val store = FakeObservationStore().apply { (1L..5L).forEach { seed(observation(it, 1L)) } }
+    val store = FakeObservationStore().apply { (1L..5L).forEach { seed(observation(it, "1")) } }
     val fill = FakeFill(store)
 
-    val result = run(useCase(store, fill), GetObservationsForTaxaQuery(listOf(1L), fetchableTaxonIds = setOf(1L)))
+    val result = run(useCase(store, fill), GetObservationsForTaxaQuery(listOf("1"), fetchableTaxonIds = setOf("1")))
 
-    assertThat(result.getValue(1L).status).isEqualTo(ObservationsAvailability.READY)
-    assertThat(result.getValue(1L).observations.map { it.id }).containsExactly(1L, 2L, 3L)
+    assertThat(result.getValue("1").status).isEqualTo(ObservationsAvailability.READY)
+    assertThat(result.getValue("1").observations.map { it.id }).containsExactly(1L, 2L, 3L)
     assertThat(fill.requested).hasSize(0)
     assertThat(store.findByTaxonIdsCalls).isEqualTo(1)
   }
 
   @Test
   fun `the served observation carries its detail and one image, never a source url`() {
-    val store = FakeObservationStore().apply { seed(observation(1, 1L)) }
-    val dto = run(useCase(store, FakeFill(store)), GetObservationsForTaxaQuery(listOf(1L))).getValue(1L).observations.single()
+    val store = FakeObservationStore().apply { seed(observation(1, "1")) }
+    val dto = run(useCase(store, FakeFill(store)), GetObservationsForTaxaQuery(listOf("1"))).getValue("1").observations.single()
 
     assertThat(dto.eventDate).isEqualTo("2021-05-21")
     assertThat(dto.eventTime).isEqualTo("10:59:13")
@@ -104,26 +104,26 @@ class GetObservationsForTaxaUseCaseTest {
   @Test
   fun `a cold taxon filled within the budget is READY in the same answer`() {
     val store = FakeObservationStore()
-    val fill = FakeFill(store, fillWith = mapOf(2L to listOf(observation(21, 2L), observation(22, 2L))))
+    val fill = FakeFill(store, fillWith = mapOf("2" to listOf(observation(21, "2"), observation(22, "2"))))
 
-    val result = run(useCase(store, fill), GetObservationsForTaxaQuery(listOf(2L), fetchableTaxonIds = setOf(2L)))
+    val result = run(useCase(store, fill), GetObservationsForTaxaQuery(listOf("2"), fetchableTaxonIds = setOf("2")))
 
-    assertThat(result.getValue(2L).status).isEqualTo(ObservationsAvailability.READY)
-    assertThat(result.getValue(2L).observations.map { it.id }).containsExactly(21L, 22L)
+    assertThat(result.getValue("2").status).isEqualTo(ObservationsAvailability.READY)
+    assertThat(result.getValue("2").observations.map { it.id }).containsExactly(21L, 22L)
   }
 
   @Test
   fun `a fill past the budget is PENDING, then READY on the next read without a new fill`() {
     val store = FakeObservationStore()
-    val fill = FakeFill(store, fillWith = mapOf(2L to listOf(observation(21, 2L))), autoFill = false)
+    val fill = FakeFill(store, fillWith = mapOf("2" to listOf(observation(21, "2"))), autoFill = false)
     val useCase = useCase(store, fill, waitBudget = Duration.ofMillis(20))
-    val query = GetObservationsForTaxaQuery(listOf(2L), fetchableTaxonIds = setOf(2L))
+    val query = GetObservationsForTaxaQuery(listOf("2"), fetchableTaxonIds = setOf("2"))
 
-    assertThat(run(useCase, query).getValue(2L).status).isEqualTo(ObservationsAvailability.PENDING)
-    fill.complete(2L)
-    val second = run(useCase, query).getValue(2L)
+    assertThat(run(useCase, query).getValue("2").status).isEqualTo(ObservationsAvailability.PENDING)
+    fill.complete("2")
+    val second = run(useCase, query).getValue("2")
     assertThat(second.status).isEqualTo(ObservationsAvailability.READY)
-    assertThat(fill.requested).containsExactly(2L)
+    assertThat(fill.requested).containsExactly("2")
   }
 
   @Test
@@ -131,10 +131,10 @@ class GetObservationsForTaxaUseCaseTest {
     val store = FakeObservationStore()
     val fill = FakeFill(store, result = MediaFillResult.Filled(RefreshOutcome.SKIPPED_RECENT_ATTEMPT))
 
-    val result = run(useCase(store, fill), GetObservationsForTaxaQuery(listOf(3L), fetchableTaxonIds = setOf(3L)))
+    val result = run(useCase(store, fill), GetObservationsForTaxaQuery(listOf("3"), fetchableTaxonIds = setOf("3")))
 
-    assertThat(result.getValue(3L).status).isEqualTo(ObservationsAvailability.UNAVAILABLE)
-    assertThat(result.getValue(3L).observations).hasSize(0)
+    assertThat(result.getValue("3").status).isEqualTo(ObservationsAvailability.UNAVAILABLE)
+    assertThat(result.getValue("3").observations).hasSize(0)
   }
 
   @Test
@@ -142,7 +142,7 @@ class GetObservationsForTaxaUseCaseTest {
     val store = FakeObservationStore()
     val fill = FakeFill(store)
 
-    val result = run(useCase(store, fill), GetObservationsForTaxaQuery(listOf(1L, 2L, 3L, 4L)))
+    val result = run(useCase(store, fill), GetObservationsForTaxaQuery(listOf("1", "2", "3", "4")))
 
     assertThat(fill.requested).hasSize(0)
     result.values.forEach { assertThat(it.status).isEqualTo(ObservationsAvailability.UNAVAILABLE) }
@@ -152,36 +152,36 @@ class GetObservationsForTaxaUseCaseTest {
   fun `taxa past the per-request limit are PENDING without a fill`() {
     val store = FakeObservationStore()
     val fill = FakeFill(store)
-    val taxa = (1L..12L).toList()
+    val taxa = (1..12).map { "$it" }
 
     val result = run(useCase(store, fill), GetObservationsForTaxaQuery(taxa, fetchableTaxonIds = taxa.toSet()))
 
-    assertThat(fill.requested).isEqualTo((1L..10L).toList())
-    assertThat(result.getValue(11L).status).isEqualTo(ObservationsAvailability.PENDING)
-    assertThat(result.getValue(12L).status).isEqualTo(ObservationsAvailability.PENDING)
-    assertThat(result.getValue(1L).status).isEqualTo(ObservationsAvailability.UNAVAILABLE)
+    assertThat(fill.requested).isEqualTo((1..10).map { "$it" })
+    assertThat(result.getValue("11").status).isEqualTo(ObservationsAvailability.PENDING)
+    assertThat(result.getValue("12").status).isEqualTo(ObservationsAvailability.PENDING)
+    assertThat(result.getValue("1").status).isEqualTo(ObservationsAvailability.UNAVAILABLE)
   }
 
   @Test
   fun `disabled read-through serves the cache only`() {
-    val store = FakeObservationStore().apply { seed(observation(1, 1L)) }
+    val store = FakeObservationStore().apply { seed(observation(1, "1")) }
     val fill = FakeFill(store)
 
-    val result = run(useCase(store, fill, enabled = false), GetObservationsForTaxaQuery(listOf(1L, 2L), fetchableTaxonIds = setOf(1L, 2L)))
+    val result = run(useCase(store, fill, enabled = false), GetObservationsForTaxaQuery(listOf("1", "2"), fetchableTaxonIds = setOf("1", "2")))
 
     assertThat(fill.requested).hasSize(0)
-    assertThat(result.getValue(1L).status).isEqualTo(ObservationsAvailability.READY)
-    assertThat(result.getValue(2L).status).isEqualTo(ObservationsAvailability.UNAVAILABLE)
+    assertThat(result.getValue("1").status).isEqualTo(ObservationsAvailability.READY)
+    assertThat(result.getValue("2").status).isEqualTo(ObservationsAvailability.UNAVAILABLE)
   }
 
   @Test
   fun `every requested taxon has one entry, pinned observations first`() {
-    val store = FakeObservationStore().apply { (1L..4L).forEach { seed(observation(it, 1L)) } }
+    val store = FakeObservationStore().apply { (1L..4L).forEach { seed(observation(it, "1")) } }
 
-    val result = run(useCase(store, FakeFill(store)), GetObservationsForTaxaQuery(listOf(1L, 1L, 99L), pinned = mapOf(1L to listOf(4L))))
+    val result = run(useCase(store, FakeFill(store)), GetObservationsForTaxaQuery(listOf("1", "1", "99"), pinned = mapOf("1" to listOf(4L))))
 
-    assertThat(result.keys.toList()).containsExactly(1L, 99L)
-    assertThat(result.getValue(1L).observations.map { it.id }).containsExactly(4L, 1L, 2L)
-    assertThat(result[99L]?.observations?.firstOrNull()).isNull()
+    assertThat(result.keys.toList()).containsExactly("1", "99")
+    assertThat(result.getValue("1").observations.map { it.id }).containsExactly(4L, 1L, 2L)
+    assertThat(result["99"]?.observations?.firstOrNull()).isNull()
   }
 }

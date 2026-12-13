@@ -8,7 +8,7 @@ package org.plantaludum.base.observation.domain
  * the order stay the same from one read to the next.
  */
 internal fun selectForDisplay(
-    taxonId: Long,
+    taxonId: String,
     pinnedIds: List<Long>,
     observationsById: Map<Long, Observation>,
     cached: List<Observation>,

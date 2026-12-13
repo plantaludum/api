@@ -2,16 +2,13 @@ package org.plantaludum.base.taxon.application.workflows
 
 import arrow.core.Either
 import arrow.core.raise.either
-import org.plantaludum.base.taxon.application.port.`in`.GbifReferenceDtoOut
+import org.plantaludum.base.taxon.TaxonId
 import org.plantaludum.base.taxon.application.port.`in`.GetTaxaWithIdsQuery
 import org.plantaludum.base.taxon.application.port.`in`.GetTaxonWithIdQuery
 import org.plantaludum.base.taxon.application.port.`in`.TaxaRetrievedEvent
-import org.plantaludum.base.taxon.application.port.`in`.TaxonDtoOut
 import org.plantaludum.base.taxon.application.port.`in`.TaxonNotFoundError
 import org.plantaludum.base.taxon.application.port.`in`.TaxonRetrievedEvent
 import org.plantaludum.base.taxon.application.port.out.FindTaxonPort
-import org.plantaludum.base.taxon.domain.Taxon
-import org.plantaludum.base.taxon.domain.preferredFrench
 import org.plantaludum.common.application.error.ApplicationError
 
 internal class GetTaxonUseCase(
@@ -19,28 +16,20 @@ internal class GetTaxonUseCase(
 ) {
   suspend fun execute(query: GetTaxonWithIdQuery): Either<ApplicationError, TaxonRetrievedEvent> =
     either {
-      val taxon = findTaxonPort.findById(query.taxonId).mapLeft { it.toApplicationError() }.bind()
+      // An id that cannot be a taxon id cannot be registered either: answer like an unknown id.
+      val id = either { TaxonId.of(query.taxonId) }.getOrNull()
+        ?: raise(TaxonNotFoundError("No taxon found for id ${query.taxonId}"))
+      val taxon = findTaxonPort.findById(id).mapLeft { it.toApplicationError() }.bind()
         ?: raise(TaxonNotFoundError("No taxon found for id ${query.taxonId}"))
       TaxonRetrievedEvent(taxonDto = taxon.toDtoOut())
     }
 
-  // Batch: a single IN-query lookup; unknown ids are simply absent from the returned map.
+  // Batch: a single IN-query lookup; unknown or malformed ids are simply absent from the returned
+  // map, the same as for an unregistered id (callers such as quizzes tolerate unknown ids).
   suspend fun executeBatch(query: GetTaxaWithIdsQuery): Either<ApplicationError, TaxaRetrievedEvent> =
     either {
-      val taxa = findTaxonPort.findByIds(query.taxonIds.distinct()).mapLeft { it.toApplicationError() }.bind()
+      val ids = query.taxonIds.distinct().mapNotNull { either { TaxonId.of(it) }.getOrNull() }
+      val taxa = findTaxonPort.findByIds(ids).mapLeft { it.toApplicationError() }.bind()
       TaxaRetrievedEvent(taxa = taxa.associate { it.id.value to it.toDtoOut() })
     }
-
-  private fun Taxon.toDtoOut(): TaxonDtoOut = TaxonDtoOut(
-    id = id.value,
-    scientificName = scientificName.full.value,
-    classification = toClassificationDtoOut(),
-    gbifReference = GbifReferenceDtoOut(
-      usageKey = gbifReference.usageKey,
-      nubKey = gbifReference.nubKey,
-      parentKey = gbifReference.parentKey,
-      acceptedKey = gbifReference.acceptedKey,
-    ),
-    vernacularName = vernacularNames.preferredFrench()?.name?.value,
-  )
 }

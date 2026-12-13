@@ -12,10 +12,10 @@ import java.time.Instant
  * taxon module; only the shape ([RefreshAttempt]) is common.
  */
 internal interface MediaRefreshStatePort {
-    suspend fun find(taxonId: Long): Either<WorkflowError, RefreshAttempt?>
+    suspend fun find(taxonId: String): Either<WorkflowError, RefreshAttempt?>
 
     suspend fun record(
-        taxonId: Long,
+        taxonId: String,
         at: Instant,
         outcome: RefreshOutcome,
         observationsAdded: Int,

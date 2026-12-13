@@ -18,7 +18,7 @@ internal data class UserQuizGameError private constructor(
 ) {
     companion object {
         context(raise: Raise<ValidationErrors>)
-        fun of(correctTaxonId: Long, answeredTaxonId: Long): UserQuizGameError {
+        fun of(correctTaxonId: String, answeredTaxonId: String): UserQuizGameError {
             raise.ensure(correctTaxonId != answeredTaxonId) {
                 nonEmptyListOf(ValidationError("A game error's correct and answered taxa cannot be the same ($correctTaxonId)"))
             }

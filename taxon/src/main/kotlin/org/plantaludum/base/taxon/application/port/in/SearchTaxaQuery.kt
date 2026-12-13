@@ -17,7 +17,7 @@ internal const val MAX_EXCLUDED_TAXA = 10
  */
 internal data class SearchTaxaQuery(
     val term: String,
-    val excludedTaxonIds: Set<Long> = emptySet(),
+    val excludedTaxonIds: Set<String> = emptySet(),
     val page: PageQuery = PageQuery(),
 ) : Query
 

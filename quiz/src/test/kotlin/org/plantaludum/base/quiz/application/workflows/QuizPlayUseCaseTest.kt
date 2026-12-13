@@ -85,7 +85,7 @@ private fun sampleQuiz(taxa: List<Long> = listOf(1L, 2L, 3L, 4L)): Quiz =
             name = "Flore des prés".toNonEmptyString(),
             visibility = org.plantaludum.base.quiz.domain.QuizVisibility.GLOBAL,
             author = UserId.of("author-1"),
-            species = taxa.map { QuizSpecies.of(it, emptyList()) },
+            species = taxa.map { QuizSpecies.of("$it", emptyList()) },
             createdAt = now,
             updatedAt = now,
         )
@@ -142,7 +142,7 @@ private fun registeredQuiz(visibility: QuizVisibility, author: String): Quiz =
         val now = LocalDateTime.now()
         UserRegisteredQuiz.of(
             QuizId.generate(), "Flore".toNonEmptyString(), visibility, UserId.of(author),
-            listOf(1L, 2L, 3L, 4L).map { QuizSpecies.of(it, emptyList()) }, now, now,
+            listOf(1L, 2L, 3L, 4L).map { QuizSpecies.of("$it", emptyList()) }, now, now,
         )
     }.getOrNull()!!
 
@@ -151,7 +151,7 @@ private fun systemQuiz(recipient: String): Quiz =
         val now = LocalDateTime.now()
         SystemGeneratedQuiz.of(
             QuizId.generate(), "Perso".toNonEmptyString(), UserId.of(recipient),
-            listOf(1L, 2L, 3L, 4L).map { QuizSpecies.of(it, emptyList()) }, now, now,
+            listOf(1L, 2L, 3L, 4L).map { QuizSpecies.of("$it", emptyList()) }, now, now,
         )
     }.getOrNull()!!
 
@@ -218,7 +218,7 @@ class RecordUserQuizGameUseCaseTest {
             val quiz = sampleQuiz()
             val progressionPort = FakeUserQuizProgressionEventPort()
             val result = useCase(quiz, progressionPort).execute(
-                RecordUserQuizGameCommand(USER, gameDto(quiz.id.value, errors = listOf(UserQuizGameErrorDtoIn(1L, 2L)))),
+                RecordUserQuizGameCommand(USER, gameDto(quiz.id.value, errors = listOf(UserQuizGameErrorDtoIn("1", "2")))),
             )
 
             assertThat(result.isRight()).isTrue()
@@ -255,7 +255,7 @@ class RecordUserQuizGameUseCaseTest {
         runBlocking {
             val quiz = sampleQuiz(taxa = listOf(1L, 2L, 3L, 4L))
             val result = useCase(quiz).execute(
-                RecordUserQuizGameCommand(USER, gameDto(quiz.id.value, errors = listOf(UserQuizGameErrorDtoIn(999L, 1L)))),
+                RecordUserQuizGameCommand(USER, gameDto(quiz.id.value, errors = listOf(UserQuizGameErrorDtoIn("999", "1")))),
             )
             assertThat((result as Either.Left).value).isInstanceOf(UnknownQuizSpeciesError::class)
         }
@@ -265,7 +265,7 @@ class RecordUserQuizGameUseCaseTest {
     fun `fails when there are more errors than species`() {
         runBlocking {
             val quiz = sampleQuiz(taxa = listOf(1L, 2L, 3L, 4L))
-            val tooMany = (1..5).map { UserQuizGameErrorDtoIn(it.toLong(), 99L) }
+            val tooMany = (1..5).map { UserQuizGameErrorDtoIn("$it", "99") }
             val result = useCase(quiz).execute(RecordUserQuizGameCommand(USER, gameDto(quiz.id.value, errors = tooMany)))
             assertThat((result as Either.Left).value).isInstanceOf(InvalidGameErrorsError::class)
         }

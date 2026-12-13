@@ -9,9 +9,9 @@ import org.plantaludum.base.taxon.application.port.`in`.TaxonDtoOut
 
 /** A species without an observations entry (failed or skipped lookup) is UNAVAILABLE and empty. */
 internal fun QuizDtoOut.toDetailDtoOut(
-  taxa: Map<Long, TaxonDtoOut>,
+  taxa: Map<String, TaxonDtoOut>,
   authorName: String?,
-  observations: Map<Long, TaxonObservationsDto>,
+  observations: Map<String, TaxonObservationsDto>,
 ): QuizDetailDtoOut = QuizDetailDtoOut(
   id = id,
   name = name,

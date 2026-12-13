@@ -19,7 +19,7 @@ class QuizReadabilityTest {
     private val friends = setOf(friend)
 
     private fun species() = either<ValidationErrors, List<QuizSpecies>> {
-        listOf(1L, 2L, 3L, 4L).map { QuizSpecies.of(it, emptyList()) }
+        listOf(1L, 2L, 3L, 4L).map { QuizSpecies.of("$it", emptyList()) }
     }.getOrNull()!!
 
     private fun registered(visibility: QuizVisibility, author: String): Quiz =

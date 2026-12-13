@@ -9,10 +9,9 @@ import assertk.assertions.isNull
 import com.sun.net.httpserver.HttpServer
 import io.restassured.path.json.JsonPath
 import org.junit.jupiter.api.Test
-import org.plantaludum.base.taxon.application.port.`in`.GbifReferenceDtoIn
+import org.plantaludum.base.taxon.application.port.`in`.ClassificationDtoIn
 import org.plantaludum.base.taxon.application.port.`in`.ScientificNameDtoIn
 import org.plantaludum.base.taxon.application.port.`in`.TaxonDtoIn
-import org.plantaludum.base.taxon.application.port.`in`.TaxonRefDtoIn
 import org.plantaludum.base.test.BaseWebTest
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.jdbc.core.simple.JdbcClient
@@ -48,7 +47,6 @@ class TaxonSearchTest : BaseWebTest() {
         @JvmStatic
         fun gbifStub(registry: DynamicPropertyRegistry) {
             registry.add("observation.gbif.base-url") { "http://127.0.0.1:${gbif.address.port}/v1" }
-            registry.add("taxon.gbif.base-url") { "http://127.0.0.1:${gbif.address.port}/v1" }
         }
     }
 
@@ -58,12 +56,15 @@ class TaxonSearchTest : BaseWebTest() {
     private val user by lazy { tokenFor("token-taxon-search", subject = "taxon-search-0001", roles = listOf("USER")) }
 
     private fun insertTaxon(id: Long, canonical: String, vernacular: String? = null) {
-        jdbcClient.sql("insert into taxon (id, scientific_name_full, scientific_name_canonical, scientific_name_authorship) values (:id, :full, :canonical, 'L.')")
-            .param("id", id).param("full", "$canonical L.").param("canonical", canonical)
+        jdbcClient.sql(
+            "insert into taxon (id, scientific_name_full, scientific_name_canonical, scientific_name_authorship, rank, status) " +
+                "values (:id, :full, :canonical, 'L.', 'species', 'accepted')"
+        )
+            .param("id", id.toString()).param("full", "$canonical L.").param("canonical", canonical)
             .update()
         if (vernacular != null) {
             jdbcClient.sql("insert into taxon_vernacular_name (taxon_id, language, name, preferred) values (:id, 'fra', :name, true)")
-                .param("id", id).param("name", vernacular)
+                .param("id", id.toString()).param("name", vernacular)
                 .update()
         }
     }
@@ -76,7 +77,7 @@ class TaxonSearchTest : BaseWebTest() {
             values (:taxon, :gbif, '2024-05-01', 'UNVERIFIED', 'iNaturalist')
             returning id
             """.trimIndent()
-        ).param("taxon", taxonId).param("gbif", gbifId).query(Long::class.java).single()
+        ).param("taxon", taxonId.toString()).param("gbif", gbifId).query(Long::class.java).single()
         jdbcClient.sql(
             """
             insert into observation_media (observation_id, type, url, license_type, license_attribution_required)
@@ -90,7 +91,8 @@ class TaxonSearchTest : BaseWebTest() {
 
     private fun page(query: String): JsonPath = search(query).then().statusCode(200).extract().jsonPath()
 
-    private fun JsonPath.ids(): List<Long> = getList<Number>("items.id").map { it.toLong() }
+    // Test ids are numeric strings, read back as numbers to keep the assertions short.
+    private fun JsonPath.ids(): List<Long> = getList<String>("items.id").map { it.toLong() }
 
     @Test
     fun `matches the canonical name and the French name`() {
@@ -215,9 +217,9 @@ class TaxonSearchTest : BaseWebTest() {
     fun `a taxon registered through the admin endpoint is found by its French name`() {
         val admin = tokenFor("token-taxon-search-admin", roles = listOf("ADMIN"))
         val dto = TaxonDtoIn(
+            id = "920301",
             scientificName = ScientificNameDtoIn(full = "Tsmadmin rhoeas L.", canonical = "Tsmadmin rhoeas", authorship = "L."),
-            lineage = listOf(TaxonRefDtoIn(key = 6L, name = "Plantae", rank = "KINGDOM")),
-            gbifReference = GbifReferenceDtoIn(usageKey = 920_301L, nubKey = 920_301L, parentKey = null, acceptedKey = null),
+            classification = ClassificationDtoIn(kingdom = "Plantae"),
             vernacularName = "Coquelicot tsmadmin",
         )
         post("/api/v1/taxons", dto, admin).then().statusCode(200)

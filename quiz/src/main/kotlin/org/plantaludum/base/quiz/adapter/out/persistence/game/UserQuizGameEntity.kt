@@ -27,6 +27,6 @@ internal data class UserQuizGameEntity(
 @Table("quiz_game_error")
 internal data class UserQuizGameErrorRecord(
     @Id val id: Long? = null,
-    val correctTaxonId: Long,
-    val answeredTaxonId: Long,
+    val correctTaxonId: String,
+    val answeredTaxonId: String,
 )

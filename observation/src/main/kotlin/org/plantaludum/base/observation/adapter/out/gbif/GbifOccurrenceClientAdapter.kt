@@ -35,13 +35,12 @@ internal class GbifOccurrenceClientAdapter(
     private val gbifClient: GbifClient,
 ) : GbifOccurrenceClientPort {
 
-    override suspend fun fetchObservations(taxonId: Long, limit: Int, offset: Int): Either<WorkflowError, List<Observation>> =
+    override suspend fun fetchObservations(taxonId: String, limit: Int, offset: Int): Either<WorkflowError, List<Observation>> =
         withContextIO {
             either {
                 val response = try {
                     gbifClient.occurrence.search.searchOccurrence(
-                        // taxonId doubles as the GBIF usage key -- see class KDoc.
-                        taxonKey = listOf(taxonId.toInt()),
+                        taxonKey = listOf(taxonId),
                         mediaType = listOf("StillImage"),
                         // Server-side reuse filter: only pull occurrences whose license lets us
                         // re-display their images, so we never spend a fetch on media we'd drop.
@@ -76,7 +75,7 @@ internal class GbifOccurrenceClientAdapter(
             }
         }
 
-    private fun Occurrence.toObservation(taxonId: Long): Observation? {
+    private fun Occurrence.toObservation(taxonId: String): Observation? {
         val gbifId = key ?: return null
         val images = media.orEmpty().mapNotNull { it.toMediaItem(taxonId, license) }
         if (images.isEmpty()) return null
@@ -111,7 +110,7 @@ internal class GbifOccurrenceClientAdapter(
         }.getOrNull()
     }
 
-    private fun MediaObject.toMediaItem(taxonId: Long, occurrenceLicense: Occurrence.License?): MediaItem? {
+    private fun MediaObject.toMediaItem(taxonId: String, occurrenceLicense: Occurrence.License?): MediaItem? {
         val mediaUrl = identifier ?: return null
         val mediaType = when (type) {
             MediaObject.Type.STILL_IMAGE, null -> MediaType.STILL_IMAGE

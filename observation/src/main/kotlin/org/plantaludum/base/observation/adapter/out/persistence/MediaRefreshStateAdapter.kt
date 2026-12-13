@@ -22,7 +22,7 @@ internal class MediaRefreshStateAdapter(
     private val jdbcClient: JdbcClient,
 ) : MediaRefreshStatePort {
 
-    override suspend fun find(taxonId: Long): Either<WorkflowError, RefreshAttempt?> = withContextIO {
+    override suspend fun find(taxonId: String): Either<WorkflowError, RefreshAttempt?> = withContextIO {
         either {
             workflowBoundary { repository.findById(taxonId).orElse(null) }?.let { entity ->
                 RefreshAttempt(at = entity.lastAttemptAt, outcome = RefreshOutcome.valueOf(entity.lastOutcome))
@@ -31,7 +31,7 @@ internal class MediaRefreshStateAdapter(
     }
 
     override suspend fun record(
-        taxonId: Long,
+        taxonId: String,
         at: Instant,
         outcome: RefreshOutcome,
         observationsAdded: Int,

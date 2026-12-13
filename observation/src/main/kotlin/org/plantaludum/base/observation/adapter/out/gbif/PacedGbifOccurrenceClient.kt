@@ -30,7 +30,7 @@ internal class PacedGbifOccurrenceClient(
     private val mutex = Mutex()
     private var lastCallEndedAt: Long? = null
 
-    override suspend fun fetchObservations(taxonId: Long, limit: Int, offset: Int): Either<WorkflowError, List<Observation>> =
+    override suspend fun fetchObservations(taxonId: String, limit: Int, offset: Int): Either<WorkflowError, List<Observation>> =
         mutex.withLock {
             lastCallEndedAt?.let { endedAt ->
                 val wait = minInterval.toMillis() - (now() - endedAt)

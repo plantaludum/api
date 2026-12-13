@@ -1,152 +1,151 @@
 package org.plantaludum.base.taxon.application.workflows
 
 import arrow.core.Either
-import arrow.core.raise.either
 import assertk.assertThat
 import assertk.assertions.isEqualTo
 import assertk.assertions.isInstanceOf
+import assertk.assertions.isNotNull
 import assertk.assertions.isNull
 import kotlinx.coroutines.runBlocking
-import org.plantaludum.common.workflow.ServerError
 import org.junit.jupiter.api.Test
-import org.plantaludum.base.taxon.application.port.`in`.GbifReferenceDtoIn
+import org.plantaludum.base.taxon.application.port.`in`.ClassificationDtoIn
 import org.plantaludum.base.taxon.application.port.`in`.RegisterTaxonCommand
 import org.plantaludum.base.taxon.application.port.`in`.ScientificNameDtoIn
 import org.plantaludum.base.taxon.application.port.`in`.TaxonAlreadyExistError
 import org.plantaludum.base.taxon.application.port.`in`.TaxonDtoIn
-import org.plantaludum.base.taxon.application.port.`in`.TaxonRefDtoIn
-import org.plantaludum.base.taxon.domain.GbifReference
-import org.plantaludum.base.taxon.domain.Lineage
-import org.plantaludum.base.taxon.domain.RegisteredTaxon
-import org.plantaludum.base.taxon.domain.ScientificName
 import org.plantaludum.common.application.error.ApplicationError
+import org.plantaludum.common.workflow.ServerError
 
 class RegisterTaxonUseCaseTest {
 
-  private fun dtoFixture(usageKey: Long = 3170048L, vernacularName: String? = null) = TaxonDtoIn(
-    scientificName = ScientificNameDtoIn(full = "Papaver rhoeas L.", canonical = "Papaver rhoeas", authorship = "L."),
-    lineage = listOf(TaxonRefDtoIn(key = 6L, name = "Plantae", rank = "KINGDOM")),
-    gbifReference = GbifReferenceDtoIn(usageKey = usageKey, nubKey = usageKey, parentKey = null, acceptedKey = null),
+  private fun dtoFixture(
+    id: String = "4QHKG",
+    rank: String = "species",
+    canonical: String = "Papaver rhoeas",
+    parentId: String? = null,
+    vernacularName: String? = null,
+  ) = TaxonDtoIn(
+    id = id,
+    scientificName = ScientificNameDtoIn(full = "$canonical L.", canonical = canonical, authorship = "L."),
+    rank = rank,
+    parentId = parentId,
+    classification = ClassificationDtoIn(kingdom = "Plantae", family = "Papaveraceae"),
     vernacularName = vernacularName,
   )
+
+  private val eventPort = FakeTaxonEventPort()
 
   private fun useCase(
     findTaxonPort: FakeFindTaxonPort = FakeFindTaxonPort(),
     observationIngestionPort: FakeObservationIngestionPort = FakeObservationIngestionPort(),
-  ) = RegisterTaxonUseCase(findTaxonPort, FakeTaxonEventPort(), observationIngestionPort)
+  ) = RegisterTaxonUseCase(findTaxonPort, eventPort, observationIngestionPort)
 
   @Test
-  fun `registers a new taxon whose id is its gbif usage key`() {
+  fun `registers a new taxon under its Catalogue of Life id`(): Unit {
     runBlocking {
-      val result = useCase().execute(RegisterTaxonCommand(dtoFixture(usageKey = 3170048L)))
+      val result = useCase().execute(RegisterTaxonCommand(dtoFixture(id = "4QHKG")))
 
-      result.fold(
-        { throw AssertionError("expected success, got error $it") },
-        { assertThat(it.taxonId).isEqualTo(3170048L) },
-      )
+      assertThat(result.getOrNull()?.taxonId).isEqualTo("4QHKG")
     }
   }
 
   @Test
-  fun `rejects a duplicate gbif usage key`() {
+  fun `stores the rank in lowercase so that the search finds an uppercase species`(): Unit {
     runBlocking {
-      // id == gbif usage key, per the invariant RegisterTaxonUseCase now relies on.
-      val existing = either {
-        RegisteredTaxon.of(
-          id = 3170048L,
-          scientificName = ScientificName.of("Papaver rhoeas L.", "Papaver rhoeas", "L."),
-          lineage = Lineage.of(emptyList()),
-          gbifReference = GbifReference.of(3170048L),
-        )
-      }.getOrNull()!!
-      val findTaxonPort = FakeFindTaxonPort()
-      findTaxonPort.seed(existing)
+      useCase().execute(RegisterTaxonCommand(dtoFixture(rank = " SPECIES ")))
 
-      val result = useCase(findTaxonPort = findTaxonPort).execute(RegisterTaxonCommand(dtoFixture(usageKey = 3170048L)))
-
-      result.fold(
-        { assertThat(it).isInstanceOf(TaxonAlreadyExistError::class) },
-        { throw AssertionError("expected TaxonAlreadyExistError, got success") },
-      )
+      assertThat(eventPort.registered.single().taxonDto.rank).isEqualTo("species")
     }
   }
 
   @Test
-  fun `triggers an observation pre-warm with the registered taxon id`() {
+  fun `completes the classification column of the taxon's own rank`(): Unit {
+    runBlocking {
+      useCase().execute(RegisterTaxonCommand(dtoFixture(id = "6QK", rank = "genus", canonical = "Papaver")))
+
+      assertThat(eventPort.registered.single().taxonDto.classification?.genus).isEqualTo("Papaver")
+    }
+  }
+
+  @Test
+  fun `rejects a duplicate id`(): Unit {
+    runBlocking {
+      val findTaxonPort = FakeFindTaxonPort().apply { seed(aTaxon("4QHKG")) }
+
+      val result = useCase(findTaxonPort = findTaxonPort).execute(RegisterTaxonCommand(dtoFixture(id = "4QHKG")))
+
+      assertThat(result.leftOrNull()).isNotNull().isInstanceOf(TaxonAlreadyExistError::class)
+    }
+  }
+
+  @Test
+  fun `rejects an unregistered parent`(): Unit {
+    runBlocking {
+      val result = useCase().execute(RegisterTaxonCommand(dtoFixture(parentId = "6QK")))
+
+      assertThat(result.leftOrNull()).isNotNull().isInstanceOf(ApplicationError.Validation::class)
+    }
+  }
+
+  @Test
+  fun `triggers an observation pre-warm with the registered taxon id`(): Unit {
     runBlocking {
       val observationIngestionPort = FakeObservationIngestionPort()
 
-      val result = useCase(observationIngestionPort = observationIngestionPort)
-        .execute(RegisterTaxonCommand(dtoFixture(usageKey = 3170048L)))
+      useCase(observationIngestionPort = observationIngestionPort).execute(RegisterTaxonCommand(dtoFixture(id = "4QHKG")))
 
-      result.fold(
-        { throw AssertionError("expected success, got error $it") },
-        { assertThat(observationIngestionPort.lastCall).isEqualTo(it.taxonId) },
-      )
+      assertThat(observationIngestionPort.lastCall).isEqualTo("4QHKG")
     }
   }
 
   @Test
-  fun `still registers the taxon when the observation pre-warm fails`() {
+  fun `still registers the taxon when the observation pre-warm fails`(): Unit {
     runBlocking {
       val prewarmFails = useCase(
         observationIngestionPort = FakeObservationIngestionPort(result = Either.Left(ServerError("gbif unavailable"))),
       )
 
-      val result = prewarmFails.execute(RegisterTaxonCommand(dtoFixture(usageKey = 3170048L)))
+      val result = prewarmFails.execute(RegisterTaxonCommand(dtoFixture(id = "4QHKG")))
 
-      result.fold(
-        { throw AssertionError("expected success, got error $it") },
-        { assertThat(it.taxonId).isEqualTo(3170048L) },
-      )
+      assertThat(result.getOrNull()?.taxonId).isEqualTo("4QHKG")
     }
   }
 
   @Test
-  fun `rejects an invalid dto`() {
+  fun `rejects a malformed id`(): Unit {
     runBlocking {
-      val result = useCase().execute(RegisterTaxonCommand(dtoFixture(usageKey = -1L)))
+      listOf("", "4qhkg", "a_b").forEach { id ->
+        val result = useCase().execute(RegisterTaxonCommand(dtoFixture(id = id)))
 
-      result.fold(
-        { assertThat(it).isInstanceOf(ApplicationError.Validation::class) },
-        { throw AssertionError("expected a validation error, got success") },
-      )
+        assertThat(result.leftOrNull()).isNotNull().isInstanceOf(ApplicationError.Validation::class)
+      }
     }
   }
 
   @Test
-  fun `rejects a blank supplied vernacular name`() {
+  fun `rejects a blank supplied vernacular name`(): Unit {
     runBlocking {
-      val result = useCase().execute(RegisterTaxonCommand(dtoFixture(usageKey = 3170048L, vernacularName = "   ")))
+      val result = useCase().execute(RegisterTaxonCommand(dtoFixture(vernacularName = "   ")))
 
-      result.fold(
-        { assertThat(it).isInstanceOf(ApplicationError.Validation::class) },
-        { throw AssertionError("expected a validation error, got success") },
-      )
+      assertThat(result.leftOrNull()).isNotNull().isInstanceOf(ApplicationError.Validation::class)
     }
   }
 
   @Test
-  fun `keeps a supplied vernacular name`() {
+  fun `keeps a supplied vernacular name`(): Unit {
     runBlocking {
-      val result = useCase().execute(RegisterTaxonCommand(dtoFixture(usageKey = 3170048L, vernacularName = "Coquelicot")))
+      val result = useCase().execute(RegisterTaxonCommand(dtoFixture(vernacularName = "Coquelicot")))
 
-      result.fold(
-        { throw AssertionError("expected success, got error $it") },
-        { assertThat(it.taxonDto.vernacularName).isEqualTo("Coquelicot") },
-      )
+      assertThat(result.getOrNull()?.taxonDto?.vernacularName).isEqualTo("Coquelicot")
     }
   }
 
   @Test
-  fun `registers without a name when none is supplied`() {
+  fun `registers without a name when none is supplied`(): Unit {
     runBlocking {
-      val result = useCase().execute(RegisterTaxonCommand(dtoFixture(usageKey = 3170048L)))
+      val result = useCase().execute(RegisterTaxonCommand(dtoFixture()))
 
-      result.fold(
-        { throw AssertionError("expected success, got error $it") },
-        { assertThat(it.taxonDto.vernacularName).isNull() },
-      )
+      assertThat(result.getOrNull()?.taxonDto?.vernacularName).isNull()
     }
   }
 }

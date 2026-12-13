@@ -159,10 +159,10 @@ class QuizPersistenceAdapterArrowContractTest {
     author = "user-abc12345",
     assignedTo = null,
     species = listOf(
-      QuizSpeciesDtoOut(taxonId = 3170048L, observationIds = listOf(101L, 102L)),
-      QuizSpeciesDtoOut(taxonId = 5L, observationIds = emptyList()),
-      QuizSpeciesDtoOut(taxonId = 6L, observationIds = emptyList()),
-      QuizSpeciesDtoOut(taxonId = 7L, observationIds = emptyList()),
+      QuizSpeciesDtoOut(taxonId = "3170048", observationIds = listOf(101L, 102L)),
+      QuizSpeciesDtoOut(taxonId = "5", observationIds = emptyList()),
+      QuizSpeciesDtoOut(taxonId = "6", observationIds = emptyList()),
+      QuizSpeciesDtoOut(taxonId = "7", observationIds = emptyList()),
     ),
     createdAt = LocalDateTime.now(),
     updatedAt = LocalDateTime.now(),
@@ -182,7 +182,7 @@ class QuizPersistenceAdapterArrowContractTest {
       assertThat(quiz!!.id.value).isEqualTo(quizId)
       assertThat(quiz.species.size).isEqualTo(4)
 
-      val pinned = quiz.species.first { it.taxonId.value == 3170048L }
+      val pinned = quiz.species.first { it.taxonId.value == "3170048" }
       assertThat(pinned.observations.map { it.value }.toSet()).isEqualTo(setOf(101L, 102L))
     }
   }
@@ -244,7 +244,7 @@ class QuizPersistenceAdapterArrowContractTest {
           QuizDtoOut(
             id = id, name = name, type = type,
             visibility = visibility, author = author, assignedTo = assignedTo,
-            species = taxonIds.map { QuizSpeciesDtoOut(taxonId = it, observationIds = emptyList()) },
+            species = taxonIds.map { QuizSpeciesDtoOut(taxonId = "$it", observationIds = emptyList()) },
             createdAt = createdAt, updatedAt = createdAt,
           ),
         ),
@@ -260,7 +260,7 @@ class QuizPersistenceAdapterArrowContractTest {
     visibility: String? = null,
     type: QuizType? = null,
     authorId: String? = null,
-    taxonId: Long? = null,
+    taxonId: String? = null,
     page: PageQuery = PageQuery(page = 0, size = 20),
     // No explicit sort by default: this is what keeps name searches on their relevance order
     // (an explicit CREATED_AT would route them through the "explicit sort" branch).
@@ -502,7 +502,7 @@ class QuizPersistenceAdapterArrowContractTest {
       persist(name = "fleur tulipe", visibility = "GLOBAL", author = "author-a", taxonIds = listOf(7L, 102L, 103L, 104L))
 
       val result = (quizPersistenceAdapter.search(
-        criteria(name = "fleur", taxonId = 42L),
+        criteria(name = "fleur", taxonId = "42"),
       ) as Either.Right).value
       assertThat(result.items.map { it.name.value }).containsExactly("fleur rose")
       assertThat(result.totalElements).isEqualTo(1L)
@@ -552,10 +552,10 @@ class QuizPersistenceAdapterArrowContractTest {
       persist(name = "Has rose", visibility = "GLOBAL", author = "author-a", taxonIds = listOf(42L, 7L, 100L, 101L))
       persist(name = "No rose", visibility = "GLOBAL", author = "author-a", taxonIds = listOf(7L, 102L, 103L, 104L))
 
-      val hit = (quizPersistenceAdapter.search(criteria(taxonId = 42L)) as Either.Right).value
+      val hit = (quizPersistenceAdapter.search(criteria(taxonId = "42")) as Either.Right).value
       assertThat(hit.items.map { it.name.value }).containsExactly("Has rose")
 
-      val miss = (quizPersistenceAdapter.search(criteria(taxonId = 9999L)) as Either.Right).value
+      val miss = (quizPersistenceAdapter.search(criteria(taxonId = "9999")) as Either.Right).value
       assertThat(miss.items).isEmpty()
       assertThat(miss.totalElements).isEqualTo(0L)
     }
@@ -651,7 +651,7 @@ class QuizPersistenceAdapterArrowContractTest {
       // Five species rows but a single distinct taxon.
       val duplicateTaxon = persistWithSpecies(
         name = "duplicates",
-        species = (1..5).map { QuizSpeciesDtoOut(taxonId = 42L, observationIds = listOf(it.toLong())) },
+        species = (1..5).map { QuizSpeciesDtoOut(taxonId = "42", observationIds = listOf(it.toLong())) },
       )
       // Four distinct taxa, one of them the filtered one; newest, so recency would rank it first.
       persist(
@@ -671,7 +671,7 @@ class QuizPersistenceAdapterArrowContractTest {
 
       // taxonId=42 matches both; the plant count stays the whole-quiz count (4 vs 1).
       val filtered = (quizPersistenceAdapter.search(
-        criteria(sort = QuizSortField.PLANT_COUNT, taxonId = 42L),
+        criteria(sort = QuizSortField.PLANT_COUNT, taxonId = "42"),
       ) as Either.Right).value
       assertThat(filtered.items.map { it.name.value }).containsExactly("four-distinct", "duplicates")
       assertThat(filtered.totalElements).isEqualTo(2L)
@@ -976,7 +976,7 @@ class QuizPersistenceAdapterArrowContractTest {
     val authors = setOf("author-1", "author-2")
     assertThat(names(criteria(name = "x", nameAuthors = authors, authorId = "author-2")).items.map { it.name.value })
       .containsExactly("Quiz C")
-    assertThat(names(criteria(name = "x", nameAuthors = authors, taxonId = 1L)).items.map { it.name.value }.toSet())
+    assertThat(names(criteria(name = "x", nameAuthors = authors, taxonId = "1")).items.map { it.name.value }.toSet())
       .isEqualTo(setOf("Quiz A", "Quiz C"))
     assertThat(names(criteria(name = "x", nameAuthors = authors, type = QuizType.USER_REGISTERED)).totalElements)
       .isEqualTo(3L)
@@ -1123,7 +1123,7 @@ class QuizPersistenceAdapterArrowContractTest {
     repeat(3) { insertGame(notLiked, "COMPLETED") }
 
     assertThat(likedIds(criteria(callerId = liker, liked = true, type = QuizType.EDITORIAL))).containsExactly(editorial)
-    assertThat(likedIds(criteria(callerId = liker, liked = true, taxonId = 6L))).containsExactly(community)
+    assertThat(likedIds(criteria(callerId = liker, liked = true, taxonId = "6"))).containsExactly(community)
     assertThat(likedIds(criteria(callerId = liker, liked = true, sort = QuizSortField.POPULARITY)))
       .containsExactly(editorial, community)
     assertThat(likedIds(criteria(callerId = liker, liked = true, sort = QuizSortField.PLANT_COUNT)))

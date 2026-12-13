@@ -37,7 +37,7 @@ import java.util.UUID
 
 private const val AUTHOR = "user-12345"
 
-private fun speciesDtos(n: Int) = (1..n).map { QuizSpeciesDtoIn(taxonId = it.toLong(), observationIds = emptyList()) }
+private fun speciesDtos(n: Int) = (1..n).map { QuizSpeciesDtoIn(taxonId = "$it", observationIds = emptyList()) }
 
 private class FakeQuizEventPort : QuizEventPort {
   override suspend fun <T : QuizEvent> handle(event: T): Either<WorkflowError, T> = Either.Right(event)
@@ -127,7 +127,7 @@ class GetQuizUseCaseTest {
         name = "Flore des prés".toNonEmptyString(),
         visibility = visibility,
         author = UserId.of(author),
-        species = (1..4).map { QuizSpecies.of(it.toLong(), emptyList()) },
+        species = (1..4).map { QuizSpecies.of("$it", emptyList()) },
         createdAt = now,
         updatedAt = now,
       )
@@ -137,7 +137,7 @@ class GetQuizUseCaseTest {
     val now = LocalDateTime.now()
     SystemGeneratedQuiz.of(
       QuizId.generate(), "Perso".toNonEmptyString(), UserId.of(recipient),
-      (1..4).map { QuizSpecies.of(it.toLong(), emptyList()) }, now, now,
+      (1..4).map { QuizSpecies.of("$it", emptyList()) }, now, now,
     )
   }.getOrNull()!!
 

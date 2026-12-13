@@ -33,7 +33,7 @@ import org.springframework.web.bind.annotation.RequestBody
 import org.springframework.web.bind.annotation.RequestParam
 import org.springframework.web.bind.annotation.RestController
 
-@Tag(name = "taxa", description = "Register and read taxa backed by the GBIF taxonomy.")
+@Tag(name = "taxa", description = "Register, read and search taxa of the Catalogue of Life referential.")
 @RestController
 class TaxonController internal constructor(
   private val taxonApi: TaxonApi,
@@ -43,7 +43,8 @@ class TaxonController internal constructor(
   @Operation(
     operationId = "registerTaxon",
     summary = "Register a taxon",
-    description = "Registers a taxon from its GBIF backbone data. Admin only.",
+    description = "Registers one taxon of the Catalogue of Life outside of the referential ingestion. " +
+      "The rank is stored in lowercase. Admin only.",
   )
   @ApiResponse(
     responseCode = "200",
@@ -52,7 +53,7 @@ class TaxonController internal constructor(
   )
   @ApiResponse(
     responseCode = "409",
-    description = "A taxon with this GBIF key already exists.",
+    description = "A taxon with this id already exists.",
     content = [Content(schema = Schema(implementation = ApplicationError::class))],
   )
   @PostMapping(V1TaxonPaths.REGISTER_TAXON)
@@ -78,8 +79,8 @@ class TaxonController internal constructor(
   )
   @ApiResponse(
     responseCode = "400",
-    description = "`q` is shorter than 2 characters after trimming, or more than " +
-      "$MAX_EXCLUDED_TAXA taxa are excluded.",
+    description = "`q` is shorter than 2 characters after trimming, more than " +
+      "$MAX_EXCLUDED_TAXA taxa are excluded, or an excluded id is not a taxon id.",
     content = [Content(schema = Schema(implementation = ApplicationError::class))],
   )
   @ApiResponse(responseCode = "401", description = "No valid token.")
@@ -95,7 +96,7 @@ class TaxonController internal constructor(
       description = "Taxon ids to leave out of the results, at most $MAX_EXCLUDED_TAXA. They are " +
         "removed before pagination, so `totalElements` counts what remains. Unknown ids are ignored.",
     )
-    @RequestParam(required = false) excludeTaxonIds: List<Long>?,
+    @RequestParam(required = false) excludeTaxonIds: List<String>?,
   ): ResponseEntity<*> =
     searchTaxaPort.searchTaxa(
       SearchTaxaQuery(
@@ -108,7 +109,7 @@ class TaxonController internal constructor(
   @Operation(
     operationId = "getTaxon",
     summary = "Get a taxon by id",
-    description = "Returns a taxon and its classification by its id (GBIF usage key).",
+    description = "Returns a taxon and its classification by its Catalogue of Life id.",
   )
   @ApiResponse(
     responseCode = "200",
@@ -122,7 +123,7 @@ class TaxonController internal constructor(
   )
   @GetMapping(V1TaxonPaths.GET_TAXON)
   suspend fun getById(
-    @Parameter(description = "Taxon id (GBIF usage key).", example = "5386231") @PathVariable id: Long,
+    @Parameter(description = "Catalogue of Life id of the taxon.", example = "3W7ZK") @PathVariable id: String,
   ): ResponseEntity<*> =
     taxonApi.getTaxonWithId(GetTaxonWithIdQuery(id))
       .fold({ it.toErrorResponse() }, { ResponseEntity.ok(it.taxonDto) })
@@ -130,8 +131,8 @@ class TaxonController internal constructor(
 
 @Schema(description = "Result of registering a taxon.")
 internal data class RegisterTaxonResponse(
-  @get:Schema(description = "Id assigned to the taxon (its GBIF usage key).", example = "5386231")
-  val id: Long,
+  @get:Schema(description = "Catalogue of Life id of the registered taxon.", example = "3W7ZK")
+  val id: String,
   val taxonDto: TaxonDtoIn,
 )
 

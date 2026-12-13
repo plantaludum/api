@@ -76,17 +76,15 @@ class FeedTest : BaseWebTest() {
      */
     @Test
     fun `includeTaxon exposes the French vernacular name of a feed quiz species`() {
-        val usageKey = 5386231L
+        val taxonId = "3W7ZK"
         val admin = tokenFor("token-feed-admin", roles = listOf("ADMIN"))
         val registration = post(
             "/api/v1/taxons",
             mapOf(
+                "id" to taxonId,
                 "scientificName" to mapOf("full" to "Bellis perennis L.", "canonical" to "Bellis perennis", "authorship" to "L."),
-                "lineage" to listOf(
-                    mapOf("key" to 6L, "name" to "Plantae", "rank" to "KINGDOM"),
-                    mapOf("key" to 3065L, "name" to "Asteraceae", "rank" to "FAMILY"),
-                ),
-                "gbifReference" to mapOf("usageKey" to usageKey, "nubKey" to usageKey),
+                "rank" to "species",
+                "classification" to mapOf("kingdom" to "Plantae", "family" to "Asteraceae"),
                 "vernacularName" to "Pâquerette",
             ),
             admin,
@@ -100,7 +98,7 @@ class FeedTest : BaseWebTest() {
             mapOf(
                 "name" to "Feed vernacular quiz",
                 "visibility" to "GLOBAL",
-                "species" to listOf(usageKey, 1L, 2L, 3L).map {
+                "species" to listOf(taxonId, "1", "2", "3").map {
                     mapOf("taxonId" to it, "observationIds" to emptyList<Long>())
                 },
             ),
@@ -112,7 +110,7 @@ class FeedTest : BaseWebTest() {
         val species = res.jsonPath().getList<Map<String, Any>>("items")
             .first { it["quiz"] is Map<*, *> && (it["quiz"] as Map<*, *>)["id"] == quizId }
             .let { (it["quiz"] as Map<*, *>)["species"] as List<Map<String, Any>> }
-        val bellis = species.first { (it["taxonId"] as Number).toLong() == usageKey }
+        val bellis = species.first { it["taxonId"] == taxonId }
         val taxon = bellis["taxon"] as Map<*, *>
         assertThat(taxon["vernacularName"]).isEqualTo("Pâquerette")
     }

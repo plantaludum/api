@@ -317,7 +317,7 @@
             <dependency>
                 <groupId>org.plantaludum.gbif</groupId>
                 <artifactId>gbif-api-kotlin-sdk-jvm</artifactId>
-                <version>0.2.0</version>
+                <version>0.3.0</version>
             </dependency>
             <!--
             gbif-api-kotlin-sdk-jvm's own POM declares this as a compile-scope

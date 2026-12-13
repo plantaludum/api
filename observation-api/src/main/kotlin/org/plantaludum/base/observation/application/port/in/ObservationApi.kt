@@ -9,20 +9,20 @@ import org.plantaludum.common.usecase.Command
 import org.plantaludum.common.usecase.Query
 
 // Inputs
-// No separate gbifUsageKey: GBIF is Plantaludum's reference taxonomy, so a taxon's
-// own id already IS its GBIF usage key (see taxon's RegisterTaxonUseCase).
+// Taxon ids are Catalogue of Life ids. GBIF is queried with them as `taxonKey` together with
+// the Catalogue of Life `checklistKey`.
 data class IngestObservationsForTaxonCommand(
-    val taxonId: Long,
+    val taxonId: String,
     val limit: Int = 10,
 ): Command
 
 data class GetImagesForTaxonQuery(
-    val taxonId: Long,
+    val taxonId: String,
     val limit: Int = 10,
 ): Query
 
 data class GetPreviewImagesForTaxaQuery(
-    val taxonIds: List<Long>,
+    val taxonIds: List<String>,
 ): Query
 
 /**
@@ -34,9 +34,9 @@ data class GetPreviewImagesForTaxaQuery(
  * observations returned per taxon.
  */
 data class GetObservationsForTaxaQuery(
-    val taxonIds: List<Long>,
-    val fetchableTaxonIds: Set<Long> = emptySet(),
-    val pinned: Map<Long, List<Long>> = emptyMap(),
+    val taxonIds: List<String>,
+    val fetchableTaxonIds: Set<String> = emptySet(),
+    val pinned: Map<String, List<Long>> = emptyMap(),
     val perTaxon: Int = 3,
 ): Query
 
@@ -46,7 +46,7 @@ data class GetObservationsForTaxaQuery(
  * observation, observations by ascending id.
  */
 data class GetCachedImagesForTaxaQuery(
-    val taxonIds: List<Long>,
+    val taxonIds: List<String>,
     val perTaxon: Int = 3,
 ): Query
 
@@ -64,7 +64,7 @@ data class GetCachedImagesForTaxaQuery(
  * the quiz detail read-through asks for less.
  */
 data class RefreshTaxonMediaCommand(
-    val taxonId: Long,
+    val taxonId: String,
     val force: Boolean = false,
     val maxNewObservations: Int? = null,
     val fetchTarget: Int? = null,
@@ -75,12 +75,12 @@ data class RefreshTaxonMediaCommand(
 sealed interface ObservationEvent
 
 data class ObservationsIngestedEvent(
-    val taxonId: Long,
+    val taxonId: String,
     val ingestedCount: Int,
 ): AppEvent(), ObservationEvent
 
 data class TaxonMediaRefreshedEvent(
-    val taxonId: Long,
+    val taxonId: String,
     val outcome: RefreshOutcome,
     val observationsAdded: Int = 0,
     val mediaLicensesUpdated: Int = 0,
@@ -92,23 +92,23 @@ data class TaxonMediaRefreshedEvent(
 ): AppEvent(), ObservationEvent
 
 data class ImagesRetrievedEvent(
-    val taxonId: Long,
+    val taxonId: String,
     val images: List<MediaDtoOut>,
 ): AppEvent(), ObservationEvent
 
 /** One reusable preview image per taxon; taxa with no cached reusable media are simply absent. */
 data class PreviewImagesRetrievedEvent(
-    val previews: Map<Long, MediaDtoOut>,
+    val previews: Map<String, MediaDtoOut>,
 ): AppEvent(), ObservationEvent
 
 /** Taxa with no cached reusable image are absent from [byTaxon]. */
 data class CachedImagesRetrievedEvent(
-    val byTaxon: Map<Long, List<MediaDtoOut>>,
+    val byTaxon: Map<String, List<MediaDtoOut>>,
 ): AppEvent(), ObservationEvent
 
 /** One entry per requested taxon. */
 data class ObservationsForTaxaRetrievedEvent(
-    val byTaxon: Map<Long, TaxonObservationsDto>,
+    val byTaxon: Map<String, TaxonObservationsDto>,
 ): AppEvent(), ObservationEvent
 
 // Errors

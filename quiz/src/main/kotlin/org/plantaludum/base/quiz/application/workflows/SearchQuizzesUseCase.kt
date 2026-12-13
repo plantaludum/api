@@ -90,7 +90,7 @@ internal class SearchQuizzesUseCase(
 
   // Best-effort like previews: a failed lookup yields no taxa rather than failing the search, and
   // unregistered taxa are simply absent from the batch result.
-  private suspend fun fetchTaxa(page: PagedResult<Quiz>): Map<Long, QuizTaxonDtoOut> {
+  private suspend fun fetchTaxa(page: PagedResult<Quiz>): Map<String, QuizTaxonDtoOut> {
     val taxonIds = page.items.flatMap { it.species }.map { it.taxonId.value }.distinct()
     if (taxonIds.isEmpty()) return emptyMap()
     return taxonApi.getTaxaWithIds(GetTaxaWithIdsQuery(taxonIds))
@@ -99,7 +99,7 @@ internal class SearchQuizzesUseCase(
 
   // Best-effort: previews are cache-only and never block a search — a failed lookup just yields
   // no previews rather than failing the whole query.
-  private suspend fun fetchTaxonPreviews(page: PagedResult<Quiz>): Map<Long, MediaDtoOut> {
+  private suspend fun fetchTaxonPreviews(page: PagedResult<Quiz>): Map<String, MediaDtoOut> {
     val taxonIds = page.items.flatMap { it.species }.map { it.taxonId.value }.distinct()
     if (taxonIds.isEmpty()) return emptyMap()
     return observationApi.getPreviewImagesForTaxa(GetPreviewImagesForTaxaQuery(taxonIds))

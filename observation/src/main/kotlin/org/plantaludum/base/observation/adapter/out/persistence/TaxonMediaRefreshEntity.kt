@@ -10,7 +10,7 @@ import java.time.Instant
  */
 @Table("taxon_media_refresh")
 internal data class TaxonMediaRefreshEntity(
-    @Id val taxonId: Long,
+    @Id val taxonId: String,
     val lastAttemptAt: Instant,
     val lastOutcome: String,
     val lastObservationsAdded: Int,

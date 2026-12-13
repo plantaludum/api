@@ -26,7 +26,6 @@ import org.plantaludum.base.observation.application.port.`in`.PreviewImagesRetri
 import org.plantaludum.base.observation.application.port.`in`.RefreshTaxonMediaCommand
 import org.plantaludum.base.quiz.application.port.`in`.SearchQuizzesQuery
 import org.plantaludum.base.taxon.application.port.`in`.ClassificationDtoOut
-import org.plantaludum.base.taxon.application.port.`in`.GbifReferenceDtoOut
 import org.plantaludum.base.taxon.application.port.`in`.GetTaxaWithIdsQuery
 import org.plantaludum.base.taxon.application.port.`in`.GetTaxonWithIdQuery
 import org.plantaludum.base.taxon.application.port.`in`.RegisterTaxonCommand
@@ -85,8 +84,8 @@ private class FakeFriendshipApi(private val friends: List<FriendshipDtoOut>) : F
 private class FakeObservationApi(private val previews: Map<Long, MediaDtoOut>) : ObservationApi {
     var lastPreviewTaxonIds: List<Long>? = null
     override suspend fun getPreviewImagesForTaxa(query: GetPreviewImagesForTaxaQuery) =
-        PreviewImagesRetrievedEvent(previews.filterKeys { it in query.taxonIds }).right()
-            .also { lastPreviewTaxonIds = query.taxonIds }
+        PreviewImagesRetrievedEvent(previews.mapKeys { it.key.toString() }.filterKeys { it in query.taxonIds }).right()
+            .also { lastPreviewTaxonIds = query.taxonIds.map(String::toLong) }
     override suspend fun getImagesForTaxon(query: GetImagesForTaxonQuery) = TODO()
     override suspend fun ingestObservationsForTaxon(command: IngestObservationsForTaxonCommand) = TODO()
     override suspend fun refreshTaxonMedia(command: RefreshTaxonMediaCommand) = TODO()
@@ -98,11 +97,13 @@ private class FakeObservationApi(private val previews: Map<Long, MediaDtoOut>) :
 private class FakeTaxonApi(private val taxa: Map<Long, TaxonDtoOut>) : TaxonApi {
     val requestedIds = mutableListOf<Long>()
     override suspend fun getTaxaWithIds(query: GetTaxaWithIdsQuery) =
-        requestedIds.addAll(query.taxonIds).let {
-            Either.Right(TaxaRetrievedEvent(taxa.filterKeys { id -> id in query.taxonIds }))
+        requestedIds.addAll(query.taxonIds.map(String::toLong)).let {
+            Either.Right(TaxaRetrievedEvent(taxa.mapKeys { it.key.toString() }.filterKeys { id -> id in query.taxonIds }))
         }
     override suspend fun getTaxonWithId(query: GetTaxonWithIdQuery) = TODO()
     override suspend fun registerTaxon(command: RegisterTaxonCommand) = TODO()
+  override suspend fun getTaxaByCanonicalNames(query: org.plantaludum.base.taxon.application.port.`in`.GetTaxaByCanonicalNamesQuery) = TODO()
+  override suspend fun resolveObservationTaxa(query: org.plantaludum.base.taxon.application.port.`in`.ResolveObservationTaxaQuery) = TODO()
 }
 
 // `failSearch`/`failLookup` simulate a mirror outage.
@@ -136,11 +137,10 @@ private fun SearchQuizzesUseCase(
 ) = SearchQuizzesUseCase(port, friendshipApi, observationApi, taxonApi, FakeUserProfileApi())
 
 private fun taxon(id: Long, vernacularName: String? = null) = TaxonDtoOut(
-    id = id, scientificName = "Taxon $id",
+    id = id.toString(), scientificName = "Taxon $id",
     classification = ClassificationDtoOut(
         kingdom = "Plantae", phylum = null, clazz = null, order = null, family = "Asteraceae", genus = "Bellis",
     ),
-    gbifReference = GbifReferenceDtoOut(usageKey = id, nubKey = null, parentKey = null, acceptedKey = null),
     vernacularName = vernacularName,
 )
 
@@ -164,7 +164,7 @@ class SearchQuizzesUseCaseTest {
             name = "Flore des prés".toNonEmptyString(),
             visibility = QuizVisibility.GLOBAL,
             author = UserId.of("author-1"),
-            species = taxonIds.map { QuizSpecies.of(it, emptyList()) },
+            species = taxonIds.map { QuizSpecies.of("$it", emptyList()) },
             createdAt = now,
             updatedAt = now,
         )
@@ -184,9 +184,9 @@ class SearchQuizzesUseCaseTest {
             // Distinct taxon ids requested exactly once each.
             assertThat(observationApi.lastPreviewTaxonIds!!).containsExactlyInAnyOrder(1L, 2L, 3L, 4L, 5L, 6L, 7L)
             // Taxa with a cached preview get one; taxa without stay null.
-            assertThat(quizzes[0].species.first { it.taxonId == 1L }.preview?.url).isEqualTo("u1")
-            assertThat(quizzes[0].species.first { it.taxonId == 3L }.preview).isNull()
-            assertThat(quizzes[1].species.first { it.taxonId == 2L }.preview?.url).isEqualTo("u2")
+            assertThat(quizzes[0].species.first { it.taxonId == "1" }.preview?.url).isEqualTo("u1")
+            assertThat(quizzes[0].species.first { it.taxonId == "3" }.preview).isNull()
+            assertThat(quizzes[1].species.first { it.taxonId == "2" }.preview?.url).isEqualTo("u2")
         }
     }
 
@@ -220,9 +220,9 @@ class SearchQuizzesUseCaseTest {
             val quizzes = result.getOrNull()!!.result.items
             // Each distinct taxon id resolved exactly once (deduped across quizzes).
             assertThat(taxonApi.requestedIds).containsExactlyInAnyOrder(1L, 2L, 3L, 4L, 5L, 6L)
-            assertThat(quizzes[0].species.first { it.taxonId == 1L }.taxon?.scientificName).isEqualTo("Taxon 1")
-            assertThat(quizzes[0].species.first { it.taxonId == 3L }.taxon).isNull()
-            assertThat(quizzes[1].species.first { it.taxonId == 2L }.taxon?.classification?.family).isEqualTo("Asteraceae")
+            assertThat(quizzes[0].species.first { it.taxonId == "1" }.taxon?.scientificName).isEqualTo("Taxon 1")
+            assertThat(quizzes[0].species.first { it.taxonId == "3" }.taxon).isNull()
+            assertThat(quizzes[1].species.first { it.taxonId == "2" }.taxon?.classification?.family).isEqualTo("Asteraceae")
         }
     }
 
@@ -245,8 +245,8 @@ class SearchQuizzesUseCaseTest {
             val result = useCase.execute(SearchQuizzesQuery(callerId = null, includeTaxon = true))
 
             val taxa = result.getOrNull()!!.result.items[0].species.map { it.taxon }
-            assertThat(taxa.first { it?.id == 1L }?.vernacularName).isEqualTo("Coquelicot")
-            assertThat(taxa.first { it?.id == 2L }?.vernacularName).isNull()
+            assertThat(taxa.first { it?.id == "1" }?.vernacularName).isEqualTo("Coquelicot")
+            assertThat(taxa.first { it?.id == "2" }?.vernacularName).isNull()
         }
     }
 
@@ -308,7 +308,7 @@ class SearchQuizzesUseCaseTest {
         val now = LocalDateTime.now()
         UserRegisteredQuiz.of(
             id = QuizId.generate(), name = "Quiz".toNonEmptyString(), visibility = QuizVisibility.GLOBAL,
-            author = UserId.of(author), species = (1L..4L).map { QuizSpecies.of(it, emptyList()) }, createdAt = now, updatedAt = now,
+            author = UserId.of(author), species = (1L..4L).map { QuizSpecies.of("$it", emptyList()) }, createdAt = now, updatedAt = now,
         )
     }.getOrNull()!!
 
@@ -317,7 +317,7 @@ class SearchQuizzesUseCaseTest {
         EditorialQuiz.of(
             id = QuizId.generate(), name = "Officiel".toNonEmptyString(),
             author = UserId.of("438bc830-df5e-3c75-baad-be64b1f08d1e"),
-            species = (1L..4L).map { QuizSpecies.of(it, emptyList()) }, createdAt = now, updatedAt = now,
+            species = (1L..4L).map { QuizSpecies.of("$it", emptyList()) }, createdAt = now, updatedAt = now,
         )
     }.getOrNull()!!
 

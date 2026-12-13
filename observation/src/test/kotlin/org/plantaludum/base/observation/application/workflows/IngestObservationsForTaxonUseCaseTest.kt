@@ -23,7 +23,7 @@ class IngestObservationsForTaxonUseCaseTest {
 
   private fun anObservation(
     gbifId: Long,
-    taxonId: Long = 1L,
+    taxonId: String = "1",
     licenseType: LicenseType = LicenseType.CC_BY,
   ) = either {
     CachedObservation.of(
@@ -52,7 +52,7 @@ class IngestObservationsForTaxonUseCaseTest {
       val gbif = FakeGbifOccurrenceClientPort(result = Either.Right(listOf(anObservation(gbifId = 1L), anObservation(gbifId = 2L))))
       val useCase = IngestObservationsForTaxonUseCase(gbif, store, store)
 
-      val result = useCase.execute(IngestObservationsForTaxonCommand(taxonId = 1L, limit = 10))
+      val result = useCase.execute(IngestObservationsForTaxonCommand(taxonId = "1", limit = 10))
 
       result.fold(
         { throw AssertionError("expected success, got error $it") },
@@ -69,7 +69,7 @@ class IngestObservationsForTaxonUseCaseTest {
       val gbif = FakeGbifOccurrenceClientPort(result = Either.Right(listOf(anObservation(gbifId = 1L), anObservation(gbifId = 2L))))
       val useCase = IngestObservationsForTaxonUseCase(gbif, store, store)
 
-      val result = useCase.execute(IngestObservationsForTaxonCommand(taxonId = 1L, limit = 10))
+      val result = useCase.execute(IngestObservationsForTaxonCommand(taxonId = "1", limit = 10))
 
       result.fold(
         { throw AssertionError("expected success, got error $it") },
@@ -92,7 +92,7 @@ class IngestObservationsForTaxonUseCaseTest {
       )
       val useCase = IngestObservationsForTaxonUseCase(gbif, store, store)
 
-      val result = useCase.execute(IngestObservationsForTaxonCommand(taxonId = 1L, limit = 10))
+      val result = useCase.execute(IngestObservationsForTaxonCommand(taxonId = "1", limit = 10))
 
       result.fold(
         { throw AssertionError("expected success, got error $it") },
@@ -116,7 +116,7 @@ class IngestObservationsForTaxonUseCaseTest {
       )
       val useCase = IngestObservationsForTaxonUseCase(gbif, store, store)
 
-      val result = useCase.execute(IngestObservationsForTaxonCommand(taxonId = 1L, limit = 2))
+      val result = useCase.execute(IngestObservationsForTaxonCommand(taxonId = "1", limit = 2))
 
       result.fold(
         { throw AssertionError("expected success, got error $it") },
@@ -132,7 +132,7 @@ class IngestObservationsForTaxonUseCaseTest {
       val gbif = FakeGbifOccurrenceClientPort(result = Either.Left(ServerError("gbif unavailable")))
       val useCase = IngestObservationsForTaxonUseCase(gbif, store, store)
 
-      val result = useCase.execute(IngestObservationsForTaxonCommand(taxonId = 1L, limit = 10))
+      val result = useCase.execute(IngestObservationsForTaxonCommand(taxonId = "1", limit = 10))
 
       assertThat(result.isLeft()).isTrue()
     }

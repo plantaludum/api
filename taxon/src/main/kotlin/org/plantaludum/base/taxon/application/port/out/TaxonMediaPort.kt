@@ -2,6 +2,7 @@ package org.plantaludum.base.taxon.application.port.out
 
 import arrow.core.Either
 import org.plantaludum.base.observation.application.port.`in`.MediaDtoOut
+import org.plantaludum.base.taxon.TaxonId
 import org.plantaludum.common.workflow.WorkflowError
 
 /**
@@ -9,5 +10,5 @@ import org.plantaludum.common.workflow.WorkflowError
  * without cached images is absent from the map.
  */
 internal interface TaxonMediaPort {
-    suspend fun cachedImagesFor(taxonIds: List<Long>, perTaxon: Int = 3): Either<WorkflowError, Map<Long, List<MediaDtoOut>>>
+    suspend fun cachedImagesFor(taxonIds: List<TaxonId>, perTaxon: Int = 3): Either<WorkflowError, Map<String, List<MediaDtoOut>>>
 }

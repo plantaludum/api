@@ -19,7 +19,7 @@ class QuizAuthorNameMapperTest {
 
     private val now = LocalDateTime.now()
     context(_: arrow.core.raise.Raise<org.plantaludum.common.types.ValidationErrors>)
-    private fun species() = (1L..4L).map { QuizSpecies.of(it, emptyList()) }
+    private fun species() = (1L..4L).map { QuizSpecies.of("$it", emptyList()) }
     private val names = mapOf(
         "community-author" to "instelce",
         "438bc830-df5e-3c75-baad-be64b1f08d1e" to "should-never-show",

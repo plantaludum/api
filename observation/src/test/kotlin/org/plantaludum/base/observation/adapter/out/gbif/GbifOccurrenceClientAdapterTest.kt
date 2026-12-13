@@ -63,14 +63,14 @@ class GbifOccurrenceClientAdapterTest {
     """.trimIndent()
 
     runBlocking {
-      val result = adapterWithResponse(body).fetchObservations(taxonId = 42L, limit = 10)
+      val result = adapterWithResponse(body).fetchObservations(taxonId = "42", limit = 10)
 
       assertThat(result.isRight()).isTrue()
       val observations = (result as Either.Right).value
       assertThat(observations).hasSize(1)
 
       val observation = observations.first()
-      assertThat(observation.taxonId.value).isEqualTo(42L)
+      assertThat(observation.taxonId.value).isEqualTo("42")
       assertThat(observation.gbifRef.gbifId).isEqualTo(987654321L)
       assertThat(observation.media).hasSize(1)
       assertThat(observation.media.first().type).isEqualTo(MediaType.STILL_IMAGE)
@@ -103,7 +103,7 @@ class GbifOccurrenceClientAdapterTest {
     """.trimIndent()
 
     runBlocking {
-      val result = adapterWithResponse(body).fetchObservations(taxonId = 42L, limit = 10)
+      val result = adapterWithResponse(body).fetchObservations(taxonId = "42", limit = 10)
 
       assertThat(result.isRight()).isTrue()
       val media = (result as Either.Right).value.first().media
@@ -133,7 +133,7 @@ class GbifOccurrenceClientAdapterTest {
     """.trimIndent()
 
     runBlocking {
-      val result = adapterWithResponse(body).fetchObservations(taxonId = 42L, limit = 10)
+      val result = adapterWithResponse(body).fetchObservations(taxonId = "42", limit = 10)
 
       val media = (result as Either.Right).value.first().media.first()
       assertThat(media.license.type).isEqualTo(LicenseType.CC_BY)
@@ -158,7 +158,7 @@ class GbifOccurrenceClientAdapterTest {
     """.trimIndent()
 
     runBlocking {
-      val result = adapterWithResponse(body).fetchObservations(taxonId = 42L, limit = 10)
+      val result = adapterWithResponse(body).fetchObservations(taxonId = "42", limit = 10)
 
       assertThat(result.isRight()).isTrue()
       assertThat((result as Either.Right).value).hasSize(0)
@@ -178,7 +178,7 @@ class GbifOccurrenceClientAdapterTest {
     """.trimIndent()
 
     runBlocking {
-      val result = adapterWithResponse(body).fetchObservations(taxonId = 42L, limit = 10)
+      val result = adapterWithResponse(body).fetchObservations(taxonId = "42", limit = 10)
 
       assertThat(result.isRight()).isTrue()
       assertThat((result as Either.Right).value).hasSize(0)
@@ -210,7 +210,7 @@ class GbifOccurrenceClientAdapterTest {
     """.trimIndent()
 
     runBlocking {
-      val result = adapterWithResponse(body).fetchObservations(taxonId = 42L, limit = 10)
+      val result = adapterWithResponse(body).fetchObservations(taxonId = "42", limit = 10)
 
       val media = (result as Either.Right).value.first().media
       assertThat(media.map { it.license.type }).isEqualTo(
@@ -239,7 +239,7 @@ class GbifOccurrenceClientAdapterTest {
 
     runBlocking {
       GbifOccurrenceClientAdapter(GbifClient(engine = engine))
-        .fetchObservations(taxonId = 42L, limit = 10, offset = 20)
+        .fetchObservations(taxonId = "42", limit = 10, offset = 20)
     }
 
     assertThat(capturedUrl!!.parameters["offset"]).isEqualTo("20")
@@ -257,7 +257,7 @@ class GbifOccurrenceClientAdapterTest {
     }
 
     runBlocking {
-      GbifOccurrenceClientAdapter(GbifClient(engine = engine)).fetchObservations(taxonId = 42L, limit = 10)
+      GbifOccurrenceClientAdapter(GbifClient(engine = engine)).fetchObservations(taxonId = "42", limit = 10)
     }
 
     assertThat(capturedUrl!!.parameters.getAll("license"))
@@ -268,7 +268,7 @@ class GbifOccurrenceClientAdapterTest {
   fun `fails when GBIF returns a non-2xx response`() {
     runBlocking {
       val result = adapterWithResponse("""{"message":"boom"}""", status = HttpStatusCode.InternalServerError)
-        .fetchObservations(taxonId = 42L, limit = 10)
+        .fetchObservations(taxonId = "42", limit = 10)
 
       assertThat(result.isLeft()).isTrue()
     }
@@ -282,7 +282,7 @@ class GbifOccurrenceClientAdapterTest {
     """{"count": ${occurrences.size}, "endOfRecords": true, "results": [${occurrences.joinToString(",")}]}"""
 
   private fun single(body: String) = runBlocking {
-    (adapterWithResponse(body).fetchObservations(taxonId = 42L, limit = 10) as Either.Right).value.single()
+    (adapterWithResponse(body).fetchObservations(taxonId = "42", limit = 10) as Either.Right).value.single()
   }
 
   @Test

@@ -18,7 +18,7 @@ internal data class QuizSpecies(
 ) {
     companion object {
         context(_: Raise<ValidationErrors>)
-        fun of(taxonId: Long, observationIds: List<Long>): QuizSpecies =
+        fun of(taxonId: String, observationIds: List<Long>): QuizSpecies =
             QuizSpecies(TaxonId.of(taxonId), observationIds.map { ObservationId.of(it) })
     }
 }

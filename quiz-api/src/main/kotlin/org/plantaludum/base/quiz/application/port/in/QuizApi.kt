@@ -54,7 +54,7 @@ data class SearchQuizzesQuery(
     val visibility: String? = null,
     val type: QuizType? = null,
     val authorId: String? = null,
-    val taxonId: Long? = null,
+    val taxonId: String? = null,
     val createdAfter: LocalDateTime? = null,
     val createdBefore: LocalDateTime? = null,
     /**

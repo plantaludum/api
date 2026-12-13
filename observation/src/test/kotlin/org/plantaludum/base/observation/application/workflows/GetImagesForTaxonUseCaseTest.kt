@@ -22,7 +22,7 @@ import java.time.LocalDate
 
 class GetImagesForTaxonUseCaseTest {
 
-  private fun anObservation(gbifId: Long, taxonId: Long = 1L) = either {
+  private fun anObservation(gbifId: Long, taxonId: String = "1") = either {
     CachedObservation.of(
       id = 0L,
       taxonId = taxonId,
@@ -51,7 +51,7 @@ class GetImagesForTaxonUseCaseTest {
       val ingestUseCase = IngestObservationsForTaxonUseCase(gbif, store, store)
       val useCase = GetImagesForTaxonUseCase(store, ingestUseCase)
 
-      val result = useCase.execute(GetImagesForTaxonQuery(taxonId = 1L, limit = 1))
+      val result = useCase.execute(GetImagesForTaxonQuery(taxonId = "1", limit = 1))
 
       result.fold(
         { throw AssertionError("expected success, got error $it") },
@@ -69,13 +69,13 @@ class GetImagesForTaxonUseCaseTest {
       val ingestUseCase = IngestObservationsForTaxonUseCase(gbif, store, store)
       val useCase = GetImagesForTaxonUseCase(store, ingestUseCase)
 
-      val result = useCase.execute(GetImagesForTaxonQuery(taxonId = 1L, limit = 1))
+      val result = useCase.execute(GetImagesForTaxonQuery(taxonId = "1", limit = 1))
 
       result.fold(
         { throw AssertionError("expected success, got error $it") },
         { assertThat(it.images).hasSize(1) },
       )
-      assertThat(gbif.lastCall).isEqualTo(1L)
+      assertThat(gbif.lastCall).isEqualTo("1")
     }
   }
 
@@ -88,7 +88,7 @@ class GetImagesForTaxonUseCaseTest {
       val ingestUseCase = IngestObservationsForTaxonUseCase(gbif, store, store)
       val useCase = GetImagesForTaxonUseCase(store, ingestUseCase)
 
-      val result = useCase.execute(GetImagesForTaxonQuery(taxonId = 1L, limit = 5))
+      val result = useCase.execute(GetImagesForTaxonQuery(taxonId = "1", limit = 5))
 
       result.fold(
         { throw AssertionError("expected success, got error $it") },

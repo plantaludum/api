@@ -18,10 +18,10 @@ import liquibase.database.jvm.JdbcConnection
 import liquibase.resource.ClassLoaderResourceAccessor
 import org.junit.jupiter.api.BeforeAll
 import org.junit.jupiter.api.Test
-import org.plantaludum.base.taxon.application.port.`in`.GbifReferenceDtoIn
+import org.plantaludum.base.taxon.TaxonId
+import org.plantaludum.base.taxon.application.port.`in`.ClassificationDtoIn
 import org.plantaludum.base.taxon.application.port.`in`.ScientificNameDtoIn
 import org.plantaludum.base.taxon.application.port.`in`.TaxonDtoIn
-import org.plantaludum.base.taxon.application.port.`in`.TaxonRefDtoIn
 import org.plantaludum.base.taxon.application.port.`in`.TaxonRegisteredEvent
 import org.plantaludum.base.taxon.application.port.out.TaxonSearchCriteria
 import org.plantaludum.base.taxon.domain.TaxonSearchTerm
@@ -82,25 +82,6 @@ class TaxonPersistenceAdapterArrowContractTest {
         val database = DatabaseFactory.getInstance().findCorrectDatabaseImplementation(JdbcConnection(connection))
         Liquibase("db/changelog/taxon/db.changelog-taxon.yaml", ClassLoaderResourceAccessor(), database)
           .update(Contexts())
-        // The search uses plantaludum_unaccent, which the quiz and user changelogs declare. This
-        // copy of the quiz-4 body stands in for them, because only the taxon changelog runs here.
-        // Liquibase leaves auto-commit off on this connection, so the DDL below is committed explicitly.
-        connection.createStatement().use { statement ->
-          statement.execute("CREATE EXTENSION IF NOT EXISTS unaccent")
-          statement.execute(
-            """
-            CREATE OR REPLACE FUNCTION plantaludum_unaccent(value text)
-            RETURNS text
-            LANGUAGE sql
-            IMMUTABLE STRICT PARALLEL SAFE
-            SET search_path = pg_catalog, public
-            AS $$
-              SELECT public.unaccent('public.unaccent'::regdictionary, value)
-            $$
-            """.trimIndent()
-          )
-        }
-        connection.commit()
       }
     }
   }
@@ -111,40 +92,49 @@ class TaxonPersistenceAdapterArrowContractTest {
   @Autowired
   private lateinit var jdbcClient: JdbcClient
 
-  private fun taxonDtoInFixture(usageKey: Long, vernacularName: String? = null) = TaxonDtoIn(
+  private fun taxonId(value: Long) = either { TaxonId.of(value.toString()) }.getOrNull()!!
+
+  private fun taxonDtoInFixture(id: Long, vernacularName: String? = null, rank: String = "species", parentId: Long? = null) = TaxonDtoIn(
+      id = id.toString(),
       scientificName = ScientificNameDtoIn(full = "Papaver rhoeas L.", canonical = "Papaver rhoeas", authorship = "L."),
-      lineage = listOf(
-          TaxonRefDtoIn(key = 6L, name = "Plantae", rank = "KINGDOM"),
-          TaxonRefDtoIn(key = 220L, name = "Papaveraceae", rank = "FAMILY"),
-      ),
-      gbifReference = GbifReferenceDtoIn(usageKey = usageKey, nubKey = usageKey, parentKey = null, acceptedKey = null),
+      rank = rank,
+      parentId = parentId?.toString(),
+      classification = ClassificationDtoIn(kingdom = "Plantae", family = "Papaveraceae", genus = "Papaver"),
       vernacularName = vernacularName,
   )
 
   @Test
-  fun `handle registration assigns the gbif usage key as the taxon id, then finds it by id`() {
+  fun `handle registration stores the taxon under its id, then finds it by id`() {
       runBlocking {
-          val usageKey = 3170048L
-          val dto = taxonDtoInFixture(usageKey)
+          val dto = taxonDtoInFixture(3170048L)
 
-          val registered = taxonPersistenceAdapter.handle(TaxonRegisteredEvent(taxonId = usageKey, taxonDto = dto))
+          val registered = taxonPersistenceAdapter.handle(TaxonRegisteredEvent(taxonId = dto.id, taxonDto = dto))
           assertThat(registered.isRight()).isTrue()
-          val registeredId = (registered as Either.Right).value.taxonId
-          assertThat(registeredId).isEqualTo(usageKey)
 
-          val byId = taxonPersistenceAdapter.findById(registeredId)
-          assertThat(byId.isRight()).isTrue()
-          val taxonById = (byId as Either.Right).value
+          val taxonById = (taxonPersistenceAdapter.findById(taxonId(3170048L)) as Either.Right).value
           assertThat(taxonById).isNotNull()
-          assertThat(taxonById!!.id.value).isEqualTo(usageKey)
-          assertThat(taxonById.gbifReference.usageKey).isEqualTo(usageKey)
+          assertThat(taxonById!!.id.value).isEqualTo("3170048")
+          assertThat(taxonById.rank.value).isEqualTo("species")
+          assertThat(taxonById.status).isEqualTo("accepted")
+          assertThat(taxonById.classification.family).isEqualTo("Papaveraceae")
+      }
+  }
+
+  @Test
+  fun `an alphanumeric id round-trips`() {
+      runBlocking {
+          val dto = taxonDtoInFixture(1L).copy(id = "3W7ZK")
+          taxonPersistenceAdapter.handle(TaxonRegisteredEvent(taxonId = dto.id, taxonDto = dto))
+
+          val taxon = (taxonPersistenceAdapter.findById(either { TaxonId.of("3W7ZK") }.getOrNull()!!) as Either.Right).value
+          assertThat(taxon?.id?.value).isEqualTo("3W7ZK")
       }
   }
 
   @Test
   fun `findById returns null for an unknown id`() {
       runBlocking {
-          val result = taxonPersistenceAdapter.findById(Long.MAX_VALUE)
+          val result = taxonPersistenceAdapter.findById(taxonId(Long.MAX_VALUE))
           assertThat(result.isRight()).isTrue()
           assertThat((result as Either.Right).value).isEqualTo(null)
       }
@@ -156,9 +146,9 @@ class TaxonPersistenceAdapterArrowContractTest {
           val usageKey = 3170049L
           val dto = taxonDtoInFixture(usageKey, vernacularName = "Coquelicot")
 
-          taxonPersistenceAdapter.handle(TaxonRegisteredEvent(taxonId = usageKey, taxonDto = dto))
+          taxonPersistenceAdapter.handle(TaxonRegisteredEvent(taxonId = usageKey.toString(), taxonDto = dto))
 
-          val taxon = (taxonPersistenceAdapter.findById(usageKey) as Either.Right).value!!
+          val taxon = (taxonPersistenceAdapter.findById(taxonId(usageKey)) as Either.Right).value!!
           assertThat(taxon.vernacularNames).hasSize(1)
           assertThat(taxon.vernacularNames.first().name.value).isEqualTo("Coquelicot")
           assertThat(taxon.vernacularNames.first().language).isEqualTo("fra")
@@ -171,9 +161,9 @@ class TaxonPersistenceAdapterArrowContractTest {
       runBlocking {
           val usageKey = 3170050L
 
-          taxonPersistenceAdapter.handle(TaxonRegisteredEvent(taxonId = usageKey, taxonDto = taxonDtoInFixture(usageKey)))
+          taxonPersistenceAdapter.handle(TaxonRegisteredEvent(taxonId = usageKey.toString(), taxonDto = taxonDtoInFixture(usageKey)))
 
-          val taxon = (taxonPersistenceAdapter.findById(usageKey) as Either.Right).value!!
+          val taxon = (taxonPersistenceAdapter.findById(taxonId(usageKey)) as Either.Right).value!!
           assertThat(taxon.vernacularNames).isEmpty()
       }
   }
@@ -181,28 +171,31 @@ class TaxonPersistenceAdapterArrowContractTest {
   // Search tests share the container with the tests above, so each one registers its own taxa
   // under a canonical name made unique by a per-test prefix, and searches for that prefix.
 
-  private fun register(usageKey: Long, canonical: String, vernacularName: String? = null) = runBlocking {
+  private fun register(id: Long, canonical: String, vernacularName: String? = null, rank: String = "species", parentId: Long? = null) = runBlocking {
     val dto = TaxonDtoIn(
+      id = id.toString(),
       scientificName = ScientificNameDtoIn(full = "$canonical L.", canonical = canonical, authorship = "L."),
-      lineage = listOf(TaxonRefDtoIn(key = 6L, name = "Plantae", rank = "KINGDOM")),
-      gbifReference = GbifReferenceDtoIn(usageKey = usageKey, nubKey = usageKey, parentKey = null, acceptedKey = null),
+      rank = rank,
+      parentId = parentId?.toString(),
+      classification = ClassificationDtoIn(kingdom = "Plantae"),
       vernacularName = vernacularName,
     )
-    taxonPersistenceAdapter.handle(TaxonRegisteredEvent(taxonId = usageKey, taxonDto = dto)).fold({ error(it.toString()) }, { it })
+    taxonPersistenceAdapter.handle(TaxonRegisteredEvent(taxonId = dto.id, taxonDto = dto)).fold({ error(it.toString()) }, { it })
   }
 
   private fun addVernacular(taxonId: Long, language: String, name: String, preferred: Boolean) {
     jdbcClient.sql("insert into taxon_vernacular_name (taxon_id, language, name, preferred) values (:id, :language, :name, :preferred)")
-      .param("id", taxonId).param("language", language).param("name", name).param("preferred", preferred)
+      .param("id", taxonId.toString()).param("language", language).param("name", name).param("preferred", preferred)
       .update()
   }
 
   private fun search(term: String, excluded: Set<Long> = emptySet(), page: Int = 0, size: Int = 20) = runBlocking {
-    val criteria = either { TaxonSearchCriteria(TaxonSearchTerm.of(term), excluded, PageQuery(page, size)) }.getOrNull()!!
+    val criteria = either { TaxonSearchCriteria(TaxonSearchTerm.of(term), excluded.map { taxonId(it) }.toSet(), PageQuery(page, size)) }.getOrNull()!!
     taxonPersistenceAdapter.search(criteria).fold({ error(it.toString()) }, { it })
   }
 
-  private fun ids(term: String, excluded: Set<Long> = emptySet()) = search(term, excluded).items.map { it.id.value }
+  // The test ids are numeric strings, so they read back as numbers to keep the assertions short.
+  private fun ids(term: String, excluded: Set<Long> = emptySet()) = search(term, excluded).items.map { it.id.value.toLong() }
 
   @Test
   fun `search matches the canonical name as a prefix or a substring, ignoring case`() {
@@ -258,10 +251,10 @@ class TaxonPersistenceAdapterArrowContractTest {
     val first = search("qexcl", excluded = setOf(910_101, 910_103), size = 5)
     val second = search("qexcl", excluded = setOf(910_101, 910_103), page = 1, size = 5)
 
-    assertThat(first.items.map { it.id.value }).containsExactly(910_102L, 910_104L, 910_105L, 910_106L, 910_107L)
+    assertThat(first.items.map { it.id.value.toLong() }).containsExactly(910_102L, 910_104L, 910_105L, 910_106L, 910_107L)
     assertThat(first.totalElements).isEqualTo(6L)
     assertThat(first.totalPages).isEqualTo(2)
-    assertThat(second.items.map { it.id.value }).containsExactly(910_108L)
+    assertThat(second.items.map { it.id.value.toLong() }).containsExactly(910_108L)
   }
 
   @Test
@@ -280,5 +273,45 @@ class TaxonPersistenceAdapterArrowContractTest {
 
     assertThat(page.items).isEmpty()
     assertThat(page.totalElements).isEqualTo(0L)
+  }
+
+  @Test
+  fun `a second French name in the same language is kept, but not a second preferred one`() {
+    register(910_061, "Qmulti alpha", vernacularName = "Premier qmulti")
+    addVernacular(910_061, "fra", "Second qmulti", preferred = false)
+
+    val taxon = search("qmulti").items.single()
+    assertThat(taxon.vernacularNames.map { it.name.value }).containsExactly("Premier qmulti", "Second qmulti")
+
+    val secondPreferred = runCatching { addVernacular(910_061, "fra", "Troisieme qmulti", preferred = true) }
+    assertThat(secondPreferred.isFailure).isTrue()
+  }
+
+  @Test
+  fun `finds accepted species by exact canonical name only`() {
+    register(910_071, "Qcanonical exact")
+    register(910_072, "Qcanonical", rank = "genus")
+
+    val found = runBlocking {
+      taxonPersistenceAdapter.findSpeciesByCanonicalNames(listOf("Qcanonical exact", "Qcanonical", "Qcanonical ex"))
+    }.getOrNull()!!
+
+    assertThat(found.map { it.id.value }).containsExactly("910071")
+  }
+
+  @Test
+  fun `resolves the species of a taxon by walking up its parents`() {
+    register(910_081, "Qresolve", rank = "genus")
+    register(910_082, "Qresolve alpha", parentId = 910_081)
+    register(910_083, "Qresolve alpha var. beta", rank = "variety", parentId = 910_082)
+    register(910_084, "Qresolve alpha var. beta f. gamma", rank = "form", parentId = 910_083)
+
+    val resolved = runBlocking {
+      taxonPersistenceAdapter.resolveSpecies(listOf(910_081L, 910_082L, 910_083L, 910_084L, 910_089L).map { taxonId(it) })
+    }.getOrNull()!!
+
+    assertThat(resolved.mapKeys { it.key.value }.mapValues { it.value?.value }).isEqualTo(
+      mapOf("910081" to null, "910082" to "910082", "910083" to "910082", "910084" to "910082"),
+    )
   }
 }

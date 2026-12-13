@@ -49,7 +49,7 @@ internal class MediaItem private constructor(
         context(_: Raise<ValidationErrors>)
         fun of(
             id: Long,
-            taxonId: Long,
+            taxonId: String,
             type: MediaType,
             url: String,
             license: License,

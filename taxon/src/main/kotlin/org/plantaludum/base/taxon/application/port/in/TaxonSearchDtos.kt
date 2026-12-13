@@ -7,8 +7,8 @@ import org.plantaludum.base.observation.application.port.`in`.MediaDtoOut
 // observation-api, and taxon-api must not depend on it while no other module reads a search.
 @Schema(description = "A taxon found by a name search, with what a species card shows.")
 internal data class TaxonSearchDtoOut(
-    @get:Schema(description = "Taxon id (equal to its GBIF usage key).", example = "5386231")
-    val id: Long,
+    @get:Schema(description = "Catalogue of Life id of the taxon.", example = "3W7ZK")
+    val id: String,
     @get:Schema(description = "Canonical scientific name, without authorship.", example = "Papaver dubium")
     val scientificName: String,
     @get:Schema(description = "Full scientific name, with authorship.", example = "Papaver dubium L.")

@@ -22,13 +22,13 @@ class UserQuizGameErrorTest {
 
     @Test
     fun `rejects an error whose correct and answered taxa are equal`() {
-        val result = either<ValidationErrors, UserQuizGameError> { UserQuizGameError.of(42L, 42L) }
+        val result = either<ValidationErrors, UserQuizGameError> { UserQuizGameError.of("42", "42") }
         assertThat(result.isLeft()).isTrue()
     }
 
     @Test
     fun `builds an error for two distinct taxa`() {
-        val result = either<ValidationErrors, UserQuizGameError> { UserQuizGameError.of(42L, 7L) }
+        val result = either<ValidationErrors, UserQuizGameError> { UserQuizGameError.of("42", "7") }
         assertThat(result.isRight()).isTrue()
     }
 }
@@ -123,7 +123,7 @@ class QuizVisibilityTest {
     private val friends = setOf(friend)
 
     private fun species() = either<ValidationErrors, List<QuizSpecies>> {
-        listOf(1L, 2L, 3L, 4L).map { QuizSpecies.of(it, emptyList()) }
+        listOf(1L, 2L, 3L, 4L).map { QuizSpecies.of("$it", emptyList()) }
     }.getOrNull()!!
 
     private fun registered(visibility: QuizVisibility, author: String): Quiz =

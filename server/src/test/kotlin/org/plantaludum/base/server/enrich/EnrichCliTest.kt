@@ -27,11 +27,11 @@ class EnrichCliTest : SeederTestSupport() {
     private fun seedTaxon(id: Long) {
         jdbcClient.sql(
             """
-            insert into taxon (id, scientific_name_full, scientific_name_canonical)
-            values (:id, :full, :canonical)
+            insert into taxon (id, scientific_name_full, scientific_name_canonical, rank, status)
+            values (:id, :full, :canonical, 'species', 'accepted')
             """.trimIndent()
         )
-            .param("id", id)
+            .param("id", id.toString())
             .param("full", "Testus $id L.")
             .param("canonical", "Testus $id")
             .update()
@@ -47,7 +47,7 @@ class EnrichCliTest : SeederTestSupport() {
         ).param("id", quizId).update()
         jdbcClient.sql("insert into quiz_species (quiz_id, taxon_id) values (:quiz, :taxon)")
             .param("quiz", quizId)
-            .param("taxon", taxonId)
+            .param("taxon", taxonId.toString())
             .update()
     }
 
@@ -65,7 +65,7 @@ class EnrichCliTest : SeederTestSupport() {
             returning id
             """.trimIndent()
         )
-            .param("taxon", taxonId)
+            .param("taxon", taxonId.toString())
             .param("gbif", gbifId)
             .param("institution", institutionCode)
             .query(Long::class.java)
@@ -121,9 +121,9 @@ class EnrichCliTest : SeederTestSupport() {
 
         val mediaTargets = targets.mediaTargets()
 
-        assertThat(mediaTargets.contains(99201L)).isTrue()
-        assertThat(mediaTargets.contains(99202L)).isTrue()
-        assertThat(mediaTargets.contains(99203L)).isFalse()
+        assertThat(mediaTargets.contains("99201")).isTrue()
+        assertThat(mediaTargets.contains("99202")).isTrue()
+        assertThat(mediaTargets.contains("99203")).isFalse()
     }
 
     @Test
@@ -142,8 +142,8 @@ class EnrichCliTest : SeederTestSupport() {
 
         val mediaTargets = targets.mediaTargets()
 
-        assertThat(mediaTargets.contains(99501L)).isTrue()
-        assertThat(mediaTargets.contains(99502L)).isFalse()
+        assertThat(mediaTargets.contains("99501")).isTrue()
+        assertThat(mediaTargets.contains("99502")).isFalse()
     }
 
     @Test
@@ -174,6 +174,6 @@ class EnrichCliTest : SeederTestSupport() {
     fun `media targets never include a quiz species id that is not a registered taxon`() {
         seedQuizSpecies("enrich-fixture-unregistered", 99701)
 
-        assertThat(targets.mediaTargets().contains(99701L)).isFalse()
+        assertThat(targets.mediaTargets().contains("99701")).isFalse()
     }
 }

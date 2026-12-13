@@ -80,15 +80,15 @@ class QuizDetailTest : BaseWebTest() {
             id, recipient, now, now,
         )
         (1L..4L).forEach { taxonId ->
-            jdbcTemplate.update("insert into quiz_species (quiz_id, taxon_id) values (?, ?)", id, taxonId)
+            jdbcTemplate.update("insert into quiz_species (quiz_id, taxon_id) values (?, ?)", id, taxonId.toString())
         }
         return id
     }
 
     private fun registerTaxon(id: Long, name: String) {
         jdbcTemplate.update(
-            "insert into taxon (id, scientific_name_full, scientific_name_canonical) values (?, ?, ?)",
-            id, "$name L.", name,
+            "insert into taxon (id, scientific_name_full, scientific_name_canonical, rank, status) values (?, ?, ?, 'species', 'accepted')",
+            id.toString(), "$name L.", name,
         )
     }
 
@@ -168,7 +168,7 @@ class QuizDetailTest : BaseWebTest() {
         assertThat(res.getString("id")).isEqualTo(quizId)
         assertThat(res.getString("type")).isEqualTo("USER_REGISTERED")
         assertThat(res.getString("authorName")).isEqualTo(subject("anon-detail-author"))
-        assertThat(res.getList<Number>("species.taxonId").map { it.toLong() }).containsExactly(1L, 2L, 3L, 4L)
+        assertThat(res.getList<String>("species.taxonId").map { it.toLong() }).containsExactly(1L, 2L, 3L, 4L)
         assertThat(res.getList<String>("species.observationsStatus").distinct()).containsExactly("UNAVAILABLE")
         assertThat(res.getString("species[0].scientificName")).isNull()
         val keys = res.getMap<String, Any>("").keys

@@ -170,7 +170,7 @@ class QuizController(
     @Parameter(description = "Filter by author user id.")
     @RequestParam(required = false) author: String?,
     @Parameter(description = "Only quizzes containing this taxon id.")
-    @RequestParam(required = false) taxonId: Long?,
+    @RequestParam(required = false) taxonId: String?,
     @Parameter(description = "Only quizzes created at or after this timestamp.")
     @RequestParam(required = false) createdAfter: LocalDateTime?,
     @Parameter(description = "Only quizzes created at or before this timestamp.")

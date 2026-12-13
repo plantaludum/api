@@ -8,7 +8,7 @@ import org.plantaludum.common.enrichment.RefreshOutcome
  * Each ticket completes when its fill ends; the caller may stop waiting without cancelling it.
  */
 internal interface MediaFillPort {
-    fun request(taxonIds: List<Long>): Map<Long, Deferred<MediaFillResult>>
+    fun request(taxonIds: List<String>): Map<String, Deferred<MediaFillResult>>
 }
 
 internal sealed interface MediaFillResult {

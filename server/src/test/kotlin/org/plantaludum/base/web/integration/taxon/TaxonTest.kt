@@ -2,29 +2,25 @@ package org.plantaludum.base.web.integration.taxon
 
 import assertk.assertThat
 import assertk.assertions.isEqualTo
-import assertk.assertions.isGreaterThan
 import org.junit.jupiter.api.Test
-import org.plantaludum.base.taxon.application.port.`in`.GbifReferenceDtoIn
+import org.plantaludum.base.taxon.application.port.`in`.ClassificationDtoIn
 import org.plantaludum.base.taxon.application.port.`in`.ScientificNameDtoIn
 import org.plantaludum.base.taxon.application.port.`in`.TaxonDtoIn
-import org.plantaludum.base.taxon.application.port.`in`.TaxonRefDtoIn
 import org.plantaludum.base.test.BaseWebTest
 
 class TaxonTest : BaseWebTest() {
 
-  private fun taxonDtoFixture(usageKey: Long, vernacularName: String? = null) = TaxonDtoIn(
+  private fun taxonDtoFixture(id: String, vernacularName: String? = null, rank: String = "species") = TaxonDtoIn(
+    id = id,
     scientificName = ScientificNameDtoIn(full = "Papaver rhoeas L.", canonical = "Papaver rhoeas", authorship = "L."),
-    lineage = listOf(
-      TaxonRefDtoIn(key = 6L, name = "Plantae", rank = "KINGDOM"),
-      TaxonRefDtoIn(key = 220L, name = "Papaveraceae", rank = "FAMILY"),
-    ),
-    gbifReference = GbifReferenceDtoIn(usageKey = usageKey, nubKey = usageKey, parentKey = null, acceptedKey = null),
+    rank = rank,
+    classification = ClassificationDtoIn(kingdom = "Plantae", family = "Papaveraceae"),
     vernacularName = vernacularName,
   )
 
   @Test
   fun `unauthenticated request cannot register a taxon`() {
-    post("/api/v1/taxons", taxonDtoFixture(usageKey = 3170048L))
+    post("/api/v1/taxons", taxonDtoFixture(id = "TT48"))
       .then()
       .statusCode(401)
   }
@@ -33,7 +29,7 @@ class TaxonTest : BaseWebTest() {
   fun `authenticated non-admin cannot register a taxon`() {
     val token = tokenFor("token-user", roles = listOf("USER"))
 
-    post("/api/v1/taxons", taxonDtoFixture(usageKey = 3170049L), token)
+    post("/api/v1/taxons", taxonDtoFixture(id = "TT49"), token)
       .then()
       .statusCode(403)
   }
@@ -42,22 +38,22 @@ class TaxonTest : BaseWebTest() {
   fun `admin can register a taxon and receive its assigned id`() {
     val token = tokenFor("token-admin", roles = listOf("ADMIN"))
 
-    val response = post("/api/v1/taxons", taxonDtoFixture(usageKey = 3170050L), token)
+    val response = post("/api/v1/taxons", taxonDtoFixture(id = "TT50"), token)
       .then()
       .statusCode(200)
       .extract()
 
-    assertThat(response.jsonPath().getLong("id")).isGreaterThan(0L)
+    assertThat(response.jsonPath().getString("id")).isEqualTo("TT50")
   }
 
   @Test
   fun `registered taxon can be fetched by id`() {
     val adminToken = tokenFor("token-admin-2", roles = listOf("ADMIN"))
-    val registered = post("/api/v1/taxons", taxonDtoFixture(usageKey = 3170051L), adminToken)
+    val registered = post("/api/v1/taxons", taxonDtoFixture(id = "TT51"), adminToken)
       .then()
       .statusCode(200)
       .extract()
-    val registeredId = registered.jsonPath().getLong("id")
+    val registeredId = registered.jsonPath().getString("id")
 
     val userToken = tokenFor("token-user-2", roles = listOf("USER"))
     val response = get("/api/v1/taxons/$registeredId", userToken)
@@ -65,15 +61,16 @@ class TaxonTest : BaseWebTest() {
       .statusCode(200)
       .extract()
 
-    assertThat(response.jsonPath().getLong("id")).isEqualTo(registeredId)
-    assertThat(response.jsonPath().getString("gbifReference.usageKey")).isEqualTo("3170051")
+    assertThat(response.jsonPath().getString("id")).isEqualTo(registeredId)
+    assertThat(response.jsonPath().getString("classification.family")).isEqualTo("Papaveraceae")
+    assertThat(response.jsonPath().getMap<String, Any>("").containsKey("gbifReference")).isEqualTo(false)
   }
 
   @Test
   fun `fetching an unknown taxon id returns 404`() {
     val token = tokenFor("token-user-3", roles = listOf("USER"))
 
-    get("/api/v1/taxons/999999999", token)
+    get("/api/v1/taxons/ZZZZZZZ", token)
       .then()
       .statusCode(404)
   }
@@ -81,7 +78,7 @@ class TaxonTest : BaseWebTest() {
   @Test
   fun `admin can register a taxon with a French vernacular name and read it back`() {
     val token = tokenFor("token-admin-vernacular", roles = listOf("ADMIN"))
-    val usageKey = 3170052L
+    val usageKey = "TT52"
 
     val registered = post("/api/v1/taxons", taxonDtoFixture(usageKey, vernacularName = "Coquelicot"), token)
       .then()
@@ -97,7 +94,7 @@ class TaxonTest : BaseWebTest() {
   @Test
   fun `a taxon registered without a vernacular name exposes null`() {
     val token = tokenFor("token-admin-no-vernacular", roles = listOf("ADMIN"))
-    val usageKey = 3170053L
+    val usageKey = "TT53"
 
     post("/api/v1/taxons", taxonDtoFixture(usageKey), token).then().statusCode(200)
 
@@ -109,8 +106,24 @@ class TaxonTest : BaseWebTest() {
   fun `a blank vernacular name is rejected with 400`() {
     val token = tokenFor("token-admin-blank-vernacular", roles = listOf("ADMIN"))
 
-    post("/api/v1/taxons", taxonDtoFixture(3170054L, vernacularName = "   "), token)
+    post("/api/v1/taxons", taxonDtoFixture("TT54", vernacularName = "   "), token)
       .then()
       .statusCode(400)
+  }
+
+  @Test
+  fun `an uppercase rank is stored in lowercase`() {
+    val token = tokenFor("token-admin-rank", roles = listOf("ADMIN"))
+
+    val registered = post("/api/v1/taxons", taxonDtoFixture("TT55", rank = "SPECIES"), token).then().statusCode(200).extract()
+
+    assertThat(registered.jsonPath().getString("taxonDto.rank")).isEqualTo("species")
+  }
+
+  @Test
+  fun `a malformed taxon id is rejected with 400`() {
+    val token = tokenFor("token-admin-bad-id", roles = listOf("ADMIN"))
+
+    post("/api/v1/taxons", taxonDtoFixture("not-an-id"), token).then().statusCode(400)
   }
 }

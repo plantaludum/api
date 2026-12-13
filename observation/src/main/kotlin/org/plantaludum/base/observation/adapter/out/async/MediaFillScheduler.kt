@@ -54,15 +54,15 @@ internal class MediaFillScheduler(
 
     private val log by LoggerDelegate()
     private val scope = CoroutineScope(SupervisorJob() + dispatcher + CoroutineName("media-fill"))
-    private val inFlight = ConcurrentHashMap<Long, Deferred<MediaFillResult>>()
+    private val inFlight = ConcurrentHashMap<String, Deferred<MediaFillResult>>()
     private val lock = Any()
     private var consecutiveFailures = 0
     private var breakerOpenUntil = 0L
 
-    override fun request(taxonIds: List<Long>): Map<Long, Deferred<MediaFillResult>> =
+    override fun request(taxonIds: List<String>): Map<String, Deferred<MediaFillResult>> =
         taxonIds.distinct().associateWith(::ticketFor)
 
-    private fun ticketFor(taxonId: Long): Deferred<MediaFillResult> {
+    private fun ticketFor(taxonId: String): Deferred<MediaFillResult> {
         if (!settings.enabled) return skipped("media fills are disabled")
         if (breakerIsOpen()) return skipped("circuit breaker open")
         synchronized(lock) {
@@ -76,7 +76,7 @@ internal class MediaFillScheduler(
         }
     }
 
-    private suspend fun fill(taxonId: Long): MediaFillResult {
+    private suspend fun fill(taxonId: String): MediaFillResult {
         // The breaker can open while this taxon waits in the queue.
         if (breakerIsOpen()) return MediaFillResult.Skipped("circuit breaker open")
         val command = RefreshTaxonMediaCommand(
@@ -106,7 +106,7 @@ internal class MediaFillScheduler(
         return MediaFillResult.Filled(outcome)
     }
 
-    private fun failed(taxonId: Long, reason: String): MediaFillResult {
+    private fun failed(taxonId: String, reason: String): MediaFillResult {
         log.warn("Media fill failed for taxonId=$taxonId: $reason")
         synchronized(lock) {
             consecutiveFailures++

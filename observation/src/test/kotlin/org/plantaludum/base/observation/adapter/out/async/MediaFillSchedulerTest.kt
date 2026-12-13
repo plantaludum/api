@@ -47,7 +47,7 @@ class MediaFillSchedulerTest {
       runBlocking {
           val recorder = Recorder().apply { gate = CompletableDeferred() }
           MediaFillScheduler(recorder::refresh, settings()).use { scheduler ->
-              val tickets = (1..10).map { scheduler.request(listOf(42L)).getValue(42L) }
+              val tickets = (1..10).map { scheduler.request(listOf("42")).getValue("42") }
               assertThat(tickets.distinct()).hasSize(1)
               recorder.gate!!.complete(Unit)
               assertThat(tickets.first().await()).isEqualTo(MediaFillResult.Filled(RefreshOutcome.REFRESHED))
@@ -61,7 +61,7 @@ class MediaFillSchedulerTest {
       runBlocking {
           val recorder = Recorder()
           MediaFillScheduler(recorder::refresh, settings()).use { scheduler ->
-              scheduler.request(listOf(7L)).getValue(7L).await()
+              scheduler.request(listOf("7")).getValue("7").await()
               val command = recorder.commands.single()
               assertThat(command.force).isFalse()
               assertThat(command.fetchTarget).isEqualTo(20)
@@ -76,9 +76,9 @@ class MediaFillSchedulerTest {
       runBlocking {
           val recorder = Recorder().apply { gate = CompletableDeferred() }
           MediaFillScheduler(recorder::refresh, settings(maxQueue = 2)).use { scheduler ->
-              val tickets = scheduler.request(listOf(1L, 2L, 3L))
-              assertThat(tickets.getValue(3L).isCompleted).isTrue()
-              assertThat(tickets.getValue(3L).await()).isInstanceOf(MediaFillResult.Skipped::class)
+              val tickets = scheduler.request(listOf("1", "2", "3"))
+              assertThat(tickets.getValue("3").isCompleted).isTrue()
+              assertThat(tickets.getValue("3").await()).isInstanceOf(MediaFillResult.Skipped::class)
               recorder.gate!!.complete(Unit)
               tickets.values.forEach { it.await() }
           }
@@ -91,19 +91,19 @@ class MediaFillSchedulerTest {
           var now = 0L
           val recorder = Recorder(outcome = RefreshOutcome.FAILED)
           MediaFillScheduler(recorder::refresh, settings(), now = { now }).use { scheduler ->
-              listOf(1L, 2L, 3L).forEach { scheduler.request(listOf(it)).getValue(it).await() }
+              listOf("1", "2", "3").forEach { scheduler.request(listOf(it)).getValue(it).await() }
 
-              val skipped = scheduler.request(listOf(4L)).getValue(4L).await()
+              val skipped = scheduler.request(listOf("4")).getValue("4").await()
               assertThat(skipped).isInstanceOf(MediaFillResult.Skipped::class)
               assertThat(recorder.commands).hasSize(3)
 
               now += 60_000
               recorder.outcome = RefreshOutcome.REFRESHED
-              assertThat(scheduler.request(listOf(5L)).getValue(5L).await()).isEqualTo(MediaFillResult.Filled(RefreshOutcome.REFRESHED))
+              assertThat(scheduler.request(listOf("5")).getValue("5").await()).isEqualTo(MediaFillResult.Filled(RefreshOutcome.REFRESHED))
 
               recorder.outcome = RefreshOutcome.FAILED
-              listOf(6L, 7L).forEach { scheduler.request(listOf(it)).getValue(it).await() }
-              assertThat(scheduler.request(listOf(8L)).getValue(8L).await()).isInstanceOf(MediaFillResult.Failed::class)
+              listOf("6", "7").forEach { scheduler.request(listOf(it)).getValue(it).await() }
+              assertThat(scheduler.request(listOf("8")).getValue("8").await()).isInstanceOf(MediaFillResult.Failed::class)
           }
       }
     }
@@ -113,7 +113,7 @@ class MediaFillSchedulerTest {
       runBlocking {
           val recorder = Recorder().apply { gate = CompletableDeferred() }
           MediaFillScheduler(recorder::refresh, settings()).use { scheduler ->
-              val ticket = scheduler.request(listOf(9L)).getValue(9L)
+              val ticket = scheduler.request(listOf("9")).getValue("9")
               assertThat(withTimeoutOrNull(50) { ticket.await() }).isEqualTo(null)
               assertThat(ticket.isCancelled).isFalse()
               recorder.gate!!.complete(Unit)
@@ -127,7 +127,7 @@ class MediaFillSchedulerTest {
       runBlocking {
           val throwing: suspend (RefreshTaxonMediaCommand) -> Either<ApplicationError, TaxonMediaRefreshedEvent> = { error("boom") }
           MediaFillScheduler(throwing, settings()).use { scheduler ->
-              assertThat(scheduler.request(listOf(1L)).getValue(1L).await()).isEqualTo(MediaFillResult.Failed("boom"))
+              assertThat(scheduler.request(listOf("1")).getValue("1").await()).isEqualTo(MediaFillResult.Failed("boom"))
           }
       }
     }
@@ -137,7 +137,7 @@ class MediaFillSchedulerTest {
       runBlocking {
           val recorder = Recorder()
           MediaFillScheduler(recorder::refresh, settings(enabled = false)).use { scheduler ->
-              assertThat(scheduler.request(listOf(1L)).getValue(1L).await()).isInstanceOf(MediaFillResult.Skipped::class)
+              assertThat(scheduler.request(listOf("1")).getValue("1").await()).isInstanceOf(MediaFillResult.Skipped::class)
               assertThat(recorder.commands).hasSize(0)
           }
       }

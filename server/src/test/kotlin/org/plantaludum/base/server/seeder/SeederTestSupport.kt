@@ -6,6 +6,7 @@ import org.plantaludum.base.server.PlantaludumApplication
 import org.plantaludum.base.test.FakeSecurityConfig
 import org.plantaludum.base.test.TestPostgres
 import org.springframework.boot.test.context.SpringBootTest
+import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.test.context.DynamicPropertyRegistry
 import org.springframework.test.context.DynamicPropertySource
 import org.testcontainers.containers.PostgreSQLContainer
@@ -31,6 +32,10 @@ abstract class SeederTestSupport {
         @BeforeAll
         fun runMigrations() {
             TestPostgres.migrate(postgres)
+            // The quiz seeders resolve their species in the referential, which `./ingest coldp`
+            // fills in a real environment.
+            val dataSource = org.springframework.jdbc.datasource.DriverManagerDataSource(postgres.jdbcUrl, postgres.username, postgres.password)
+            JdbcTemplate(dataSource).insertSeedReferential()
         }
     }
 }

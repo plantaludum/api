@@ -18,13 +18,13 @@ internal class FakeGbifOccurrenceClientPort(
   /** Pages returned for offset >= limit, in order; a missing page is an empty page. */
   private val subsequentPages: List<List<Observation>> = emptyList(),
 ) : GbifOccurrenceClientPort {
-  var lastCall: Long? = null
+  var lastCall: String? = null
     private set
   val calls: MutableList<FetchCall> = mutableListOf()
 
   data class FetchCall(val limit: Int, val offset: Int)
 
-  override suspend fun fetchObservations(taxonId: Long, limit: Int, offset: Int): Either<WorkflowError, List<Observation>> {
+  override suspend fun fetchObservations(taxonId: String, limit: Int, offset: Int): Either<WorkflowError, List<Observation>> {
     lastCall = taxonId
     calls += FetchCall(limit, offset)
     return if (offset == 0) result
@@ -49,13 +49,13 @@ internal class FakeObservationStore(
   override suspend fun findByGbifId(gbifId: Long): Either<WorkflowError, Observation?> =
     Either.Right(observations.firstOrNull { it.gbifRef.gbifId == gbifId })
 
-  override suspend fun findByTaxonId(taxonId: Long): Either<WorkflowError, List<Observation>> =
+  override suspend fun findByTaxonId(taxonId: String): Either<WorkflowError, List<Observation>> =
     Either.Right(observations.filter { it.taxonId.value == taxonId })
 
   var findByTaxonIdsCalls: Int = 0
     private set
 
-  override suspend fun findByTaxonIds(taxonIds: Collection<Long>): Either<WorkflowError, List<Observation>> {
+  override suspend fun findByTaxonIds(taxonIds: Collection<String>): Either<WorkflowError, List<Observation>> {
     findByTaxonIdsCalls++
     return Either.Right(observations.filter { it.taxonId.value in taxonIds })
   }
@@ -63,7 +63,7 @@ internal class FakeObservationStore(
   override suspend fun findByIds(ids: Collection<Long>): Either<WorkflowError, List<Observation>> =
     Either.Right(observations.filter { it.id.value in ids })
 
-  override suspend fun findImagesByTaxonId(taxonId: Long, limit: Int, reuse: MediaReusePolicy): Either<WorkflowError, List<MediaItem>> =
+  override suspend fun findImagesByTaxonId(taxonId: String, limit: Int, reuse: MediaReusePolicy): Either<WorkflowError, List<MediaItem>> =
     Either.Right(
       observations
         .filter { it.taxonId.value == taxonId }
@@ -72,7 +72,7 @@ internal class FakeObservationStore(
         .take(limit)
     )
 
-  override suspend fun findFirstImageByTaxonIds(taxonIds: List<Long>, reuse: MediaReusePolicy): Either<WorkflowError, Map<Long, MediaItem>> =
+  override suspend fun findFirstImageByTaxonIds(taxonIds: List<String>, reuse: MediaReusePolicy): Either<WorkflowError, Map<String, MediaItem>> =
     Either.Right(
       taxonIds.associateWith { taxonId ->
         observations
@@ -102,25 +102,25 @@ internal class FakeObservationStore(
 
 internal class FakeMediaRefreshStatePort : MediaRefreshStatePort {
   data class Recorded(
-    val taxonId: Long,
+    val taxonId: String,
     val at: java.time.Instant,
     val outcome: RefreshOutcome,
     val observationsAdded: Int,
     val mediaRefreshed: Int,
   )
 
-  private val attempts = mutableMapOf<Long, RefreshAttempt>()
+  private val attempts = mutableMapOf<String, RefreshAttempt>()
   val recorded = mutableListOf<Recorded>()
 
-  fun set(taxonId: Long, attempt: RefreshAttempt) {
+  fun set(taxonId: String, attempt: RefreshAttempt) {
     attempts[taxonId] = attempt
   }
 
-  override suspend fun find(taxonId: Long): Either<WorkflowError, RefreshAttempt?> =
+  override suspend fun find(taxonId: String): Either<WorkflowError, RefreshAttempt?> =
     Either.Right(attempts[taxonId])
 
   override suspend fun record(
-    taxonId: Long,
+    taxonId: String,
     at: java.time.Instant,
     outcome: RefreshOutcome,
     observationsAdded: Int,

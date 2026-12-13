@@ -53,8 +53,8 @@ data class CreateQuizDtoIn(
 
 @Schema(description = "A species entry in a quiz being created.")
 data class QuizSpeciesDtoIn(
-    @get:Schema(description = "Taxon id of the species.", example = "5386231")
-    val taxonId: Long,
+    @get:Schema(description = "Catalogue of Life id of the species.", example = "3W7ZK")
+    val taxonId: String,
     @get:Schema(
         description = "Observations the author pins to this species; empty means a random taxon " +
             "media is drawn at play time.",
@@ -104,8 +104,8 @@ data class QuizDtoOut(
 
 @Schema(description = "A species entry of a quiz.")
 data class QuizSpeciesDtoOut(
-    @get:Schema(description = "Taxon id of the species.", example = "5386231")
-    val taxonId: Long,
+    @get:Schema(description = "Catalogue of Life id of the species.", example = "3W7ZK")
+    val taxonId: String,
     @get:Schema(description = "Observations pinned to this species; empty means media is drawn at play time.")
     val observationIds: List<Long>,
     @get:Schema(
@@ -143,8 +143,8 @@ data class QuizSearchPageDtoOut(
 
 @Schema(description = "Lightweight taxon details attached to a quiz species.")
 data class QuizTaxonDtoOut(
-    @get:Schema(description = "Taxon id (equal to its GBIF usage key).", example = "5386231")
-    val id: Long,
+    @get:Schema(description = "Catalogue of Life id of the taxon.", example = "3W7ZK")
+    val id: String,
     @get:Schema(description = "Canonical scientific name.", example = "Bellis perennis")
     val scientificName: String,
     val classification: ClassificationDtoOut,
@@ -182,8 +182,8 @@ data class QuizDetailDtoOut(
 
 @Schema(description = "One species of a quiz detail.")
 data class QuizDetailSpeciesDtoOut(
-    @get:Schema(description = "Taxon id of the species.", example = "5357013")
-    val taxonId: Long,
+    @get:Schema(description = "Catalogue of Life id of the species.", example = "3W7ZK")
+    val taxonId: String,
     @get:Schema(description = "Scientific name; null when the taxon is not registered.", nullable = true, example = "Lotus corniculatus")
     val scientificName: String?,
     @get:Schema(

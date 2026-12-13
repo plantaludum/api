@@ -39,11 +39,11 @@ class EnrichmentTargets(
      * A ∪ C ∪ D: registered taxa with a quiz species but no cached observation, taxa with an unknown media
      * licence, and taxa with an observation that has none of the occurrence details yet.
      */
-    fun mediaTargets(): List<Long> = jdbcClient.sql(
+    fun mediaTargets(): List<String> = jdbcClient.sql(
         """
         select taxon_id from (
-            -- Registered taxa only: a quiz may reference an id that is not a taxon (the demo
-            -- seeder uses 1 to 4, which GBIF reads as whole kingdoms).
+            -- Registered taxa only: a quiz may reference an id that is not a taxon, and GBIF
+            -- must not be asked for it.
             select qs.taxon_id
               from quiz_species qs
               join taxon t on t.id = qs.taxon_id
@@ -63,7 +63,7 @@ class EnrichmentTargets(
         ) targets
         order by taxon_id
         """.trimIndent()
-    ).query(Long::class.java).list().mapNotNull { it }
+    ).query(String::class.java).list().mapNotNull { it }
 
     fun status(): EnrichmentStatus = jdbcClient.sql(
         """

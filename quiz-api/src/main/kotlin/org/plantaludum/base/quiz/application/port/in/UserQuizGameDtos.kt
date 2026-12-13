@@ -30,10 +30,10 @@ data class RecordUserQuizGameDtoIn(
 
 @Schema(description = "A wrong answer: the species shown versus the one the player picked.")
 data class UserQuizGameErrorDtoIn(
-    @get:Schema(description = "Taxon id of the correct species.", example = "5386231")
-    val correctTaxonId: Long,
-    @get:Schema(description = "Taxon id the player answered instead.", example = "3034825")
-    val answeredTaxonId: Long,
+    @get:Schema(description = "Catalogue of Life id of the correct species.", example = "3W7ZK")
+    val correctTaxonId: String,
+    @get:Schema(description = "Catalogue of Life id the player answered instead.", example = "6Z5L7")
+    val answeredTaxonId: String,
 )
 
 // Out
@@ -59,8 +59,8 @@ data class UserQuizGameDtoOut(
 
 @Schema(description = "A wrong answer: the species shown versus the one the player picked.")
 data class UserQuizGameErrorDtoOut(
-    @get:Schema(description = "Taxon id of the correct species.", example = "5386231")
-    val correctTaxonId: Long,
-    @get:Schema(description = "Taxon id the player answered instead.", example = "3034825")
-    val answeredTaxonId: Long,
+    @get:Schema(description = "Catalogue of Life id of the correct species.", example = "3W7ZK")
+    val correctTaxonId: String,
+    @get:Schema(description = "Catalogue of Life id the player answered instead.", example = "6Z5L7")
+    val answeredTaxonId: String,
 )

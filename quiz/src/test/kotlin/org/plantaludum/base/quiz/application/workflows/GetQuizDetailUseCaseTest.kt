@@ -33,7 +33,6 @@ import org.plantaludum.base.quiz.domain.QuizSpecies
 import org.plantaludum.base.quiz.domain.QuizVisibility
 import org.plantaludum.base.quiz.domain.UserRegisteredQuiz
 import org.plantaludum.base.taxon.application.port.`in`.ClassificationDtoOut
-import org.plantaludum.base.taxon.application.port.`in`.GbifReferenceDtoOut
 import org.plantaludum.base.taxon.application.port.`in`.GetTaxaWithIdsQuery
 import org.plantaludum.base.taxon.application.port.`in`.GetTaxonWithIdQuery
 import org.plantaludum.base.taxon.application.port.`in`.RegisterTaxonCommand
@@ -63,15 +62,16 @@ private class DetailFindQuizPort(private val quiz: Quiz?) : FindQuizPort {
 private class DetailTaxonApi(private val known: Set<Long>, private val failing: Boolean = false) : TaxonApi {
   override suspend fun getTaxaWithIds(query: GetTaxaWithIdsQuery) =
     if (failing) Either.Left(ApplicationError.Unexpected(message = "taxon down"))
-    else Either.Right(TaxaRetrievedEvent(query.taxonIds.filter { it in known }.associateWith { taxon(it) }))
+    else Either.Right(TaxaRetrievedEvent(query.taxonIds.filter { it.toLong() in known }.associateWith { taxon(it.toLong()) }))
   override suspend fun getTaxonWithId(query: GetTaxonWithIdQuery) = TODO()
   override suspend fun registerTaxon(command: RegisterTaxonCommand) = TODO()
+  override suspend fun getTaxaByCanonicalNames(query: org.plantaludum.base.taxon.application.port.`in`.GetTaxaByCanonicalNamesQuery) = TODO()
+  override suspend fun resolveObservationTaxa(query: org.plantaludum.base.taxon.application.port.`in`.ResolveObservationTaxaQuery) = TODO()
 }
 
 private fun taxon(id: Long) = TaxonDtoOut(
-  id = id, scientificName = "Taxon $id",
+  id = id.toString(), scientificName = "Taxon $id",
   classification = ClassificationDtoOut(kingdom = "Plantae", phylum = null, clazz = null, order = null, family = null, genus = null),
-  gbifReference = GbifReferenceDtoOut(usageKey = id, nubKey = null, parentKey = null, acceptedKey = null),
   vernacularName = "Nom $id",
 )
 
@@ -93,7 +93,7 @@ private class DetailObservationApi(private val failing: Boolean = false) : Obser
     return Either.Right(
       ObservationsForTaxaRetrievedEvent(
         query.taxonIds.associateWith { taxonId ->
-          if (taxonId in query.fetchableTaxonIds) TaxonObservationsDto(ObservationsAvailability.READY, listOf(observationDto(taxonId)))
+          if (taxonId in query.fetchableTaxonIds) TaxonObservationsDto(ObservationsAvailability.READY, listOf(observationDto(taxonId.toLong())))
           else TaxonObservationsDto(ObservationsAvailability.UNAVAILABLE, emptyList())
         },
       ),
@@ -120,13 +120,13 @@ class GetQuizDetailUseCaseTest {
       val now = LocalDateTime.now()
       UserRegisteredQuiz.of(
         QuizId.generate(), "Flore".toNonEmptyString(), visibility, UserId.of(DETAIL_AUTHOR),
-        species.map { QuizSpecies.of(it, pinned[it].orEmpty()) }, now, now,
+        species.map { QuizSpecies.of("$it", pinned[it].orEmpty()) }, now, now,
       )
     }.getOrNull()!!
 
   private fun editorial(): Quiz = either<ValidationErrors, Quiz> {
     val now = LocalDateTime.now()
-    EditorialQuiz.of(QuizId.generate(), "Officiel".toNonEmptyString(), UserId.of("editor-0001"), species.map { QuizSpecies.of(it, emptyList()) }, now, now)
+    EditorialQuiz.of(QuizId.generate(), "Officiel".toNonEmptyString(), UserId.of("editor-0001"), species.map { QuizSpecies.of("$it", emptyList()) }, now, now)
   }.getOrNull()!!
 
   private fun detail(
@@ -172,12 +172,12 @@ class GetQuizDetailUseCaseTest {
     val observationApi = DetailObservationApi()
     val dto = (detail(registered(), observationApi = observationApi) as Either.Right).value.detail
 
-    assertThat(dto.species.map { it.taxonId }).containsExactly(10L, 20L, 30L, 40L)
+    assertThat(dto.species.map { it.taxonId }).containsExactly("10", "20", "30", "40")
     assertThat(dto.species.map { it.vernacularName }).containsExactly("Nom 10", "Nom 20", "Nom 30", null)
     assertThat(dto.species.map { it.observationsStatus }).containsExactly(
       ObservationsAvailability.READY, ObservationsAvailability.READY, ObservationsAvailability.READY, ObservationsAvailability.UNAVAILABLE,
     )
-    assertThat(observationApi.lastQuery!!.fetchableTaxonIds).isEqualTo(setOf(10L, 20L, 30L))
+    assertThat(observationApi.lastQuery!!.fetchableTaxonIds).isEqualTo(setOf("10", "20", "30"))
     assertThat(observationApi.lastQuery!!.perTaxon).isEqualTo(3)
   }
 
@@ -185,7 +185,7 @@ class GetQuizDetailUseCaseTest {
   fun `pinned observations are passed per taxon`() {
     val observationApi = DetailObservationApi()
     detail(registered(pinned = mapOf(20L to listOf(7L, 8L))), observationApi = observationApi)
-    assertThat(observationApi.lastQuery!!.pinned).isEqualTo(mapOf(20L to listOf(7L, 8L)))
+    assertThat(observationApi.lastQuery!!.pinned).isEqualTo(mapOf("20" to listOf(7L, 8L)))
   }
 
   @Test

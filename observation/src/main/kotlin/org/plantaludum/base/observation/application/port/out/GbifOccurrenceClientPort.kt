@@ -5,11 +5,9 @@ import org.plantaludum.base.observation.domain.Observation
 import org.plantaludum.common.workflow.WorkflowError
 
 /**
- * The real GBIF ACL, outbound to the GBIF Occurrence API. [taxonId] doubles as
- * the GBIF usage key GBIF's occurrence search needs — GBIF is Plantaludum's
- * reference taxonomy, so a taxon's own id already IS its GBIF usage key, no
- * separate value to pass or resolve.
+ * The real GBIF ACL, outbound to the GBIF Occurrence API. [taxonId] is a Catalogue of Life id,
+ * which GBIF reads only together with the Catalogue of Life `checklistKey`.
  */
 internal interface GbifOccurrenceClientPort {
-    suspend fun fetchObservations(taxonId: Long, limit: Int, offset: Int = 0): Either<WorkflowError, List<Observation>>
+    suspend fun fetchObservations(taxonId: String, limit: Int, offset: Int = 0): Either<WorkflowError, List<Observation>>
 }

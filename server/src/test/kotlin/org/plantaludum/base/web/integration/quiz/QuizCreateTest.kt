@@ -43,7 +43,7 @@ class QuizCreateTest : BaseWebTest() {
         assertThat(json.getString("visibility")).isEqualTo("PRIVATE")
         assertThat(json.getString("author")).isEqualTo("create-valid-0001")
         assertThat(json.getString("assignedTo")).isNull()
-        assertThat(json.getList<Number>("species.taxonId").map { it.toLong() }).containsExactly(*taxonIds.toTypedArray())
+        assertThat(json.getList<String>("species.taxonId").map { it.toLong() }).containsExactly(*taxonIds.toTypedArray())
         assertThat(json.getString("createdAt")).isEqualTo(json.getString("updatedAt"))
     }
 
@@ -82,7 +82,7 @@ class QuizCreateTest : BaseWebTest() {
 
         // A read goes through the same domain factory as a creation, so it is capped too.
         val read = get("/api/v1/quizzes/$id", token).then().statusCode(200).extract().jsonPath()
-        assertThat(read.getList<Number>("species.taxonId").map { it.toLong() }).containsExactly(*taxonIds.toTypedArray())
+        assertThat(read.getList<String>("species.taxonId").map { it.toLong() }).containsExactly(*taxonIds.toTypedArray())
     }
 
     @Test

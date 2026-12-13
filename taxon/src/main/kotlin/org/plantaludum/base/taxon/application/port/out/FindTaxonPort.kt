@@ -1,14 +1,24 @@
 package org.plantaludum.base.taxon.application.port.out
 
 import arrow.core.Either
+import org.plantaludum.base.taxon.TaxonId
 import org.plantaludum.base.taxon.domain.Taxon
 import org.plantaludum.common.application.pagination.PagedResult
 import org.plantaludum.common.workflow.WorkflowError
 
 internal interface FindTaxonPort {
-    suspend fun findById(id: Long): Either<WorkflowError, Taxon?>
-    suspend fun findByIds(ids: List<Long>): Either<WorkflowError, List<Taxon>>
+    suspend fun findById(id: TaxonId): Either<WorkflowError, Taxon?>
+    suspend fun findByIds(ids: List<TaxonId>): Either<WorkflowError, List<Taxon>>
 
     /** Taxa whose canonical or French name contains the term, ignoring case and accents. */
     suspend fun search(criteria: TaxonSearchCriteria): Either<WorkflowError, PagedResult<Taxon>>
+
+    /** Accepted species whose canonical name is exactly one of [names]. */
+    suspend fun findSpeciesByCanonicalNames(names: Collection<String>): Either<WorkflowError, List<Taxon>>
+
+    /**
+     * The species of each known taxon of [ids], walking up `parent_id`. Unknown ids are absent; the
+     * value is null when no ancestor of rank species is in the referential.
+     */
+    suspend fun resolveSpecies(ids: Collection<TaxonId>): Either<WorkflowError, Map<TaxonId, TaxonId?>>
 }

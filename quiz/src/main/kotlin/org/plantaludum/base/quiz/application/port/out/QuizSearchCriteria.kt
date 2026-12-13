@@ -18,7 +18,7 @@ internal data class QuizSearchCriteria(
     val visibility: String?,
     val type: QuizType?,
     val authorId: String?,
-    val taxonId: Long?,
+    val taxonId: String?,
     val createdAfter: LocalDateTime?,
     val createdBefore: LocalDateTime?,
     val sort: QuizSortField?,

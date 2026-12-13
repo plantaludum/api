@@ -35,13 +35,13 @@ internal class ObservationPersistenceAdapter(
         }
     }
 
-    override suspend fun findByTaxonId(taxonId: Long): Either<WorkflowError, List<Observation>> = withContextIO {
+    override suspend fun findByTaxonId(taxonId: String): Either<WorkflowError, List<Observation>> = withContextIO {
         either {
             workflowBoundary { observationRepository.findByTaxonId(taxonId) }.map { it.toDomain().bind() }
         }
     }
 
-    override suspend fun findByTaxonIds(taxonIds: Collection<Long>): Either<WorkflowError, List<Observation>> = withContextIO {
+    override suspend fun findByTaxonIds(taxonIds: Collection<String>): Either<WorkflowError, List<Observation>> = withContextIO {
         either {
             if (taxonIds.isEmpty()) return@either emptyList()
             workflowBoundary { observationRepository.findByTaxonIdIn(taxonIds.toSet()) }.map { it.toDomain().bind() }
@@ -55,7 +55,7 @@ internal class ObservationPersistenceAdapter(
         }
     }
 
-    override suspend fun findImagesByTaxonId(taxonId: Long, limit: Int, reuse: MediaReusePolicy): Either<WorkflowError, List<MediaItem>> =
+    override suspend fun findImagesByTaxonId(taxonId: String, limit: Int, reuse: MediaReusePolicy): Either<WorkflowError, List<MediaItem>> =
         withContextIO {
             either {
                 val entities = workflowBoundary { observationRepository.findByTaxonId(taxonId) }
@@ -69,7 +69,7 @@ internal class ObservationPersistenceAdapter(
             }
         }
 
-    override suspend fun findFirstImageByTaxonIds(taxonIds: List<Long>, reuse: MediaReusePolicy): Either<WorkflowError, Map<Long, MediaItem>> =
+    override suspend fun findFirstImageByTaxonIds(taxonIds: List<String>, reuse: MediaReusePolicy): Either<WorkflowError, Map<String, MediaItem>> =
         withContextIO {
             either {
                 if (taxonIds.isEmpty()) return@either emptyMap()
@@ -157,7 +157,7 @@ internal class ObservationPersistenceAdapter(
             )
         }.mapLeft { WorkflowValidationError(it) }
 
-    private fun MediaRecord.toMediaItem(taxonId: Long): Either<ValidationErrors, MediaItem> =
+    private fun MediaRecord.toMediaItem(taxonId: String): Either<ValidationErrors, MediaItem> =
         either<ValidationErrors, MediaItem> {
             MediaItem.of(
                 id = id!!,

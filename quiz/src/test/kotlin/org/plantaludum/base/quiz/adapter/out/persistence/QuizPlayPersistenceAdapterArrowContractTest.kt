@@ -136,7 +136,7 @@ class QuizPlayPersistenceAdapterArrowContractTest {
         durationSeconds = 150,
         startedAt = now.minusMinutes(3),
         finishedAt = now,
-        errors = listOf(UserQuizGameErrorDtoOut(1L, 2L), UserQuizGameErrorDtoOut(3L, 4L)),
+        errors = listOf(UserQuizGameErrorDtoOut("1", "2"), UserQuizGameErrorDtoOut("3", "4")),
       )
 
       assertThat(gameAdapter.handle(UserQuizGameRecordedEvent(game)).isRight()).isTrue()

@@ -5,15 +5,10 @@ import kotlinx.coroutines.runBlocking
 import org.plantaludum.base.quiz.adapter.out.persistence.QuizEntity
 import org.plantaludum.base.quiz.adapter.out.persistence.QuizRepository
 import org.plantaludum.base.quiz.adapter.out.persistence.QuizSpeciesRecord
+import org.plantaludum.base.quiz.adapter.out.persistence.resolveSpeciesIdsByCanonicalName
 import org.plantaludum.base.quiz.application.port.`in`.QuizType
 import org.plantaludum.base.quiz.domain.QuizVisibility
-import org.plantaludum.base.taxon.application.port.`in`.GbifReferenceDtoIn
-import org.plantaludum.base.taxon.application.port.`in`.RegisterTaxonCommand
-import org.plantaludum.base.taxon.application.port.`in`.ScientificNameDtoIn
-import org.plantaludum.base.taxon.application.port.`in`.TaxonAlreadyExistError
 import org.plantaludum.base.taxon.application.port.`in`.TaxonApi
-import org.plantaludum.base.taxon.application.port.`in`.TaxonDtoIn
-import org.plantaludum.base.taxon.application.port.`in`.TaxonRefDtoIn
 import org.plantaludum.common.seeder.DemoIdentities
 import org.plantaludum.common.seeder.Seeder
 import org.plantaludum.common.seeder.SeederType
@@ -25,17 +20,15 @@ import java.time.temporal.ChronoUnit
 import java.util.UUID
 
 /**
- * DEV seeder: 30 public user-registered quizzes with faked names, each linking to 4..10 real GBIF
- * plant taxa drawn from [taxa], with distinct creation dates — so pagination (> 20) and both
- * aggregate sorts are demonstrable (SC-007). [up] first registers that pool through [TaxonApi] (so
- * the taxa the quizzes reference actually exist and their observations get pre-warmed), tolerating
- * any already-registered — then inserts the quizzes. Quiz ids are deterministic (derived from the
- * seeder id + index) so [down] removes exactly the quizzes [up] inserted without a lookup; ids
- * 1..10 are the historical ones and stay stable across the enrichment. Authors come from the
- * shared demo pool ([DemoIdentities]), round-robin by index.
+ * DEV seeder: 30 public user-registered quizzes with faked names, each linking to 4..10 species
+ * drawn from [speciesNames], with distinct creation dates — so pagination (> 20) and both
+ * aggregate sorts are demonstrable (SC-007). [up] resolves the species ids by canonical name in
+ * the ingested Catalogue of Life referential, and fails when a name is absent or ambiguous: run
+ * `./ingest coldp` first. Quiz ids are deterministic (derived from the seeder id + index) so
+ * [down] removes exactly the quizzes [up] inserted without a lookup. Authors come from the shared
+ * demo pool ([DemoIdentities]), round-robin by index.
  *
- * [down] leaves the taxa in place: they are shared reference data this seeder does not own and has no
- * API to delete, and re-running [up] simply re-registers over them.
+ * [down] leaves the taxa in place: they belong to the referential, not to this seeder.
  *
  * [Faker] is taken via [ObjectProvider] so its dictionaries load only when [up] actually runs —
  * `SeederRunner` collecting every `Seeder` at boot must not drag faker into a normal app start.
@@ -55,7 +48,7 @@ internal class DemoQuizzesSeeder(
 
     // ponytail: plain instance members, not a companion object / helper class — a nested or
     // top-level type in this package trips the seederClassesFollowConvention ArchUnit rule, which
-    // requires classes here to implement Seeder. `demoTaxon` is a member fn used only from `taxa`.
+    // requires classes here to implement Seeder.
     private val count = 30
 
     /** SC-007 range: 4..10 species per quiz; the deterministic formula below covers all of it. */
@@ -68,69 +61,50 @@ internal class DemoQuizzesSeeder(
      */
     private fun speciesPerQuiz(index: Int): Int = minSpeciesPerQuiz + ((index + 1) * 5) % 7
 
-    /** Real GBIF plant taxa (id = usage key) the demo quizzes link to. */
-    private val taxa: List<TaxonDtoIn> = listOf(
-        demoTaxon(3117424, "L.", "Bellis perennis", "Asteraceae", 3065, "Bellis", 3117399),
-        demoTaxon(2888443, "L.", "Papaver rhoeas", "Papaveraceae", 2422, "Papaver", 2888431),
-        demoTaxon(5394163, "Weber ex F.H.Wigg.", "Taraxacum officinale", "Asteraceae", 3065, "Taraxacum", 7787708),
-        demoTaxon(5358748, "L.", "Trifolium repens", "Fabaceae", 5386, "Trifolium", 2973363),
-        demoTaxon(3117401, "Cirillo", "Bellis sylvestris", "Asteraceae", 3065, "Bellis", 3117399),
-        demoTaxon(3033363, "L.", "Ranunculus acris", "Ranunculaceae", 2410, "Ranunculus", 3033294),
-        demoTaxon(3120060, "L.", "Achillea millefolium", "Asteraceae", 3065, "Achillea", 3119995),
-        demoTaxon(8208358, "L.", "Plantago lanceolata", "Plantaginaceae", 2420, "Plantago", 3189695),
-        demoTaxon(7960979, "L.", "Urtica dioica", "Urticaceae", 6639, "Urtica", 2984391),
-        demoTaxon(3113414, "(L.) Scop.", "Cirsium arvense", "Asteraceae", 3065, "Cirsium", 3112554),
-        demoTaxon(3128547, "L.", "Centaurea jacea", "Asteraceae", 3065, "Centaurea", 3127469),
-        demoTaxon(8848598, "Lam.", "Leucanthemum vulgare", "Asteraceae", 3065, "Leucanthemum", 7684028),
-        demoTaxon(3152374, "L.", "Malva sylvestris", "Malvaceae", 6685, "Malva", 3152364),
-        demoTaxon(2890668, "L.", "Geranium robertianum", "Geraniaceae", 4676, "Geranium", 2889949),
-        demoTaxon(2926682, "L.", "Lamium purpureum", "Lamiaceae", 2497, "Lamium", 2926678),
-        demoTaxon(3172077, "Poir.", "Veronica persica", "Plantaginaceae", 2420, "Veronica", 3172047),
-        demoTaxon(5341297, "L.", "Prunella vulgaris", "Lamiaceae", 2497, "Prunella", 2926553),
-        demoTaxon(3189486, "L.", "Hypericum perforatum", "Hypericaceae", 4900406, "Hypericum", 3189452),
-        demoTaxon(7558421, "L.", "Symphytum officinale", "Boraginaceae", 2498, "Symphytum", 2926061),
-        demoTaxon(5392252, "L.", "Cichorium intybus", "Asteraceae", 3065, "Cichorium", 3106707),
-        demoTaxon(3034742, "L.", "Daucus carota", "Apiaceae", 6720, "Daucus", 3034740),
-        demoTaxon(5384795, "(L.) Clairv.", "Silene dioica", "Caryophyllaceae", 2518, "Silene", 3085897),
-        demoTaxon(5384604, "(L.) Vill.", "Stellaria media", "Caryophyllaceae", 2518, "Stellaria", 3085667),
-        demoTaxon(2913548, "L.", "Galium aparine", "Rubiaceae", 8798, "Galium", 2913027),
-        demoTaxon(2888951, "L.", "Rumex acetosa", "Polygonaceae", 2416, "Rumex", 2888942),
-        demoTaxon(2928390, "L.", "Convolvulus arvensis", "Convolvulaceae", 2389, "Convolvulus", 2928386),
-        demoTaxon(2974786, "L.", "Vicia sepium", "Fabaceae", 5386, "Vicia", 2974751),
-        demoTaxon(5357013, "L.", "Lotus corniculatus", "Fabaceae", 5386, "Lotus", 10220564),
-        demoTaxon(2925892, "L.", "Echium vulgare", "Boraginaceae", 2498, "Echium", 2925888),
-        demoTaxon(2927007, "L.", "Salvia pratensis", "Lamiaceae", 2497, "Salvia", 2926981),
-        demoTaxon(5414995, "L.", "Digitalis purpurea", "Plantaginaceae", 2420, "Digitalis", 3172032),
-        demoTaxon(3033263, "L.", "Anemone nemorosa", "Ranunculaceae", 2410, "Anemone", 3016227),
+    /** Canonical names of the accepted species the demo quizzes link to, resolved in the referential. */
+    private val speciesNames: List<String> = listOf(
+        "Bellis perennis",
+        "Papaver rhoeas",
+        "Taraxacum officinale",
+        "Trifolium repens",
+        "Bellis sylvestris",
+        "Ranunculus acris",
+        "Achillea millefolium",
+        "Plantago lanceolata",
+        "Urtica dioica",
+        "Cirsium arvense",
+        "Centaurea jacea",
+        "Leucanthemum vulgare",
+        "Malva sylvestris",
+        "Geranium robertianum",
+        "Lamium purpureum",
+        "Veronica persica",
+        "Prunella vulgaris",
+        "Hypericum perforatum",
+        "Symphytum officinale",
+        "Cichorium intybus",
+        "Daucus carota",
+        "Silene dioica",
+        "Stellaria media",
+        "Galium aparine",
+        "Rumex acetosa",
+        "Convolvulus arvensis",
+        "Vicia sepium",
+        "Lotus corniculatus",
+        "Echium vulgare",
+        "Salvia pratensis",
+        "Digitalis purpurea",
+        "Anemone nemorosa",
     )
 
     init {
-        require(taxa.size >= maxSpeciesPerQuiz) {
-            "demo taxa pool (${taxa.size}) smaller than maxSpeciesPerQuiz ($maxSpeciesPerQuiz)"
+        require(speciesNames.size >= maxSpeciesPerQuiz) {
+            "demo species pool (${speciesNames.size}) smaller than maxSpeciesPerQuiz ($maxSpeciesPerQuiz)"
         }
         require((1..count).all { speciesPerQuiz(it - 1) in minSpeciesPerQuiz..maxSpeciesPerQuiz }) {
             "demo species formula must stay within $minSpeciesPerQuiz..$maxSpeciesPerQuiz"
         }
     }
-
-    private fun demoTaxon(
-        usageKey: Long,
-        authorship: String,
-        canonical: String,
-        family: String,
-        familyKey: Long,
-        genus: String,
-        genusKey: Long,
-    ): TaxonDtoIn = TaxonDtoIn(
-        scientificName = ScientificNameDtoIn(full = "$canonical $authorship".trim(), canonical = canonical, authorship = authorship),
-        lineage = listOf(
-            TaxonRefDtoIn(key = 6, name = "Plantae", rank = "KINGDOM"),
-            TaxonRefDtoIn(key = familyKey, name = family, rank = "FAMILY"),
-            TaxonRefDtoIn(key = genusKey, name = genus, rank = "GENUS"),
-            TaxonRefDtoIn(key = usageKey, name = canonical, rank = "SPECIES"),
-        ),
-        gbifReference = GbifReferenceDtoIn(usageKey = usageKey, nubKey = usageKey, parentKey = genusKey, acceptedKey = null),
-    )
 
     private fun demoQuizIds(): List<String> =
         (1..count).map { UUID.nameUUIDFromBytes("quiz:demo-quizzes:$it".toByteArray()).toString() }
@@ -140,23 +114,13 @@ internal class DemoQuizzesSeeder(
         // Distinct created_at values (one per hour) keep ordering deterministic on any environment.
         val base = LocalDateTime.now().truncatedTo(ChronoUnit.HOURS)
 
-        // Register the taxa the quizzes reference so they actually exist; tolerate ones already
-        // registered (a previous run, or another seeder), fail on anything else.
-        runBlocking {
-            taxa.forEach { dto ->
-                taxonApi.registerTaxon(RegisterTaxonCommand(dto)).onLeft {
-                    if (it !is TaxonAlreadyExistError) {
-                        error("Failed to register demo taxon ${dto.scientificName.canonical}: ${it.message}")
-                    }
-                }
-            }
-        }
+        val taxonIds = runBlocking { taxonApi.resolveSpeciesIdsByCanonicalName(speciesNames) }
 
         demoQuizIds().forEachIndexed { index, id ->
             // ponytail: dev fixture built straight as a QuizEntity. A seeder needing domain
             // invariants enforced can instead build via UserRegisteredQuiz.of(...) first.
-            val species = taxa.shuffled().take(speciesPerQuiz(index))
-                .map { QuizSpeciesRecord(taxonId = it.gbifReference.usageKey) }
+            val species = taxonIds.shuffled().take(speciesPerQuiz(index))
+                .map { QuizSpeciesRecord(taxonId = it) }
                 .toSet()
             val createdAt = base.minusHours((index + 1).toLong())
             jdbc.insert(

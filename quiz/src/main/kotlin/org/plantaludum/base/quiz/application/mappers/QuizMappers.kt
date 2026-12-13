@@ -18,8 +18,8 @@ import org.plantaludum.common.types.ValidationError
 import org.plantaludum.common.types.ValidationErrors
 
 internal fun Quiz.toDtoOut(
-  taxonPreviews: Map<Long, MediaDtoOut> = emptyMap(),
-  taxa: Map<Long, QuizTaxonDtoOut> = emptyMap(),
+  taxonPreviews: Map<String, MediaDtoOut> = emptyMap(),
+  taxa: Map<String, QuizTaxonDtoOut> = emptyMap(),
   authorNames: Map<String, String> = emptyMap(),
 ): QuizDtoOut = QuizDtoOut(
   id = id.value,

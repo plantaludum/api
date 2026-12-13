@@ -20,8 +20,8 @@ data class MediaDtoOut(
 
 @Schema(description = "Outcome of an observation ingestion for a taxon.")
 data class IngestObservationsDtoOut(
-    @get:Schema(description = "Taxon the observations were ingested for.", example = "5386231")
-    val taxonId: Long,
+    @get:Schema(description = "Catalogue of Life id of the taxon the observations were ingested for.", example = "3W7ZK")
+    val taxonId: String,
     @get:Schema(description = "Number of observations newly ingested.", example = "10")
     val ingestedCount: Int,
 )

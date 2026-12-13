@@ -47,7 +47,7 @@ internal class GetQuizDetailUseCase(
    * Registered taxa only: an unregistered id is absent from the answer. A failed lookup gives no
    * names, and also no taxon that GBIF may be asked about.
    */
-  private suspend fun fetchTaxa(taxonIds: List<Long>): Map<Long, TaxonDtoOut> {
+  private suspend fun fetchTaxa(taxonIds: List<String>): Map<String, TaxonDtoOut> {
     if (taxonIds.isEmpty()) return emptyMap()
     return taxonApi.getTaxaWithIds(GetTaxaWithIdsQuery(taxonIds)).fold({ emptyMap() }, { it.taxa })
   }
@@ -66,9 +66,9 @@ internal class GetQuizDetailUseCase(
    */
   private suspend fun fetchObservations(
     quiz: QuizDtoOut,
-    taxonIds: List<Long>,
-    fetchableTaxonIds: Set<Long>,
-  ): Map<Long, TaxonObservationsDto> {
+    taxonIds: List<String>,
+    fetchableTaxonIds: Set<String>,
+  ): Map<String, TaxonObservationsDto> {
     if (taxonIds.isEmpty()) return emptyMap()
     val pinned = quiz.species.groupBy { it.taxonId }.mapValues { (_, species) -> species.flatMap { it.observationIds } }
     return observationApi.getObservationsForTaxa(

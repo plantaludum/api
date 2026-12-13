@@ -9,7 +9,7 @@ import java.time.LocalTime
 @Table("observation")
 internal data class ObservationEntity(
     @Id val id: Long? = null,
-    val taxonId: Long,
+    val taxonId: String,
     val gbifId: Long,
     val datasetKey: String?,
     val eventDate: LocalDate,

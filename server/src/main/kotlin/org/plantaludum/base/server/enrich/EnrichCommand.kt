@@ -77,8 +77,8 @@ class EnrichMediaCommand(
     private val targets: EnrichmentTargets,
 ) : Callable<Int> {
 
-    @Option(names = ["--taxon"], description = ["Refresh a single taxon id (GBIF usage key)."])
-    var taxonId: Long? = null
+    @Option(names = ["--taxon"], description = ["Refresh a single taxon (Catalogue of Life id)."])
+    var taxonId: String? = null
 
     @Option(names = ["--force"], description = ["Bypass the anti-retry guard (never degrades a known licence)."])
     var force: Boolean = false

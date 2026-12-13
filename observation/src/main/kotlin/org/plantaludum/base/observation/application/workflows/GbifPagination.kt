@@ -16,7 +16,7 @@ import org.plantaludum.common.workflow.WorkflowError
  * legitimately reappear across pages when the underlying search order is not stable.
  */
 internal suspend fun GbifOccurrenceClientPort.fetchObservationsPaged(
-  taxonId: Long,
+  taxonId: String,
   target: Int,
   maxPages: Int = MAX_PAGES,
 ): Either<WorkflowError, List<Observation>> = either {

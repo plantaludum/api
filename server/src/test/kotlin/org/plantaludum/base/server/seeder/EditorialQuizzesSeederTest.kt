@@ -13,8 +13,8 @@ import java.util.UUID
 
 /**
  * The PROD editorial seeder is what makes the anonymous catalogue non-empty. These tests pin the
- * contract the mobile depends on: three complete GLOBAL quizzes, every species carrying a French
- * vernacular name, deterministic ids, an exact `down`, and idempotent replay.
+ * contract the mobile depends on: three complete GLOBAL quizzes of species resolved in the
+ * referential, deterministic ids, an exact `down`, and idempotent replay.
  */
 class EditorialQuizzesSeederTest : SeederTestSupport() {
 
@@ -40,9 +40,7 @@ class EditorialQuizzesSeederTest : SeederTestSupport() {
         Int::class.java,
     )!!
 
-    private val editorialTaxonIds = listOf(
-        5371699L, 8377689L, 3089561L, 5410907L, 5341175L, 5300535L, 5304283L, 2927078L,
-    )
+    private val editorialTaxonIds = SEED_SPECIES.filter { it.id.startsWith("ED") }.map { it.id }
 
     @BeforeEach
     fun clean() {
@@ -92,7 +90,7 @@ class EditorialQuizzesSeederTest : SeederTestSupport() {
     }
 
     @Test
-    fun `every seeded species points at a registered taxon with a French vernacular name`() {
+    fun `every seeded species points at a registered taxon, named from the referential`() {
         runner.up(SeederType.PROD, only = seederId)
 
         // No seeded species may be missing its taxon row...
@@ -104,15 +102,15 @@ class EditorialQuizzesSeederTest : SeederTestSupport() {
             )!!,
         ).isEqualTo(0)
 
-        // ...nor its French vernacular name (EXP-01 SC-004).
+        // The French names are those of the referential: Hepatica nobilis has none and keeps none.
         assertThat(
             jdbcTemplate.queryForObject(
                 "select count(*) from quiz_species qs where qs.quiz_id in (${idsInSql()}) " +
                     "and not exists (select 1 from taxon_vernacular_name tvn " +
-                    "where tvn.taxon_id = qs.taxon_id and tvn.language = 'fra' and tvn.name is not null)",
+                    "where tvn.taxon_id = qs.taxon_id and tvn.language = 'fra')",
                 Int::class.java,
             )!!,
-        ).isEqualTo(0)
+        ).isEqualTo(1)
 
         // The eight-taxon pool is registered, all of it in French.
         assertThat(
@@ -134,7 +132,7 @@ class EditorialQuizzesSeederTest : SeederTestSupport() {
         // Taxa are shared reference data the seeder does not own.
         assertThat(
             jdbcTemplate.queryForObject(
-                "select count(*) from taxon where id in (${editorialTaxonIds.joinToString(",")})",
+                "select count(*) from taxon where id in (${editorialTaxonIds.joinToString(",") { "'$it'" }})",
                 Int::class.java,
             )!!,
         ).isEqualTo(8)
@@ -153,5 +151,18 @@ class EditorialQuizzesSeederTest : SeederTestSupport() {
         val result = runner.up(SeederType.PROD, only = seederId)
         assertThat(result.map { it.action.name }).isEqualTo(listOf("SKIPPED"))
         assertThat(quizCount()).isEqualTo(3)
+    }
+
+    @Test
+    fun `up fails without the referential and seeds nothing`() {
+        jdbcTemplate.update("update taxon set scientific_name_canonical = 'Renamed hepatica' where id = 'ED1'")
+        try {
+            val failure = runCatching { runner.up(SeederType.PROD, only = seederId) }
+
+            assertThat(failure.exceptionOrNull()?.message.orEmpty().contains("./ingest coldp")).isEqualTo(true)
+            assertThat(quizCount()).isEqualTo(0)
+        } finally {
+            jdbcTemplate.update("update taxon set scientific_name_canonical = 'Hepatica nobilis' where id = 'ED1'")
+        }
     }
 }

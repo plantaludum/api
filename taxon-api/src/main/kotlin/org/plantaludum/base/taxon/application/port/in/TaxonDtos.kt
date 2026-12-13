@@ -2,13 +2,28 @@ package org.plantaludum.base.taxon.application.port.`in`
 
 import io.swagger.v3.oas.annotations.media.Schema
 
+/** Canonical form of the species rank, as stored and as filtered by the taxon search. */
+const val SPECIES_RANK = "species"
+
 // In
-@Schema(description = "Request body to register a taxon from its GBIF backbone data.")
+@Schema(description = "Request body to register a taxon of the Catalogue of Life.")
 data class TaxonDtoIn(
+    @get:Schema(description = "Catalogue of Life id of the taxon.", example = "3W7ZK")
+    val id: String,
     val scientificName: ScientificNameDtoIn,
-    @get:Schema(description = "Parent taxa from kingdom down to the taxon itself.")
-    val lineage: List<TaxonRefDtoIn>,
-    val gbifReference: GbifReferenceDtoIn,
+    /**
+     * The stored form is lowercase (`species`, `genus`, `unranked`...): the value is trimmed and
+     * lowercased on write, so `SPECIES` gives `species`. The taxon search keeps `species` only.
+     */
+    @get:Schema(
+        description = "Catalogue of Life rank. Stored in lowercase; the taxon search only returns species.",
+        example = "species",
+    )
+    val rank: String = SPECIES_RANK,
+    @get:Schema(description = "Catalogue of Life id of the closest accepted parent, when registered.", nullable = true, example = "3W7Z4")
+    val parentId: String? = null,
+    @get:Schema(description = "Linnaean classification names; a rank of the six is completed with the taxon's own name.", nullable = true)
+    val classification: ClassificationDtoIn? = null,
     @get:Schema(
         description = "French vernacular name, stored as the taxon's preferred French name. " +
             "Registration never looks a name up.",
@@ -28,37 +43,30 @@ data class ScientificNameDtoIn(
     val authorship: String?,
 )
 
-@Schema(description = "A single rank in a taxon's classification lineage.")
-data class TaxonRefDtoIn(
-    @get:Schema(description = "GBIF key of this rank.", example = "3117")
-    val key: Long,
-    @get:Schema(description = "Name at this rank.", example = "Asteraceae")
-    val name: String,
-    @get:Schema(description = "Rank name.", example = "FAMILY")
-    val rank: String,
-)
-
-@Schema(description = "Keys locating a taxon in the GBIF backbone taxonomy.")
-data class GbifReferenceDtoIn(
-    @get:Schema(description = "GBIF usage key.", example = "5386231")
-    val usageKey: Long,
-    @get:Schema(description = "Backbone (nub) key, when different from the usage key.", nullable = true)
-    val nubKey: Long?,
-    @get:Schema(description = "Parent taxon key.", nullable = true)
-    val parentKey: Long?,
-    @get:Schema(description = "Accepted taxon key when this name is a synonym.", nullable = true)
-    val acceptedKey: Long?,
+@Schema(description = "The Linnaean classification of a taxon to register; each rank is null when unknown.")
+data class ClassificationDtoIn(
+    @get:Schema(nullable = true, example = "Plantae")
+    val kingdom: String? = null,
+    @get:Schema(nullable = true)
+    val phylum: String? = null,
+    @get:Schema(description = "The taxonomic class", nullable = true)
+    val clazz: String? = null,
+    @get:Schema(nullable = true)
+    val order: String? = null,
+    @get:Schema(nullable = true, example = "Asteraceae")
+    val family: String? = null,
+    @get:Schema(nullable = true, example = "Bellis")
+    val genus: String? = null,
 )
 
 // Out
 @Schema(description = "A registered taxon.")
 data class TaxonDtoOut(
-    @get:Schema(description = "Taxon id (equal to its GBIF usage key).", example = "5386231")
-    val id: Long,
+    @get:Schema(description = "Catalogue of Life id of the taxon.", example = "3W7ZK")
+    val id: String,
     @get:Schema(description = "Canonical scientific name.", example = "Bellis perennis")
     val scientificName: String,
     val classification: ClassificationDtoOut,
-    val gbifReference: GbifReferenceDtoOut,
     @get:Schema(
         description = "Preferred French vernacular name; null when none is known. Clients fall " +
             "back to the scientific name.",
@@ -82,16 +90,4 @@ data class ClassificationDtoOut(
     val family: String?,
     @get:Schema(nullable = true, example = "Bellis")
     val genus: String?,
-)
-
-@Schema(description = "Keys locating a taxon in the GBIF backbone taxonomy.")
-data class GbifReferenceDtoOut(
-    @get:Schema(description = "GBIF usage key.", example = "5386231")
-    val usageKey: Long,
-    @get:Schema(nullable = true)
-    val nubKey: Long?,
-    @get:Schema(nullable = true)
-    val parentKey: Long?,
-    @get:Schema(nullable = true)
-    val acceptedKey: Long?,
 )

@@ -51,7 +51,7 @@ internal class GetObservationsForTaxaUseCase(
         }
         val ticketed = needFill.take(settings.maxTaxaPerRequest)
         val deferred = needFill.drop(settings.maxTaxaPerRequest).toSet()
-        val tickets: Map<Long, Deferred<MediaFillResult>> =
+        val tickets: Map<String, Deferred<MediaFillResult>> =
             if (ticketed.isEmpty()) emptyMap() else mediaFillPort.request(ticketed)
         if (tickets.values.any { !it.isCompleted }) {
             withTimeoutOrNull(settings.waitBudget.toMillis()) { tickets.values.forEach { it.join() } }
@@ -74,7 +74,7 @@ internal class GetObservationsForTaxaUseCase(
         )
     }
 
-    private suspend fun select(taxonIds: List<Long>, query: GetObservationsForTaxaQuery): Either<ApplicationError, Map<Long, List<Observation>>> =
+    private suspend fun select(taxonIds: List<String>, query: GetObservationsForTaxaQuery): Either<ApplicationError, Map<String, List<Observation>>> =
         either {
             if (taxonIds.isEmpty()) return@either emptyMap()
             val cached = findObservationPort.findByTaxonIds(taxonIds).mapLeft { it.toApplicationError() }.bind()

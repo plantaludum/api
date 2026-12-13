@@ -8,10 +8,8 @@ import org.plantaludum.common.types.ValidationErrors
 import org.plantaludum.common.types.toNonEmptyString
 
 /**
- * A common (vernacular) name of a taxon in one language, optionally flagged by its source as the
- * preferred one. EXP-01 keeps at most one name per taxon and per language (the persistence key is
- * `(taxon_id, language)`), so a taxon carries a short, ordered [Taxon.vernacularNames] list rather
- * than a free-form history.
+ * A common (vernacular) name of a taxon in one language (ISO 639-3, `und` when the source gives
+ * none). A taxon may have several names per language; at most one of them is preferred.
  */
 internal data class VernacularName(
     val name: NonEmptyString,
@@ -19,7 +17,7 @@ internal data class VernacularName(
     val preferred: Boolean,
 ) {
     companion object {
-        /** ISO 639-3 code of French, the only language EXP-01 ingests and exposes. */
+        /** ISO 639-3 code of French, the only language the API exposes. */
         const val FRENCH = "fra"
 
         /**
