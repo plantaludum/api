@@ -133,7 +133,7 @@ class QuizContractDriftTest {
     private fun properties(name: String): Map<String, Any?> = schema(name)["properties"] as Map<String, Any?>
 
     @Test
-    fun `getQuizDetail takes the quiz id only`() {
+    fun `getQuizDetail takes the quiz id and the optional reader languages`() {
         @Suppress("UNCHECKED_CAST")
         val paths = apiDocs()["paths"] as Map<String, Any?>
         @Suppress("UNCHECKED_CAST")
@@ -141,7 +141,9 @@ class QuizContractDriftTest {
         assertThat(get["operationId"]).isEqualTo("getQuizDetail")
         @Suppress("UNCHECKED_CAST")
         val parameters = get["parameters"] as List<Map<String, Any?>>
-        assertThat(parameters.map { it["name"] to it["in"] }).isEqualTo(listOf("id" to "path"))
+        assertThat(parameters.map { it["name"] to it["in"] }).isEqualTo(listOf("id" to "path", "Accept-Language" to "header"))
+        // Optional, so that a client built before 009 stays valid.
+        assertThat(parameters.last()["required"]).isEqualTo(false)
     }
 
     @Test
