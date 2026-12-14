@@ -196,3 +196,10 @@ Bouton « Lancer une partie » côté serveur (épic Jeu) ; `isLiked` dans le pa
 - Le **read-through GBIF du détail est désactivé par défaut** (`observation.enrichment.detail.enabled: false`) : le cache est rempli par `./ingest gbif`, et une espèce sans observation en cache répond `UNAVAILABLE` sans appel GBIF. Réactivable par propriété, avec les mêmes règles qu'en EXP-04.
 - Le détail lit une observation par son taxon exact **ou** par son espèce (`species_taxon_id`) : les photos d'une variété servent l'espèce.
 - Détail : `specs/REF-01-referentiel-taxonomique-ingestion/`.
+
+## Révision — flow-back 009 (2026-12-14, PLANT-48 / PLANT-65)
+
+- Le détail sert le nom vernaculaire dans la langue de `Accept-Language` (repli anglais) et répond `Vary: Accept-Language`.
+- La file de remplissage a deux voies : le détail (FIFO) passe après la recherche d'espèces, avec au plus 3 remplissages de recherche d'affilée devant lui. Le disjoncteur et l'intervalle GBIF sont désormais sous `observation.enrichment.media.*`.
+- Les recherches d'occurrences ne demandent que `basisOfRecord = HUMAN_OBSERVATION`.
+- Détail : `specs/009-creer-quiz-recherche-especes/`.

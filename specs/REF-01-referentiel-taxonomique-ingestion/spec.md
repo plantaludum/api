@@ -333,3 +333,10 @@ Compte (A-6) : `NameUsage.tsv` = **1 928 516** lignes de données, en-tête excl
 Recherche (A-5) : FR-007 « contractuellement identique » = **forme** inchangée (chemin, paramètres, `TaxonSearchPageDtoOut`, tri, exclusion), **résultats resserrés aux espèces** (`rank = 'species'`) ; ids en `String`.
 
 Mobile ↔ api : le mobile consomme le SDK api **0.8.0** (ids `String`) par `includeBuild`, sans release ; Room passe en v5 (`MIGRATION_4_5`).
+
+## Révision — flow-back 009 (2026-12-14, PLANT-48 / PLANT-65)
+
+- Q6 (« exposition FR seule ») est levée : le nom vernaculaire servi suit `Accept-Language`, avec repli anglais, sur la recherche, `GET /taxons/{id}`, le feed, la recherche et le détail de quiz.
+- FR-007 (recherche `ILIKE` sur canonique + `fra`) est remplacée par la recherche combinée mots + fragment ; l'index trigram partiel `fra` est remplacé par un index toutes langues (`taxon-8`, `taxon-9`).
+- Q10=B (read-through désactivé) reste vrai pour le **détail** ; la recherche d'espèces a sa propre voie de remplissage, active par défaut (`observation.enrichment.search.enabled`).
+- Détail : `specs/009-creer-quiz-recherche-especes/`.

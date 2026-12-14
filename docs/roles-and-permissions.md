@@ -200,18 +200,30 @@ ones. This is the contract for the future "Created" tab of the profile
 
 | Endpoint | Access | Notes |
 |---|---|---|
-| `GET /api/v1/taxons/search?q=&page=&size=&excludeTaxonIds=` | authenticated, no specific role | `200 TaxonSearchPageDtoOut`; `400` invalid search; `401` without a token |
+| `GET /api/v1/taxons/search?q=&page=&size=&excludeTaxonIds=&includePreview=` | authenticated, no specific role | `200 TaxonSearchPageDtoOut`; `400` invalid search; `401` without a token |
+| `GET /api/v1/observations/taxa/previews?taxonIds=` | authenticated, no specific role | `200 List<TaxonPreviewDtoOut>`; `400` no id or more than 20; `401` without a token |
 
-The route has no `@PreAuthorize` and no `permitAll` line: the `/api/**`
+Neither route has a `@PreAuthorize` or a `permitAll` line: the `/api/**`
 `.authenticated()` rule of `SecurityConfig` answers `401` to an anonymous call. The
-mobile app calls it from the quiz creation form only, where the user is signed in.
+mobile app calls them from the quiz creation form only, where the user is signed in.
 
-**Matching.** `q` matches taxa of the Catalogue of Life referential only (no GBIF
-call), and since REF-01 **species only** (`rank = 'species'`): the canonical
-scientific name, or any French vernacular name (`language = 'fra'`), as a substring,
-ignoring case and accents. Ids are Catalogue of Life ids (`String`, e.g. `3W7ZK`). `%` and `_` in `q` match literally. Results are sorted by
-lower-cased canonical name, then id. A term without a match answers `200` with an
-empty page, never `404`.
+**Matching.** `q` matches **species only** (`rank = 'species'`) of the Catalogue of
+Life referential, by the canonical scientific name, the vernacular names in the
+requested languages and the English names. `und` names are never searched. All the
+words of the term must be in the same name, either:
+
+- as word beginnings (PostgreSQL full-text search, `simple` configuration), or
+- as fragments anywhere in the name, as soon as one word has at least 3 characters
+  (`quelicot` finds *Coquelicot*). With only 1 or 2 character words, only word
+  beginnings match.
+
+Case and accents are ignored, and punctuation only separates words, so `%` and `_`
+have no special meaning. There is no typo tolerance.
+
+**Order.** Exact name, then name beginning with the term, then word beginnings, then
+fragments; within a rank the shortest matching name first, then the lower-cased
+canonical name and the id. A term without a match, or without any word, answers `200`
+with an empty page, never `404`.
 
 **Errors.** `400 VALIDATION_ERROR` when `q` has fewer than 2 characters after
 trimming, or when `excludeTaxonIds` holds more than 10 ids (10 is accepted, 11 is
@@ -224,17 +236,41 @@ controller: the status is `400`, but the body is Spring's default error body, no
 so `totalElements` counts what remains. Unknown ids are ignored. The bound of 10
 mirrors the quiz species cap, because the client excludes the species of its draft.
 
-**Image.** Each result carries at most one image (`previewMedia`), read from the
-observation cache only through `observation-api` (`getCachedImagesForTaxa`): the first
-image a quiz detail shows for the taxon. The search never fetches from GBIF and never
-writes the cache; a taxon whose cache is cold has `previewMedia: null`, and a failing
-image lookup also gives `null` instead of an error. Warming the cache stays the job of
-`./enrich` and the admin ingestion endpoint.
+**Image.** Each result carries `previewStatus` and at most one image (`previewMedia`),
+the first image a quiz detail shows for the taxon. The search never waits for GBIF:
 
-**Scale.** The search reads precomputed accent-folded names (`taxon-7-search`)
-served by trigram indexes. Measured on a referential of 709,792 taxa (406,467
-species): p95 52 ms for `pa`, 121 ms for `er`, under 1 ms for a term of 3
-characters or more (`specs/REF-01-…/tasks.md`, T487).
+| `previewStatus` | Meaning |
+|---|---|
+| `READY` | `previewMedia` is set, from the observation cache |
+| `PENDING` | a background fill is queued; ask the previews read in a few seconds |
+| `UNAVAILABLE` | recent attempt, fill refused or off, `includePreview=false`, or the preview lookup failed |
+
+`includePreview=false` reads no image and queues nothing. The fills are described in
+`docs/enrichment.md`.
+
+**Previews read.** `taxonIds` is repeated. Values are trimmed, blank and repeated ones
+are dropped, and what remains must hold 1 to 20 ids (`400` otherwise). The answer has
+one entry per id, in the order of first appearance. An unknown id is `UNAVAILABLE`.
+This read never calls GBIF and never queues a fill.
+
+**Scale.** The search reads precomputed accent-folded names and word vectors
+(`taxon-7`, `taxon-8`, `taxon-9`). `dev/bench-taxon-search.sh` measures it. On
+494,095 taxa (406,467 species) and 586,923 vernacular names: worst p95 236 ms over
+80 cases (`co`, about 23,800 matches), under 60 ms once a word has 3 characters
+(2026-12-14, `specs/009-creer-quiz-recherche-especes/`).
+
+## Language of vernacular names
+
+`GET /api/v1/taxons/search`, `GET /api/v1/taxons/{id}`, `GET /api/v1/feed`,
+`GET /api/v1/quizzes/search` and `GET /api/v1/quizzes/{id}/detail` read the optional
+`Accept-Language` header and answer `Vary: Accept-Language`. It never causes a `400`.
+
+- A name is served in the first requested language that has one, else in English,
+  else it is `null`. English keeps its rank when the header asks for it.
+- At most 3 languages besides English are used. Region and script are ignored.
+- Within a language, the preferred name, else the first in alphabetical order.
+- Codes are matched to the stored ISO 639-3 codes, with equivalences for Norwegian
+  (`nb`, `nn`, `no`), Chinese (`zh`, `cmn`, `yue`) and Malay (`ms`, `zsm`).
 
 ## Adding a new role
 

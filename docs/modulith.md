@@ -514,21 +514,33 @@ Maven.
 The word tokenization used on both sides lives once in
 `common.persistence.FullTextSearch`.
 
-### Example: cached images in `taxon` through `ObservationApi` (008)
+### Example: search previews in `taxon` through `ObservationApi` (008, 009)
 
 `taxon` depends on `observation-api` since the observation pre-warm at taxon
 registration (`ObservationIngestionAdapter`), so the taxon search adds no new Maven
-dependency. It adds a second use, read-only: each search card shows one preview
-image, read through `ObservationApi.getCachedImagesForTaxa`, a cache-only
-batch query that never calls GBIF. `taxon` reaches it through its own port
-(`TaxonMediaPort`) and the `ObservationMediaAdapter` in `adapter.out.module`. An
-ArchUnit rule in `taxon` (`noDependencyOnObservationImplementation`) forbids any
-import of the `observation` implementation.
+dependency. Each search card shows one preview image and its status, read through
+`ObservationApi.getSearchPreviews`: it answers from the cache, never calls GBIF
+during the call, and may queue a background fill owned by `observation`. `taxon`
+passes an opaque requester key, so that a user's newest search goes first.
+`taxon` reaches the contract through its own port (`TaxonMediaPort`) and the
+`ObservationMediaAdapter` in `adapter.out.module`. An ArchUnit rule in `taxon`
+(`noDependencyOnObservationImplementation`) forbids any import of the `observation`
+implementation.
 
 The search DTOs (`TaxonSearchDtoOut`, `TaxonSearchPageDtoOut`) carry `MediaDtoOut`, so
 they live in the `taxon` module, not in `taxon-api`: no other module reads a search,
 and `taxon-api` stays free of `observation-api`. The search port (`SearchTaxaPort`) is
-internal to `taxon` and is not part of `TaxonApi`.
+internal to `taxon` and is not part of `TaxonApi`. The follow-up read of the pending
+previews is a web endpoint of `observation` with its own internal port
+(`GetTaxaPreviewsPort`).
+
+### The reader language (009)
+
+`LanguagePreference` lives in `common`, which every module already depends on, so no
+module needs a new edge to carry it (`feed` does not depend on `taxon-api`). Only
+`adapter.in.web` reads the `Accept-Language` header (an ArchUnit rule in `taxon`,
+`quiz` and `feed`); the value then travels in the queries of `taxon-api`, `quiz-api`
+and `feed-api`, whose default is English.
 
 ### Example: bulk ingestion through `TaxonImportApi` and `ObservationImportApi` (REF-01)
 

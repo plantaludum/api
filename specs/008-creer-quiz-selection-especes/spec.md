@@ -156,3 +156,10 @@ Recherche live GBIF proxifiée et auto-enregistrement de taxons à la sélection
 - Les ids de taxon sont des **ids Catalogue of Life** (`String`, ex. `3W7ZK`) : `TaxonSearchDtoOut.id`, `excludeTaxonIds` (une valeur hors format répond `400 VALIDATION_ERROR`), `QuizSpeciesDtoIn.taxonId`. SDK api **0.8.0**, non publié (consommé par `includeBuild`).
 - Les noms vernaculaires viennent de l'import ColDP (toutes langues ; la recherche lit `fra`), plus de GBIF.
 - Détail : `specs/REF-01-referentiel-taxonomique-ingestion/`.
+
+## Révision — flow-back 009 (2026-12-14, PLANT-48 / PLANT-65)
+
+- FR-002 (matching) est remplacée : `GET /api/v1/taxons/search` cherche par mots et par fragment, sur le canonique, les langues de `Accept-Language` et l'anglais ; le tri est par qualité de correspondance, puis longueur du nom, canonique et id (plus le seul tri canonique).
+- La preview n'est plus « cache seul sans suite » : chaque item porte `previewStatus`, un remplissage GBIF en arrière-plan est mis en file pour les taxons sans image, et `GET /api/v1/observations/taxa/previews` sert la suite. La requête de recherche n'attend toujours pas GBIF. `includePreview=false` ne lit et ne demande rien.
+- Défauts couplés : `includePreview=true` côté api, toggle « Photo » actif par défaut côté mobile ; le mobile envoie toujours `includePreview`. Tout changement de l'un est noté dans les deux dépôts.
+- SDK api 0.9.0, non publié et rien n'est déployé. Détail : `specs/009-creer-quiz-recherche-especes/`.

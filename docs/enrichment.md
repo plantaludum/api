@@ -76,7 +76,8 @@ Per taxon, in one GBIF pass:
 1. load the cached observations;
 2. check the guard (unless `--force`);
 3. page through GBIF (`limit` up to 300, at most 3 pages) with the same filters
-   as ingestion (`StillImage`, `CC0`/`CC_BY`/`CC_BY_NC`, `PRESENT`), the
+   as ingestion (`StillImage`, `CC0`/`CC_BY`/`CC_BY_NC`, `PRESENT`), plus
+   `HUMAN_OBSERVATION` (009), the
    Catalogue of Life `taxonKey` and `checklistKey` (REF-01); each occurrence is
    attached to its exact taxon and to its species, resolved by the taxon module;
 4. **unknown** observations with a reusable image are inserted, bounded by
@@ -153,10 +154,8 @@ that has nothing to show:
    `TaxonApi` knows; if that lookup fails, nothing is filled);
 2. a fill runs `RefreshTaxonMediaUseCase` without `force`, so the 30 days / 1 hour
    guard applies, and asks GBIF for 20 observations in at most 2 pages;
-3. fills run in `MediaFillScheduler`, owned by the module and not by the request:
-   one at a time, one ticket per taxon (single-flight), at most 10 taxa per
-   request and 50 queued, and a circuit breaker that skips every fill for 60 s
-   after 3 failures in a row;
+3. fills run in the detail lane of `MediaFillScheduler` (see below), at most 10 taxa
+   per request and 50 queued;
 4. every server-side GBIF occurrence call goes through
    `PacedGbifOccurrenceClient`: one call at a time, 350 ms at least between two
    calls (the CLI keeps its own `--pause-ms` on top);
@@ -166,14 +165,59 @@ that has nothing to show:
 
 | Property (`observation.enrichment.detail.*`) | Default |
 |---|---|
-| `enabled` (false = cache only) | `false` |
+| `enabled` (false = cache only; does not affect the search) | `false` |
 | `top-up-target` | `20` |
 | `top-up-below` (1 = only species without any image; 3 = complete to 3) | `1` |
 | `wait-budget` | `4s` |
-| `gbif-min-interval` | `350ms` |
 | `max-taxa-per-request` | `10` |
 | `max-queue` | `50` |
+
+## Species search fill (009)
+
+`GET /api/v1/taxons/search` is on by default for this
+(`observation.enrichment.search.enabled: true`). For the taxa of the served page that
+have no cached image and are not under the 30 days / 1 hour guard, it queues a fill
+and answers at once with `PENDING`. The client then asks
+`GET /api/v1/observations/taxa/previews`, which reads the cache and the queue only.
+A fill uses the same refresh as above, so it writes observations, media and
+`taxon_media_refresh`, with one GBIF page of 20 observations.
+
+| Property (`observation.enrichment.search.*`) | Default |
+|---|---|
+| `enabled` | `true` |
+| `top-up-target` | `20` |
+| `fetch-pages` | `1` |
+| `max-queue` (taxa waiting) | `30` |
+| `burst` | `3` |
+
+## The fill queue
+
+`MediaFillScheduler` runs one fill at a time, from two lanes:
+
+- **search**: the newest request first, in the order of its page. A new search of the
+  same user drops the taxa that only their previous search waits for. Past
+  `max-queue`, the oldest waiting taxa are evicted.
+- **detail**: first in, first out; past `max-queue`, a request is refused.
+
+After `burst` search fills in a row, a waiting detail fill goes first. A taxon asked
+by both lanes is filled once, with the settings of the detail. A dropped or evicted
+taxon has no attempt recorded, so a later search queues it again. The queue is held
+in memory: after a restart the taxa that waited are `UNAVAILABLE` until the next
+search.
+
+The lanes share the GBIF pace and the circuit breaker:
+
+| Property (`observation.enrichment.media.*`) | Default |
+|---|---|
+| `gbif-min-interval` | `350ms` |
 | `breaker-failures` / `breaker-cooldown` | `3` / `60s` |
+
+## Source of the images (009)
+
+Every on-demand GBIF occurrence search (search, detail, pre-warm, `./enrich`) asks
+for `basisOfRecord=HUMAN_OBSERVATION`, so herbarium sheets and other specimens are
+not fetched; an occurrence of another type is also dropped when mapped. Images
+already cached are not purged. `./ingest gbif` is unchanged.
 
 ## Selection and control SQL
 
