@@ -163,13 +163,13 @@
 - [x] Recherche : « quelicot », « pres fleur », « papav rho », accents, préfixe 2 caractères, ponctuation ⇒ vide, paliers/longueur, exclusion avant pagination
 - [x] Statuts : cache ⇒ `READY`, garde ⇒ `UNAVAILABLE` sans file, disjoncteur/refus ⇒ `UNAVAILABLE`, file ⇒ `PENDING` sans attente, inconnu ⇒ `UNAVAILABLE`, GBIF lent/panne
 - [x] File : LIFO, `superseded` par `requesterKey`, éviction, anti-famine 3:1, single-flight entre voies, disjoncteur partagé, voie détail coupée
-- [ ] **Aucun test ne vérifie que le second plan d'exécution utilise réellement les 3 nouveaux index** : la preuve est une mesure `EXPLAIN (ANALYZE, BUFFERS)` manuelle, script local non versionné. À écrire ainsi en `tasks` et à consigner dans le flow-back (**A-9**)
-- [ ] **Mesure SC-002 (≤ 6 s, 5 taxons froids) avec GBIF réel** : manuelle, dépendante du débit GBIF — assumé, gate 4
-- [ ] **Fixture multilingue des tests web** : `TaxonSearchTest.insertTaxon` écrit `'fra'` en dur (vérifié l. 66) ; les tests `de-DE`/`zho` exigent un paramètre `language` (l'équivalent existe déjà dans l'adapter test : `addVernacular(taxonId, language, name, preferred)`, l. 186) — **A-7**
-- [ ] **`taxonIds` vide / blanc / 21** : le binding d'un tableau en query Spring transforme `?taxonIds=` en liste à un élément vide ; figer les trois cas et la déduplication dans `ObservationPreviewsTest` — **A-8**
-- [ ] **Docs (FR-015)** : preuve par lecture du diff (gate 6), aucun test automatisé de contenu — assumé
-- [ ] **SDK (FR-014)** : preuve par régénération + diff + build, aucun test de consommation côté API — assumé
-- [ ] **Ingestion** : surcoût des colonnes générées mesuré par `./ingest coldp` sur base vide, manuel — assumé (risque du plan)
+- [x] **Aucun test ne vérifie que le second plan d'exécution utilise réellement les 3 nouveaux index** : la preuve est une mesure `EXPLAIN (ANALYZE, BUFFERS)` manuelle, script local non versionné. À écrire ainsi en `tasks` et à consigner dans le flow-back (**A-9**)
+- [x] **Mesure SC-002 (≤ 6 s, 5 taxons froids) avec GBIF réel** : manuelle, dépendante du débit GBIF — assumé, gate 4
+- [x] **Fixture multilingue des tests web** : `TaxonSearchTest.insertTaxon` écrit `'fra'` en dur (vérifié l. 66) ; les tests `de-DE`/`zho` exigent un paramètre `language` (l'équivalent existe déjà dans l'adapter test : `addVernacular(taxonId, language, name, preferred)`, l. 186) — **A-7**
+- [x] **`taxonIds` vide / blanc / 21** : le binding d'un tableau en query Spring transforme `?taxonIds=` en liste à un élément vide ; figer les trois cas et la déduplication dans `ObservationPreviewsTest` — **A-8**
+- [x] **Docs (FR-015)** : preuve par lecture du diff (gate 6), aucun test automatisé de contenu — assumé
+- [x] **SDK (FR-014)** : preuve par régénération + diff + build, aucun test de consommation côté API — assumé
+- [x] **Ingestion** : surcoût des colonnes générées mesuré par `./ingest coldp` sur base vide, manuel — assumé (risque du plan)
 
 ### 8. Divergences constatées
 
@@ -214,3 +214,5 @@
 - **Aucune divergence bloquante sur le fond** : les 15 FR sont couvertes et Q1..Q12 sont reflétées. À traiter avant `tasks` : A-1 et A-2 (fichiers/contrat manquants, casse de compilation), A-3 (contradiction OQ5/§F). A-4 est la seule interrogation de faisabilité qui peut changer la forme du SQL de recherche.
 - Les points A-5..A-8 sont des précisions de règle ou de test à porter en `tasks` ; A-9/A-10 sont des preuves et de la forme.
 - Points vérifiés **positifs** (à ne pas « corriger » en implement) : `taxon-8`/`taxon-9` sont libres ; le bulk loader lit bien `pg_indexes` ; `previewMedia` est déjà singulier (Q11 sans changement de contrat) ; `basisOfRecord` existe dans le SDK 0.3.0 ; `MediaDtoOut` est déjà importé par `taxon` (aucune arête `taxon-api → observation-api`, contrairement au risque B-1 de 008) ; `ObservationsAvailability` existe déjà dans `observation-api`.
+
+**Implement (2026-12-14)** : les sept limites ci-dessus sont traitées. Index prouvés par un test `EXPLAIN` (A-4/A-9), SC-002 mesuré, fixtures multilingues, cas `taxonIds`, docs relues sur le diff, SDK régénéré et compilé, surcoût d'ingestion mesuré (plan §Implémentation).

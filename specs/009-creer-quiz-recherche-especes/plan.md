@@ -61,7 +61,7 @@ Quatre chantiers serveur, **deux changesets Liquibase**, SDK **0.9.0** (sans rel
 **Où se fait la correspondance BCP 47 → ISO 639-3 : dans l'API seule.** Le mobile envoie le tag brut ; une seule table d'équivalences, testée une fois, servant aussi tout autre client.
 
 - `common/.../types/LanguagePreference.kt` (pur Kotlin + `java.util.Locale`, aucune dépendance Spring) :
-  - `class LanguagePreference private constructor(val languages: List<String>)` — codes ISO 639-3 ordonnés, dédoublonnés, **toujours terminés par `eng`**, jamais `und`, au plus 3 langues demandées + `eng`.
+  - `class LanguagePreference private constructor(val languages: List<String>)` — codes ISO 639-3 ordonnés, dédoublonnés, **contenant toujours `eng`** (ajouté en fin, ou gardé au rang demandé quand l'en-tête le cite, FR-003), jamais `und`, au plus 3 langues demandées + `eng`.
   - `companion fun fromAcceptLanguage(header: String?): LanguagePreference` — **totale, ne lève jamais** : `Locale.LanguageRange.parse` (q décroissant, `q=0` et `*` ignorés), entrée illisible ⇒ `DEFAULT` (= `[eng]`). Pour chaque sous-étiquette primaire, **dans cet ordre** (A-5) :
     1. **table d'équivalences explicite d'abord**, indexée par le code reçu (2 ou 3 lettres) — un code comme `cmn`, `yue` ou `zsm` y est résolu avant tout appel au JDK, qui ne pourra donc jamais l'écarter ;
     2. sinon `Locale.forLanguageTag(tag).isO3Language` (gère `nb`→`nob`, `no`→`nor`, `nn`→`nno`, `zh`→`zho`, `ms`→`msa`, `he`/`iw`→`heb`, `id`/`in`→`ind`, code à 3 lettres conservé), puis la table appliquée au code ISO obtenu ;
@@ -204,7 +204,7 @@ Mesure en implement (pas de création d'index sur la base de dev pendant le plan
 
 ### I. OpenAPI + SDK 0.9.0
 
-`./sdk/scripts/generate.sh` : `api-docs.json` + code régénérés ensemble ; vérifier `TaxaApi.searchTaxons(q, page, size, excludeTaxonIds, includePreview, acceptLanguage?)`, `ObservationsApi.getTaxaPreviews(taxonIds)`, `ObservationsAvailability` partagé, en-tête optionnel sur feed/quiz. Version `0.9.0` (propriété `releaseVersion` du lot 008). **Aucun tag ni release.**
+`./sdk/scripts/generate.sh` : `api-docs.json` + code régénérés ensemble ; vérifier `TaxaApi.searchTaxons(q, page, size, excludeTaxonIds, includePreview, acceptLanguage?)`, `ObservationsApi.getTaxaPreviews(taxonIds)`, `ObservationsAvailability` généré en un enum par modèle (§Implémentation, écart 3), en-tête optionnel sur feed/quiz. Version `0.9.0` (propriété `releaseVersion` du lot 008). **Aucun tag ni release.**
 
 ### J. Docs
 
@@ -325,3 +325,28 @@ sdk/ (régénéré, 0.9.0)   docs/*.md
 - A-8 : ordre trim → retrait des vides → dédup → borne 1..20, cas `400` figés (§E, tests).
 - A-9 : script p95 versionné (§C.4, fichiers).
 - A-10 : en-tête de statut.
+
+## Implémentation (flow-back du 2026-12-14)
+
+Écarts entre le plan et le code, tous repris ci-dessus ou dans la spec quand ils changent un comportement :
+
+1. **`eng` au rang demandé** (§A) : FR-003 (« première langue demandée ») prime sur « terminés par `eng` ». `en, fr` ⇒ `[eng, fra]`.
+2. **Parse de l'en-tête élément par élément** : `Locale.LanguageRange.parse` ajoute des alias IANA (`nn` ⇒ `no-nyn`), qui donnaient du bokmål à un lecteur nynorsk. Seule la première plage de chaque élément est gardée, puis triée par qualité.
+3. **`ObservationsAvailability` non partagé dans le SDK** (§D/§I) : springdoc ignore `enumAsRef` sur la propriété ; le poser sur l'enum renommerait `QuizDetailSpeciesDtoOut.ObservationsStatus`, que le mobile référence. Le SDK a donc `TaxonSearchDtoOut.PreviewStatus`, `TaxonPreviewDtoOut.PreviewStatus` et `QuizDetailSpeciesDtoOut.ObservationsStatus`, mêmes valeurs.
+4. **Page vide** : `SearchTaxaUseCase` appelle quand même `searchPreviews` (avec `includePreview=true`), et `GetSearchPreviewsUseCase` appelle `request` même sans rien à remplir, pour que les remplissages du terme abandonné cèdent la place (FR-011).
+5. **Lecture groupée** : la file est lue avant le cache, pour qu'un remplissage qui finit entre les deux lectures donne `PENDING` et non `UNAVAILABLE` définitif.
+6. **Garde-fou `basisOfRecord`** : une occurrence sans `basisOfRecord` est gardée ; seul un autre type est écarté.
+7. **Tests existants modifiés par le changement de comportement** : sans `Accept-Language` le nom servi est anglais (tests web et adapter passent `fr`), le tri suit la qualité puis la longueur du nom, `%`/`_` ne sont plus des caractères littéraux (séparateurs), et `QuizContractDriftTest` accepte l'en-tête optionnel du détail.
+8. **Tests serveur** : `server/src/test/resources/application.yml` coupe `search.enabled`, pour qu'aucun test n'appelle le vrai GBIF ; les tests qui le stubbent l'activent.
+9. **Fichiers hors liste** : `GetTaxaPreviewsPort.kt`, `PreviewImages.kt` (sélection partagée), `VaryAssertions.kt`.
+10. **Ordre** : T528 joué après T535, car la mesure fait varier `includePreview`.
+
+### Mesures
+
+- **SC-001** (`dev/bench-taxon-search.sh`, copie de la base de dev migrée, 494 095 taxa, 406 467 espèces, 586 923 noms, 1 710 MB ; 200 requêtes par cas, page de 20, GBIF remplacé par un stub) : **pire p95 236 ms** (`co`/fr, ≈ 23 800 résultats), 0 cas sur 80 au-dessus de 300 ms. Aucun palier de repli §C.4. `EXPLAIN` : 1re exécution au plus 295 ms, 2de au plus 210 ms (cache non vidé avant la mesure).
+- **SC-002** (GBIF réel, page de 5) : `fritillaria`, 5 espèces jamais demandées, toutes finales **2,5 s** après la réponse ; `pinguicula` 4 en 2,8 s, `gentiana` 4 en 2,2 s, `soldanella` 3 en 1,4 s. 0 remplissage en échec.
+- **Ingestion** (`./ingest coldp` sur base vide) : 66 s avec et sans `taxon-8`/`taxon-9` ; `taxon` 180 → 213 MB, `taxon_vernacular_name` 85 → 161 MB (index compris).
+- **Migration** d'une base de la taille du dev : environ 2 min.
+
+La base de dev elle-même n'a **pas** été migrée : `mvn -N liquibase:update` reste à lancer avant d'y démarrer cette version.
+

@@ -135,7 +135,7 @@
 
 - [x] T537 [P] [api] **Documentation et flow-backs** : `docs/roles-and-permissions.md` ( nouvel endpoint `/observations/taxa/previews` authentifié, `Accept-Language`/`Vary`, `400` ids) ; `docs/enrichment.md` (deux voies, réglages `search.*`, `media.*`, `basisOfRecord`, garde, file en mémoire perdue au redémarrage) ; `docs/modulith.md` (`LanguagePreference` dans `common`, lecture `taxon → observation-api` élargie aux previews, arête **préexistante**). Flow-backs : `specs/008-creer-quiz-selection-especes/` (préview cache seul, `ILIKE`/`fra`, tri canonique), `specs/REF-01-…/` (Q6 exposition FR seule, Q10 read-through off), `specs/EXP-04-detail-quiz/` (noms dans la langue demandée). Noter le couplage des défauts `includePreview=true` / toggle mobile (M-9), et que **rien n'est publié ni déployé**. Preuve : lecture du diff (gate 6). *(plan §J/§Flow-back ; FR-015)*
 
-- [ ] T538 [api] **Gates de tranche et clôture** : (1) modules ciblés `mvn -pl common,taxon,observation,quiz,feed -am test` (ArchUnit inclus) ; (2) `mvn -pl server -am test` (Testcontainers), puis `mvn test` depuis `api/` (feature transverse, constitution §Tests) ; (3) Liquibase `update` puis `rollback` des 2 changesets sur Testcontainers + drift `plantaludum_unaccent` ; (4) mesure p95/SC-002 de T528 ; (5) SDK 0.9.0 de T536, aucun tag ; (6) revue du diff + flow-back (T537) + `/speckit.analyze` sans divergence critique/élevée. Vérifier `git diff --stat` : aucun fichier `taxon-api/` modifié hors ajout de paramètres, **aucune ligne `SecurityConfig`**, aucune table/colonne `observation`, fichiers de production limités à la liste du plan, aucun fichier non commité de l'utilisateur touché. Consigner §Implémentation (commits + SHAs, chiffres réels, écarts) et cocher la checklist. Commits proposés (par chemins explicites, `.specify/presets/` et `.specify/workflows/.cache/` jamais indexés). **Merge/push uniquement après le go de l'utilisateur ; aucun ici.** *(plan §Gates ; constitution II/IV ; FR-015)*
+- [x] T538 [api] **Gates de tranche et clôture** : (1) modules ciblés `mvn -pl common,taxon,observation,quiz,feed -am test` (ArchUnit inclus) ; (2) `mvn -pl server -am test` (Testcontainers), puis `mvn test` depuis `api/` (feature transverse, constitution §Tests) ; (3) Liquibase `update` puis `rollback` des 2 changesets sur Testcontainers + drift `plantaludum_unaccent` ; (4) mesure p95/SC-002 de T528 ; (5) SDK 0.9.0 de T536, aucun tag ; (6) revue du diff + flow-back (T537) + `/speckit.analyze` sans divergence critique/élevée. Vérifier `git diff --stat` : aucun fichier `taxon-api/` modifié hors ajout de paramètres, **aucune ligne `SecurityConfig`**, aucune table/colonne `observation`, fichiers de production limités à la liste du plan, aucun fichier non commité de l'utilisateur touché. Consigner §Implémentation (commits + SHAs, chiffres réels, écarts) et cocher la checklist. Commits proposés (par chemins explicites, `.specify/presets/` et `.specify/workflows/.cache/` jamais indexés). **Merge/push uniquement après le go de l'utilisateur ; aucun ici.** *(plan §Gates ; constitution II/IV ; FR-015)*
 
 **Checkpoint final** : gates vertes et consignées, SDK régénéré sans release, docs et flow-backs à jour, `main` intact jusqu'au merge décidé.
 
@@ -170,3 +170,33 @@
 - **Défauts couplés (mobile M-9)** : `includePreview=true` ici, toggle « Photo » actif par défaut côté app ; le repository mobile envoie toujours `includePreview` explicitement. Tout changement de l'un est noté dans les deux flow-backs.
 - **Blocage iOS hors lot** : `iosSimulatorArm64Test` est bloqué côté mobile par `gbifOccurrenceTest` (appel GBIF réel, chaîne TLS renouvelée le 2026-11-29 rejetée par iOS 26.5) ; décision de déblocage en cours côté lead — aucun correctif GBIF dans cette tranche API.
 - Cette phase n'écrit **que** ce `tasks.md` ; aucune branche, aucun commit, aucune implémentation, aucune issue Linear modifiée.
+
+---
+
+## Implémentation (2026-12-14)
+
+Branche `feat/009-creer-quiz-recherche-especes` depuis `main@b0d9182`, non poussée, non mergée.
+
+| Tâches | Commit |
+|---|---|
+| T519 | `6c36bef` |
+| T520 | `1078f16` |
+| T521 | `6787f8c` |
+| T522 | `3301f13` |
+| T523 | `3ea742c` |
+| T524 | `50ed9d8`, `59af1c9` |
+| T525 | `74a6976` |
+| T526, T527 | `992cf15` |
+| T529 | `790fa77` |
+| T530–T532 | `5cbdf76` |
+| T533, T534 | `8e9948e` |
+| T535 | `62cef7a` |
+| T536 | `e679d56` |
+| T528 | `d955b63` |
+| T537 | `53fab9b` |
+| T538 | `ade260e` et le commit de clôture |
+
+Gates : `mvn -B clean test` depuis `api/` = **721 tests, 0 échec, 0 ignoré** (common 50, user-api 5, user 75, taxon-api 2, observation-api 2, taxon 108, observation 159, quiz-api 2, quiz 164, feed-api 2, feed 12, server 140), ArchUnit et Testcontainers compris ; baseline avant changement : 443 tests sur `common`, `taxon`, `observation`, `quiz`, `feed` et leurs dépendances. Migration et rollback de `taxon-8`/`taxon-9` testés. SDK : `./gradlew build` vert, aucun tag. Écarts et chiffres : `plan.md` § Implémentation.
+
+`analyze` : revue manuelle de cohérence constitution / spec / plan / tâches après flow-back, sans divergence critique ni élevée.
+
