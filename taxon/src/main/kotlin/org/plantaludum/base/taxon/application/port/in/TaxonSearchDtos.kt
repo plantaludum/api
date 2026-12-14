@@ -32,7 +32,7 @@ internal data class TaxonSearchDtoOut(
 /** Mirrors `PagedResult` field for field, so that the published OpenAPI names the page schema. */
 @Schema(description = "A page of taxa matching a name search.")
 internal data class TaxonSearchPageDtoOut(
-    @get:Schema(description = "Taxa of this page, by canonical scientific name.")
+    @get:Schema(description = "Taxa of this page, best matches first.")
     val items: List<TaxonSearchDtoOut>,
     @get:Schema(description = "Zero-based page index actually served (clamped to >= 0).", example = "0")
     val page: Int,

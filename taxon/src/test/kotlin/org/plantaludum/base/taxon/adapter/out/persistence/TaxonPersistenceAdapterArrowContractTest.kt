@@ -3,6 +3,7 @@ package org.plantaludum.base.taxon.adapter.out.persistence
 import arrow.core.Either
 import arrow.core.raise.either
 import assertk.assertThat
+import assertk.assertions.contains
 import assertk.assertions.containsExactly
 import assertk.assertions.hasSize
 import assertk.assertions.isEmpty
@@ -190,13 +191,18 @@ class TaxonPersistenceAdapterArrowContractTest {
       .update()
   }
 
-  private fun search(term: String, excluded: Set<Long> = emptySet(), page: Int = 0, size: Int = 20) = runBlocking {
-    val criteria = either { TaxonSearchCriteria(TaxonSearchTerm.of(term), excluded.map { taxonId(it) }.toSet(), PageQuery(page, size), LanguagePreference.of("fra")) }.getOrNull()!!
+  private fun search(term: String, excluded: Set<Long> = emptySet(), page: Int = 0, size: Int = 20, language: String = "fra") = runBlocking {
+    val criteria = either {
+      TaxonSearchCriteria(
+        TaxonSearchTerm.of(term), excluded.map { taxonId(it) }.toSet(), PageQuery(page, size), LanguagePreference.of(language),
+      )
+    }.getOrNull()!!
     taxonPersistenceAdapter.search(criteria).fold({ error(it.toString()) }, { it })
   }
 
   // The test ids are numeric strings, so they read back as numbers to keep the assertions short.
-  private fun ids(term: String, excluded: Set<Long> = emptySet()) = search(term, excluded).items.map { it.id.value.toLong() }
+  private fun ids(term: String, excluded: Set<Long> = emptySet(), language: String = "fra") =
+    search(term, excluded, language = language).items.map { it.id.value.toLong() }
 
   @Test
   fun `search matches the canonical name as a prefix or a substring, ignoring case`() {
@@ -219,31 +225,139 @@ class TaxonPersistenceAdapterArrowContractTest {
   }
 
   @Test
-  fun `search ignores a vernacular name in another language`() {
+  fun `a name in a language that was not requested is not searched, English always is`() {
     register(910_021, "Qlang alpha")
-    addVernacular(910_021, "eng", "Qlangdaisy", preferred = true)
+    addVernacular(910_021, "deu", "Qlangmohn", preferred = true)
+    register(910_022, "Qlang beta")
+    addVernacular(910_022, "eng", "Qlangpoppy", preferred = true)
 
-    assertThat(ids("qlangdaisy")).isEmpty()
+    assertThat(ids("qlangmohn")).isEmpty()
+    assertThat(ids("qlangmohn", language = "deu")).containsExactly(910_021L)
+    assertThat(ids("qlangpoppy", language = "deu")).containsExactly(910_022L)
   }
 
   @Test
-  fun `LIKE wildcards in the term match literally`() {
+  fun `a name of undetermined language is never searched`() {
+    register(910_023, "Qundet alpha")
+    addVernacular(910_023, "und", "Qundetname", preferred = true)
+
+    assertThat(ids("qundetname", language = "und")).isEmpty()
+  }
+
+  @Test
+  fun `punctuation and LIKE wildcards only separate words`() {
     register(910_031, "Qwild abc")
     register(910_032, "Qwild a_c")
 
-    assertThat(ids("qwild a_c")).containsExactly(910_032L)
-    assertThat(ids("qwild %")).isEmpty()
-    assertThat(ids("qwild \\")).isEmpty()
+    assertThat(ids("qwild a_c")).containsExactly(910_032L, 910_031L)
+    assertThat(ids("qwild %")).containsExactly(910_032L, 910_031L)
+    assertThat(ids("!! %_")).isEmpty()
+    assertThat(search("!! %_").totalElements).isEqualTo(0L)
   }
 
   @Test
-  fun `results are ordered by lower-cased canonical name, then id`() {
+  fun `results with the same match quality are ordered by name length, name, then id`() {
     register(910_043, "Qorder Beta")
     register(910_042, "Qorder alpha")
     register(910_041, "qorder alpha")
 
-    assertThat(ids("qorder")).containsExactly(910_041L, 910_042L, 910_043L)
+    assertThat(ids("qorder")).containsExactly(910_043L, 910_041L, 910_042L)
   }
+
+  @Test
+  fun `a fragment in the middle of a word is found from three characters on`() {
+    register(910_301, "Qfrag alpha")
+    addVernacular(910_301, "fra", "Coquelicot", preferred = true)
+
+    assertThat(ids("quelicot")).containsExactly(910_301L)
+  }
+
+  @Test
+  fun `several words match beginnings or fragments of one same name, in any order, without accents`() {
+    register(910_311, "Qwords alpha", vernacularName = "Fleur des prés qwords")
+    register(910_312, "Qwords beta", vernacularName = "Fleur qwords")
+    addVernacular(910_312, "fra", "Herbe des prés", preferred = false)
+    register(910_313, "Qpapaver rhoeas")
+
+    assertThat(ids("pres fleur")).containsExactly(910_311L)
+    assertThat(ids("PRÉS qwords")).containsExactly(910_311L)
+    assertThat(ids("qpapav rho")).containsExactly(910_313L)
+  }
+
+  @Test
+  fun `two-character words match word beginnings only`() {
+    register(910_321, "Qshort alpha", vernacularName = "Zygo premier")
+    register(910_322, "Qshort beta", vernacularName = "Amazyne")
+
+    assertThat(ids("zy")).containsExactly(910_321L)
+    assertThat(ids("zy pr")).containsExactly(910_321L)
+  }
+
+  @Test
+  fun `the exact name comes first, then the name beginning, then word beginnings, then fragments`() {
+    register(910_331, "Qtier fragment", vernacularName = "Superqtiernom")
+    register(910_332, "Qtier words", vernacularName = "Grand qtiernom rouge")
+    register(910_333, "Qtier beginning", vernacularName = "Qtiernom des champs")
+    register(910_334, "Qtier exact", vernacularName = "Qtiernom")
+
+    assertThat(ids("qtiernom")).containsExactly(910_334L, 910_333L, 910_332L, 910_331L)
+  }
+
+  @Test
+  fun `the best name of a species decides its rank and it appears once`() {
+    register(910_341, "Qbest alpha", vernacularName = "Grande qbestnom")
+    addVernacular(910_341, "eng", "Qbestnom", preferred = true)
+    register(910_342, "Qbest beta", vernacularName = "Qbestnom rouge")
+
+    val page = search("qbestnom")
+
+    assertThat(page.items.map { it.id.value }).containsExactly("910341", "910342")
+    assertThat(page.totalElements).isEqualTo(2L)
+  }
+
+  @Test
+  fun `a name in a script without spaces is found by its beginning`() {
+    register(910_351, "Qcjk alpha")
+    addVernacular(910_351, "zho", "虞美人草", preferred = true)
+
+    assertThat(ids("虞美", language = "zho")).containsExactly(910_351L)
+    assertThat(ids("美人草", language = "zho")).containsExactly(910_351L)
+    assertThat(ids("美人", language = "zho")).isEmpty()
+  }
+
+  @Test
+  fun `the fragment and prefix searches are served by their indexes`() {
+    register(910_361, "Qplan alpha", vernacularName = "Coquelicot qplan")
+    // Without enough rows and statistics the planner prefers any other index to the searched ones.
+    // The names are hexadecimal digits, so that no search of another test can match them.
+    jdbcClient.sql(
+      "insert into taxon (id, scientific_name_full, scientific_name_canonical, rank, status) " +
+        "select 'F' || i, md5(i::text), md5(i::text), 'species', 'accepted' from generate_series(1, 20000) i",
+    ).update()
+    jdbcClient.sql(
+      "insert into taxon_vernacular_name (taxon_id, language, name, preferred) " +
+        "select 'F' || i, (array['fra','eng','deu','zho'])[1 + i % 4], md5((-i)::text), false from generate_series(1, 20000) i",
+    ).update()
+    jdbcClient.sql("analyze").update()
+
+    val fragmentPlan = plan(FoldedTerm("quelicot", listOf("quelicot")))
+    val prefixPlan = plan(FoldedTerm("co", listOf("co")))
+
+    assertThat(fragmentPlan).contains("idx_taxon_search_name")
+    assertThat(fragmentPlan).contains("idx_taxon_vernacular_name_search_name")
+    assertThat(prefixPlan).contains("idx_taxon_search_vector")
+    assertThat(prefixPlan).contains("idx_taxon_vernacular_name_search_vector")
+  }
+
+  // The test tables are tiny, so sequential scans are disabled to see whether an index can serve.
+  private fun plan(term: FoldedTerm): String =
+    DriverManager.getConnection(postgres.jdbcUrl, postgres.username, postgres.password).use { connection ->
+      connection.createStatement().use { statement ->
+        statement.execute("SET enable_seqscan = off")
+        val query = "EXPLAIN (ANALYZE, BUFFERS) ${searchMatching(term, LanguagePreference.of("fra"))} SELECT id FROM best"
+        statement.executeQuery(query).use { rows -> buildString { while (rows.next()) appendLine(rows.getString(1)) } }
+      }
+    }
 
   @Test
   fun `excluded taxa are removed before pagination and from the total`() {

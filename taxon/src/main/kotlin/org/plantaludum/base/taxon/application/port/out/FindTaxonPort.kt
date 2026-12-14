@@ -12,7 +12,10 @@ internal interface FindTaxonPort {
     suspend fun findById(id: TaxonId, language: LanguagePreference = LanguagePreference.DEFAULT): Either<WorkflowError, Taxon?>
     suspend fun findByIds(ids: List<TaxonId>, language: LanguagePreference = LanguagePreference.DEFAULT): Either<WorkflowError, List<Taxon>>
 
-    /** Taxa whose canonical or French name contains the term, ignoring case and accents. */
+    /**
+     * Species matching the term, by words or fragments and ignoring case and accents, on the
+     * canonical name and the names in the languages of the criteria. Best matches first.
+     */
     suspend fun search(criteria: TaxonSearchCriteria): Either<WorkflowError, PagedResult<Taxon>>
 
     /** Accepted species whose canonical name is exactly one of [names]. */

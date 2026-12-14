@@ -172,11 +172,12 @@ class TaxonSearchTest : BaseWebTest() {
 
         val json = page("q=tsgmedia")
 
+        fun url(id: Long) = json.getString("items.find { it.id == '$id' }.previewMedia.url")
         // The first image of the quiz detail selection: the oldest cached observation.
-        assertThat(json.getString("items[0].previewMedia.url")).isEqualTo("https://example.org/92002100.jpg")
-        assertThat(json.getString("items[0].previewMedia.licenseType")).isEqualTo("CC_BY")
-        assertThat(json.getString("items[1].previewMedia.url")).isEqualTo("https://example.org/92002200.jpg")
-        assertThat(json.get<Any?>("items[2].previewMedia")).isNull()
+        assertThat(url(920_021)).isEqualTo("https://example.org/92002100.jpg")
+        assertThat(json.getString("items.find { it.id == '920021' }.previewMedia.licenseType")).isEqualTo("CC_BY")
+        assertThat(url(920_022)).isEqualTo("https://example.org/92002200.jpg")
+        assertThat(json.get<Any?>("items.find { it.id == '920023' }.previewMedia")).isNull()
         assertThat(json.getMap<String, Any?>("items[0]").containsKey("media")).isEqualTo(false)
         assertThat(gbifCalls.get()).isEqualTo(gbifBefore)
     }
@@ -195,8 +196,9 @@ class TaxonSearchTest : BaseWebTest() {
         insertTaxon(920_032, "Tsiorder alpha")
         insertTaxon(920_031, "tsiorder alpha")
 
-        assertThat(page("q=tsiorder").ids()).containsExactly(920_031L, 920_032L, 920_033L)
-        assertThat(page("q=tsiorder").ids()).containsExactly(920_031L, 920_032L, 920_033L)
+        // The shortest matching name first, then the lower-cased canonical name, then the id.
+        assertThat(page("q=tsiorder").ids()).containsExactly(920_033L, 920_031L, 920_032L)
+        assertThat(page("q=tsiorder").ids()).containsExactly(920_033L, 920_031L, 920_032L)
     }
 
     @Test
@@ -260,11 +262,12 @@ class TaxonSearchTest : BaseWebTest() {
         insertTaxon(920_502, "Tslang beta")
         insertVernacular(920_502, "und", "Mystery tslang")
 
+        // `beta` has the shorter name, so it comes first.
         fun names(language: String?) = page("q=tslang", language).getList<String?>("items.vernacularName")
 
-        assertThat(names("de-DE")).containsExactly("Klatschmohn tslang", null)
+        assertThat(names("de-DE")).containsExactly(null, "Klatschmohn tslang")
         listOf(null, "!!!", "*", "qq", "it").forEach { header ->
-            assertThat(names(header), name = "header $header").containsExactly("Corn poppy tslang", null)
+            assertThat(names(header), name = "header $header").containsExactly(null, "Corn poppy tslang")
         }
     }
 

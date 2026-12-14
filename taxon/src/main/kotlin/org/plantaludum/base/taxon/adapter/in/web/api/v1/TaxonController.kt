@@ -72,8 +72,11 @@ class TaxonController internal constructor(
   @Operation(
     operationId = "searchTaxons",
     summary = "Search registered taxa by name",
-    description = "Finds registered taxa whose canonical scientific name or French vernacular name " +
-      "contains the term, ignoring case and accents. Results are sorted by canonical name, then id. " +
+    description = "Finds species by their canonical scientific name, their vernacular names in the " +
+      "requested languages and their English names, ignoring case and accents. All the words of the " +
+      "term must be in the same name, either as word beginnings or, when a word has at least 3 " +
+      "characters, as fragments. Sorted by match quality (exact name, name beginning, word " +
+      "beginnings, fragments), then shortest matching name, canonical name and id. " +
       "Each result carries at most one preview image read from the cache only (never fetched from " +
       "GBIF during the request). Authenticated, no specific role.",
   )

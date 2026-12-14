@@ -18,10 +18,12 @@ import org.plantaludum.base.taxon.domain.Rank
 import org.plantaludum.base.taxon.domain.RegisteredTaxon
 import org.plantaludum.base.taxon.domain.ScientificName
 import org.plantaludum.base.taxon.domain.Taxon
+import org.plantaludum.base.taxon.domain.TaxonSearchTerm
 import org.plantaludum.base.taxon.domain.VernacularName
 import org.plantaludum.common.application.pagination.PagedResult
 import org.plantaludum.common.ext.withContextIO
 import org.plantaludum.common.ext.workflowBoundary
+import org.plantaludum.common.persistence.FullTextSearch
 import org.plantaludum.common.types.LanguagePreference
 import org.plantaludum.common.types.ValidationErrors
 import org.plantaludum.common.workflow.ServerError
@@ -50,21 +52,20 @@ internal class TaxonPersistenceAdapter(
 
     override suspend fun search(criteria: TaxonSearchCriteria): Either<WorkflowError, PagedResult<Taxon>> = withContextIO {
         either {
-            val pattern = workflowBoundary {
-                jdbcClient.sql("SELECT '%' || plantaludum_unaccent(lower(:term)) || '%'")
-                    .param("term", criteria.term.value.escapeLikeWildcards())
-                    .query(String::class.java)
-                    .single()
-            }
+            val term = workflowBoundary { fold(criteria.term) }
+            if (term.tokens.isEmpty()) return@either PagedResult.of(emptyList<Taxon>(), criteria.page, 0L)
             val params = mutableMapOf<String, Any>("size" to criteria.page.safeSize, "offset" to criteria.page.offset)
             // NOT IN () is invalid SQL, so the clause is only added when there is something to exclude.
             val exclusion = if (criteria.excludedIds.isEmpty()) "" else {
                 params["excluded"] = criteria.excludedIds.map { it.value }
-                "WHERE id NOT IN (:excluded)"
+                "WHERE b.id NOT IN (:excluded)"
             }
-            val matching = searchMatching(pattern.toSqlLiteral())
+            val matching = searchMatching(term, criteria.language)
             val page = workflowBoundary {
-                jdbcClient.sql("$matching SELECT id, count(*) OVER () AS total FROM matching $exclusion ORDER BY canonical_key, id LIMIT :size OFFSET :offset")
+                jdbcClient.sql(
+                    "$matching SELECT b.id, count(*) OVER () AS total FROM best b JOIN taxon t ON t.id = b.id $exclusion " +
+                        "ORDER BY b.tier, b.len, lower(t.scientific_name_canonical), b.id LIMIT :size OFFSET :offset"
+                )
                     .params(params)
                     .query { rs, _ -> rs.getString("id") to rs.getLong("total") }
                     .list()
@@ -72,7 +73,7 @@ internal class TaxonPersistenceAdapter(
             val ids = page.map { it.first }
             // A page past the end has no row to carry the total, so it is counted on its own.
             val total = page.firstOrNull()?.second ?: if (criteria.page.offset == 0L) 0L else workflowBoundary {
-                jdbcClient.sql("$matching SELECT count(*) FROM matching $exclusion")
+                jdbcClient.sql("$matching SELECT count(*) FROM best b $exclusion")
                     .params(params - "size" - "offset")
                     .query(Long::class.javaObjectType)
                     .single()
@@ -80,6 +81,22 @@ internal class TaxonPersistenceAdapter(
             PagedResult.of(load(ids, criteria.language).bind(), criteria.page, total)
         }
     }
+
+    /**
+     * Folds the term in PostgreSQL, with the functions that built the searched columns, so that
+     * both sides agree on accents and word boundaries.
+     */
+    private fun fold(term: TaxonSearchTerm): FoldedTerm =
+        jdbcClient.sql(
+            "SELECT (${FullTextSearch.tokensSql()}) AS tokens, " +
+                "plantaludum_unaccent(lower(regexp_replace(:term, '\\s+', ' ', 'g'))) AS whole"
+        )
+            .param("term", term.value)
+            .query { rs, _ ->
+                val tokens = (rs.getArray("tokens").array as Array<*>).map { it as String }
+                FoldedTerm(rs.getString("whole"), tokens)
+            }
+            .single()
 
     override suspend fun findSpeciesByCanonicalNames(names: Collection<String>): Either<WorkflowError, List<Taxon>> = withContextIO {
         either {
@@ -208,30 +225,61 @@ internal class TaxonPersistenceAdapter(
     )
 }
 
+/** A search term folded like the searched columns: the whole term and its words. */
+internal data class FoldedTerm(val whole: String, val tokens: List<String>)
+
+/** pg_trgm extracts no trigram from a shorter word, so its fragment pattern cannot use an index. */
+private const val MIN_FRAGMENT_LENGTH = 3
+
 /**
- * The species whose canonical name or any French name contains the term, case- and
- * accent-insensitive, as a `matching (id, canonical_key)` CTE. The two name sources are matched
- * separately on their precomputed `search_name` (each served by its trigram index) and united,
- * because an `OR` across the two tables prevents both indexes. Every French row matches, not only
- * the preferred one, because the exposed name falls back to a non-preferred French name. Only
- * `rank = 'species'` is kept: the referential also holds genera, families and unranked groups
- * that a quiz cannot use.
+ * The species that match the term by their canonical name or by a vernacular name in one of the
+ * languages of [language], as a `best (id, tier, len)` CTE with the best rank of each species and
+ * the length of the name that gave it. Ranks: the name is the term (0), starts with it (1), has a
+ * word starting with each word of the term (2), or only holds each word as a fragment (3).
  *
- * [sqlPattern] is the already folded and escaped LIKE pattern, written as a SQL literal on
- * purpose. With a bind parameter, a prepared statement soon runs on a generic plan, which reads
- * the whole trigram index for a 2-character term (no trigram to look up) instead of a sequential
- * scan, and takes seconds instead of tens of milliseconds on the full referential.
+ * A name matches when it holds every word of the term as a fragment, or, when no word is long
+ * enough for that, has a word starting with each of them. The fragment predicate alone is enough in
+ * the first case because a word prefix is also a fragment, so one index serves each name source.
+ * The two sources are matched separately and united, because an `OR` across the two tables prevents
+ * both indexes. Only `rank = 'species'` is kept: the referential also holds genera, families and
+ * unranked groups that a quiz cannot use.
+ *
+ * The term and the languages are written as SQL literals on purpose. With bind parameters, a
+ * prepared statement soon runs on a generic plan, which reads a whole index for a short term
+ * instead of choosing from its selectivity, and takes seconds on the full referential.
  */
-private fun searchMatching(sqlPattern: String): String = """
-WITH matching AS (
-    SELECT t.id, lower(t.scientific_name_canonical) AS canonical_key
+// Internal so that the tests can check the execution plan of the query the adapter runs.
+internal fun searchMatching(term: FoldedTerm, language: LanguagePreference): String {
+    val tsQuery = "to_tsquery('${FullTextSearch.CONFIG}', ${term.tokens.joinToString(" & ") { "$it:*" }.toSqlLiteral()})"
+    val prefix = "${term.whole.escapeLikeWildcards()}%".toSqlLiteral()
+    val byFragment = term.tokens.any { it.codePointCount(0, it.length) >= MIN_FRAGMENT_LENGTH }
+
+    fun matches(alias: String): String =
+        if (byFragment) {
+            term.tokens.joinToString(" AND ") { "$alias.search_name LIKE ${"%${it.escapeLikeWildcards()}%".toSqlLiteral()} ESCAPE '\\'" }
+        } else {
+            "$alias.search_vector @@ $tsQuery"
+        }
+
+    fun tier(alias: String): String =
+        "CASE WHEN $alias.search_name = ${term.whole.toSqlLiteral()} THEN 0 " +
+            "WHEN $alias.search_name LIKE $prefix ESCAPE '\\' THEN 1 " +
+            "WHEN $alias.search_vector @@ $tsQuery THEN 2 ELSE 3 END"
+
+    val languages = language.languages.joinToString(", ") { it.toSqlLiteral() }
+    return """
+WITH names AS (
+    SELECT t.id, ${tier("t")} AS tier, length(t.search_name) AS len
     FROM taxon t
-    WHERE t.rank = '${Rank.SPECIES}' AND t.search_name LIKE $sqlPattern ESCAPE '\'
-    UNION
-    SELECT t.id, lower(t.scientific_name_canonical)
-    FROM taxon_vernacular_name v JOIN taxon t ON t.id = v.taxon_id
-    WHERE v.language = '${VernacularName.FRENCH}' AND v.search_name LIKE $sqlPattern ESCAPE '\' AND t.rank = '${Rank.SPECIES}'
+    WHERE t.rank = '${Rank.SPECIES}' AND ${matches("t")}
+    UNION ALL
+    SELECT v.taxon_id, ${tier("v")}, length(v.search_name)
+    FROM taxon_vernacular_name v JOIN taxon t ON t.id = v.taxon_id AND t.rank = '${Rank.SPECIES}'
+    WHERE v.language IN ($languages) AND ${matches("v")}
+), best AS (
+    SELECT DISTINCT ON (id) id, tier, len FROM names ORDER BY id, tier, len
 )"""
+}
 
 /** A standard SQL string literal (standard_conforming_strings is on: only quotes are doubled). */
 private fun String.toSqlLiteral(): String = "'" + replace("'", "''") + "'"
