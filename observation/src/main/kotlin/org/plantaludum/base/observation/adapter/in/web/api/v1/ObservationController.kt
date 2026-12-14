@@ -9,10 +9,14 @@ import io.swagger.v3.oas.annotations.responses.ApiResponse
 import io.swagger.v3.oas.annotations.tags.Tag
 import org.plantaludum.base.observation.adapter.`in`.web.V1ObservationPaths
 import org.plantaludum.base.observation.application.port.`in`.GetImagesForTaxonQuery
+import org.plantaludum.base.observation.application.port.`in`.GetTaxaPreviewsPort
+import org.plantaludum.base.observation.application.port.`in`.GetTaxaPreviewsQuery
+import org.plantaludum.base.observation.application.port.`in`.MAX_PREVIEW_TAXA
 import org.plantaludum.base.observation.application.port.`in`.IngestObservationsDtoOut
 import org.plantaludum.base.observation.application.port.`in`.MediaDtoOut
 import org.plantaludum.base.observation.application.port.`in`.ObservationApi
 import org.plantaludum.base.observation.application.port.`in`.RefreshTaxonMediaCommand
+import org.plantaludum.base.observation.application.port.`in`.TaxonPreviewDtoOut
 import org.plantaludum.base.user.application.port.`in`.HasRole
 import org.plantaludum.common.application.error.ApplicationError
 import org.plantaludum.common.application.error.AuthorizationApplicationError
@@ -30,9 +34,41 @@ import org.springframework.web.bind.annotation.RestController
 
 @Tag(name = "observations", description = "Taxon media (images) served from a GBIF-backed cache.")
 @RestController
-class ObservationController(
+class ObservationController internal constructor(
   private val observationApi: ObservationApi,
+  private val getTaxaPreviewsPort: GetTaxaPreviewsPort,
 ) {
+
+  @Operation(
+    operationId = "getTaxaPreviews",
+    summary = "Get the preview images of several taxa",
+    description = "Follow-up of a species search whose items are PENDING: the cached preview image " +
+      "of each taxon, or whether one is still being fetched. It reads the cache only, never calls " +
+      "GBIF and never queues a fetch. One entry per distinct id, in the order of first appearance; " +
+      "an unknown id is UNAVAILABLE. Authenticated, no specific role.",
+  )
+  @ApiResponse(
+    responseCode = "200",
+    description = "One entry per distinct taxon id.",
+    content = [Content(array = ArraySchema(schema = Schema(implementation = TaxonPreviewDtoOut::class)))],
+  )
+  @ApiResponse(
+    responseCode = "400",
+    description = "No id, or more than $MAX_PREVIEW_TAXA distinct ids.",
+    content = [Content(schema = Schema(implementation = ApplicationError::class))],
+  )
+  @ApiResponse(responseCode = "401", description = "No valid token.")
+  @GetMapping(V1ObservationPaths.GET_TAXA_PREVIEWS)
+  suspend fun getPreviews(
+    @Parameter(
+      description = "Catalogue of Life ids, 1 to $MAX_PREVIEW_TAXA distinct ones; blank and repeated " +
+        "values are ignored.",
+      example = "3W7ZK",
+    )
+    @RequestParam taxonIds: List<String>,
+  ): ResponseEntity<*> =
+    getTaxaPreviewsPort.getTaxaPreviews(GetTaxaPreviewsQuery(taxonIds))
+      .fold({ it.toErrorResponse() }, { ResponseEntity.ok(it.previews) })
 
   /**
    * Read-through cache lookup, not a taxon-existence check: an unknown or

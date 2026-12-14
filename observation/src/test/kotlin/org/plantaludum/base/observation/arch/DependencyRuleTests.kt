@@ -1,6 +1,8 @@
 package org.plantaludum.base.observation.arch
 
 import com.tngtech.archunit.core.importer.ClassFileImporter
+import com.tngtech.archunit.core.importer.ImportOption
+import com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes
 import com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses
 import org.plantaludum.arch.HexagonalArchitecture
 import org.plantaludum.common.context.ModuleApiRegistry
@@ -98,4 +100,17 @@ class DependencyRuleTests {
       )
   }
 
+  @Test
+  fun onlyTheSchedulerImplementsTheFillQueue() {
+    classes()
+      .that()
+      .implement("org.plantaludum.base.$module.application.port.out.MediaFillPort")
+      .should()
+      .resideInAPackage("org.plantaludum.base.$module.adapter.out.async..")
+      .check(
+        ClassFileImporter()
+          .withImportOption(ImportOption.DoNotIncludeTests())
+          .importPackages("org.plantaludum.base.$module..")
+      )
+  }
 }

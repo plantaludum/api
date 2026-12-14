@@ -24,7 +24,7 @@ data class IngestObservationsDtoOut(
     val ingestedCount: Int,
 )
 
-@Schema(description = "Whether the API could serve images for a species of the quiz.")
+@Schema(description = "Whether the API could serve images for a species.")
 enum class ObservationsAvailability {
     /** At least one observation is served. */
     READY,
@@ -35,6 +35,12 @@ enum class ObservationsAvailability {
     /** Nothing to show, and asking again soon would not change that. */
     UNAVAILABLE,
 }
+
+/** [media] is set when [status] is READY. */
+data class TaxonPreviewDto(
+    val status: ObservationsAvailability,
+    val media: MediaDtoOut?,
+)
 
 @Schema(description = "Observations served for one species, with their availability.")
 data class TaxonObservationsDto(

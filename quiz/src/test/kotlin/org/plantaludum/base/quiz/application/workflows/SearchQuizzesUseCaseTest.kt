@@ -82,6 +82,7 @@ private class FakeFriendshipApi(private val friends: List<FriendshipDtoOut>) : F
 
 // Fake ObservationApi: only getPreviewImagesForTaxa is exercised by search.
 private class FakeObservationApi(private val previews: Map<Long, MediaDtoOut>) : ObservationApi {
+  override suspend fun getSearchPreviews(query: org.plantaludum.base.observation.application.port.`in`.GetSearchPreviewsQuery) = TODO()
     var lastPreviewTaxonIds: List<Long>? = null
     override suspend fun getPreviewImagesForTaxa(query: GetPreviewImagesForTaxaQuery) =
         PreviewImagesRetrievedEvent(previews.mapKeys { it.key.toString() }.filterKeys { it in query.taxonIds }).right()

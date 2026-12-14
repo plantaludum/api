@@ -71,6 +71,16 @@ data class RefreshTaxonMediaCommand(
     val fetchPages: Int? = null,
 ): Command
 
+/**
+ * Previews of the taxa of one page of a species search. [requesterKey] identifies the user who
+ * searches, so that their newest search replaces the fills their previous one still waits for; it
+ * is opaque to the observation context.
+ */
+data class GetSearchPreviewsQuery(
+    val taxonIds: List<String>,
+    val requesterKey: String,
+): Query
+
 // Events
 sealed interface ObservationEvent
 
@@ -109,6 +119,11 @@ data class CachedImagesRetrievedEvent(
 /** One entry per requested taxon. */
 data class ObservationsForTaxaRetrievedEvent(
     val byTaxon: Map<String, TaxonObservationsDto>,
+): AppEvent(), ObservationEvent
+
+/** One entry per requested taxon. */
+data class SearchPreviewsRetrievedEvent(
+    val byTaxon: Map<String, TaxonPreviewDto>,
 ): AppEvent(), ObservationEvent
 
 // Errors
@@ -161,4 +176,11 @@ interface ObservationApi {
      * not fill a cold taxon.
      */
     suspend fun getCachedImagesForTaxa(query: GetCachedImagesForTaxaQuery): Either<ApplicationError, CachedImagesRetrievedEvent>
+
+    /**
+     * Previews of a search page: the cached image of each taxon, and a background fill from GBIF
+     * for a taxon without one. It never waits for a fill and never calls GBIF during the call, but
+     * it may queue one.
+     */
+    suspend fun getSearchPreviews(query: GetSearchPreviewsQuery): Either<ApplicationError, SearchPreviewsRetrievedEvent>
 }

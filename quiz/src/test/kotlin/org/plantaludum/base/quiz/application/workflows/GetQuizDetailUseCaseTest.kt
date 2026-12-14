@@ -86,6 +86,7 @@ private class DetailUserProfileApi(private val failing: Boolean = false) : UserP
 }
 
 private class DetailObservationApi(private val failing: Boolean = false) : ObservationApi {
+  override suspend fun getSearchPreviews(query: org.plantaludum.base.observation.application.port.`in`.GetSearchPreviewsQuery) = TODO()
   var lastQuery: GetObservationsForTaxaQuery? = null
   override suspend fun getObservationsForTaxa(query: GetObservationsForTaxaQuery): Either<ApplicationError, ObservationsForTaxaRetrievedEvent> {
     lastQuery = query

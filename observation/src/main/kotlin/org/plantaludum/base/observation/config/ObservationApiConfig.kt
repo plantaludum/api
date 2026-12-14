@@ -7,6 +7,8 @@ import org.plantaludum.base.observation.application.port.`in`.GetCachedImagesFor
 import org.plantaludum.base.observation.application.port.`in`.GetImagesForTaxonQuery
 import org.plantaludum.base.observation.application.port.`in`.GetObservationsForTaxaQuery
 import org.plantaludum.base.observation.application.port.`in`.GetPreviewImagesForTaxaQuery
+import org.plantaludum.base.observation.application.port.`in`.GetSearchPreviewsQuery
+import org.plantaludum.base.observation.application.port.`in`.GetTaxaPreviewsPort
 import org.plantaludum.base.observation.application.port.`in`.IngestObservationsForTaxonCommand
 import org.plantaludum.base.observation.application.port.`in`.ObservationApi
 import org.plantaludum.base.observation.application.port.`in`.RefreshTaxonMediaCommand
@@ -19,6 +21,8 @@ import org.plantaludum.base.observation.application.workflows.GetCachedImagesFor
 import org.plantaludum.base.observation.application.workflows.GetImagesForTaxonUseCase
 import org.plantaludum.base.observation.application.workflows.GetObservationsForTaxaUseCase
 import org.plantaludum.base.observation.application.workflows.GetPreviewImagesForTaxaUseCase
+import org.plantaludum.base.observation.application.workflows.GetSearchPreviewsUseCase
+import org.plantaludum.base.observation.application.workflows.GetTaxaPreviewsUseCase
 import org.plantaludum.base.observation.application.workflows.IngestObservationsForTaxonUseCase
 import org.plantaludum.base.observation.application.workflows.RefreshTaxonMediaUseCase
 import org.plantaludum.common.context.ModuleApiRegistration
@@ -96,6 +100,12 @@ class ObservationApiConfig {
   }
 
   @Bean
+  internal fun getTaxaPreviewsPort(
+    findObservationPort: FindObservationPort,
+    mediaFillScheduler: MediaFillScheduler,
+  ): GetTaxaPreviewsPort = GetTaxaPreviewsUseCase(findObservationPort, mediaFillScheduler)
+
+  @Bean
   internal fun observationApiRegistration(
     pacedGbifOccurrenceClient: PacedGbifOccurrenceClient,
     findObservationPort: FindObservationPort,
@@ -105,6 +115,8 @@ class ObservationApiConfig {
     mediaFillScheduler: MediaFillScheduler,
     taxonResolutionPort: TaxonResolutionPort,
     enrichmentProperties: ObservationEnrichmentProperties,
+    mediaRefreshStatePort: MediaRefreshStatePort,
+    clock: Clock,
   ): ModuleApiRegistration<ObservationApi> {
     val detail = enrichmentProperties.detail
     val ingestObservationsForTaxonUseCase =
@@ -121,6 +133,18 @@ class ObservationApiConfig {
         maxTaxaPerRequest = detail.maxTaxaPerRequest,
         waitBudget = detail.waitBudget,
       ),
+    )
+
+    val getSearchPreviewsUseCase = GetSearchPreviewsUseCase(
+      findObservationPort = findObservationPort,
+      mediaRefreshStatePort = mediaRefreshStatePort,
+      mediaFillPort = mediaFillScheduler,
+      settings = GetSearchPreviewsUseCase.Settings(
+        enabled = enrichmentProperties.search.enabled,
+        guardTtl = enrichmentProperties.media.guardTtl,
+        failedRetryTtl = enrichmentProperties.media.failedRetryTtl,
+      ),
+      clock = clock,
     )
 
     return ModuleApiRegistry.register(ObservationApi::class, object : ObservationApi {
@@ -141,6 +165,9 @@ class ObservationApiConfig {
 
       override suspend fun getCachedImagesForTaxa(query: GetCachedImagesForTaxaQuery) =
         getCachedImagesForTaxaUseCase.execute(query)
+
+      override suspend fun getSearchPreviews(query: GetSearchPreviewsQuery) =
+        getSearchPreviewsUseCase.execute(query)
     })
   }
 }
