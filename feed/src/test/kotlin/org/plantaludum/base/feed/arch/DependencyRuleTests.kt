@@ -1,6 +1,8 @@
 package org.plantaludum.base.feed.arch
 
 import com.tngtech.archunit.core.importer.ClassFileImporter
+import com.tngtech.archunit.base.DescribedPredicate
+import com.tngtech.archunit.core.domain.JavaCall
 import com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses
 import org.plantaludum.arch.HexagonalArchitecture
 import org.plantaludum.common.context.ModuleApiRegistry
@@ -67,4 +69,44 @@ class DependencyRuleTests {
       )
   }
 
+  // The header is parsed where the request arrives, so that the other layers receive a value.
+  @Test
+  fun onlyWebAdaptersReadTheLanguageHeader() {
+    noClasses()
+      .that()
+      .resideInAPackage("org.plantaludum.base.$module..")
+      .and()
+      .resideOutsideOfPackage("org.plantaludum.base.$module.adapter.in.web..")
+      .should()
+      .callMethodWhere(
+        DescribedPredicate.describe("LanguagePreference.fromAcceptLanguage") { call: JavaCall<*> ->
+          call.name == "fromAcceptLanguage"
+        },
+      )
+      .check(
+        ClassFileImporter()
+          .importPackages("org.plantaludum.base.$module..")
+      )
+  }
+
+  // taxon is reached through taxon-api only.
+  @Test
+  fun noDependencyOnTaxonImplementation() {
+    noClasses()
+      .that()
+      .resideInAPackage("org.plantaludum.base.$module..")
+      .should()
+      .dependOnClassesThat()
+      .resideInAnyPackage(
+        "org.plantaludum.base.taxon.domain..",
+        "org.plantaludum.base.taxon.application.workflows..",
+        "org.plantaludum.base.taxon.application.port.out..",
+        "org.plantaludum.base.taxon.adapter..",
+        "org.plantaludum.base.taxon.config..",
+      )
+      .check(
+        ClassFileImporter()
+          .importPackages("org.plantaludum.base.$module..")
+      )
+  }
 }

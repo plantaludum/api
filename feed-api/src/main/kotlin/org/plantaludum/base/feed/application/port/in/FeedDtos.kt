@@ -4,6 +4,7 @@ import io.swagger.v3.oas.annotations.media.Schema
 import org.plantaludum.base.quiz.application.port.`in`.QuizDtoOut
 import org.plantaludum.common.application.pagination.PageQuery
 import org.plantaludum.common.application.pagination.PagedResult
+import org.plantaludum.common.types.LanguagePreference
 import org.plantaludum.common.usecase.AppEvent
 import org.plantaludum.common.usecase.Query
 
@@ -52,6 +53,8 @@ data class GetFeedQuery(
     val includeTaxonPreview: Boolean = false,
     /** Attach the author's username to each community quiz (relayed to quiz search). */
     val includeAuthor: Boolean = false,
+    /** Languages of the vernacular names attached with [includeTaxon] (relayed to quiz search). */
+    val language: LanguagePreference = LanguagePreference.DEFAULT,
 ) : Query
 
 // Events

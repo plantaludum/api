@@ -14,8 +14,13 @@ import org.plantaludum.base.feed.application.port.`in`.GetFeedQuery
 import org.plantaludum.base.user.application.port.`in`.AuthenticatedUser
 import org.plantaludum.common.application.pagination.PageQuery
 import org.plantaludum.common.security.auth.CurrentUser
+import org.plantaludum.common.types.LanguagePreference
+import org.plantaludum.common.web.ACCEPT_LANGUAGE_DESCRIPTION
+import org.plantaludum.common.web.ACCEPT_LANGUAGE_HEADER
+import org.plantaludum.common.web.varyByLanguage
 import org.springframework.http.ResponseEntity
 import org.springframework.web.bind.annotation.GetMapping
+import org.springframework.web.bind.annotation.RequestHeader
 import org.springframework.web.bind.annotation.RequestParam
 import org.springframework.web.bind.annotation.RestController
 
@@ -54,6 +59,8 @@ class FeedController(
         "for official and system quizzes and for unknown authors.",
     )
     @RequestParam(required = false, defaultValue = "false") includeAuthor: Boolean = false,
+    @Parameter(description = ACCEPT_LANGUAGE_DESCRIPTION)
+    @RequestHeader(ACCEPT_LANGUAGE_HEADER, required = false) acceptLanguage: String? = null,
   ): ResponseEntity<*> =
     feedApi.getFeed(
       GetFeedQuery(
@@ -62,6 +69,7 @@ class FeedController(
         includeTaxon = includeTaxon,
         includeTaxonPreview = includeTaxonPreview,
         includeAuthor = includeAuthor,
+        language = LanguagePreference.fromAcceptLanguage(acceptLanguage),
       ),
-    ).fold({ it.toErrorResponse() }, { ResponseEntity.ok(it.result.toPageDtoOut()) })
+    ).fold({ it.toErrorResponse() }, { ResponseEntity.ok().varyByLanguage().body(it.result.toPageDtoOut()) })
 }

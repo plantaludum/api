@@ -7,6 +7,7 @@ import org.plantaludum.common.application.error.NotFoundApplicationError
 import org.plantaludum.common.application.pagination.PageQuery
 import org.plantaludum.common.application.pagination.PagedResult
 import org.plantaludum.common.application.pagination.SortDirection
+import org.plantaludum.common.types.LanguagePreference
 import org.plantaludum.common.usecase.AppEvent
 import org.plantaludum.common.usecase.Command
 import org.plantaludum.common.usecase.Query
@@ -20,7 +21,11 @@ import java.time.LocalDateTime
 data class GetQuizWithIdQuery(val quizId: String, val callerId: String? = null) : Query
 
 /** Same visibility rule and same 404 as [GetQuizWithIdQuery]; [callerId] is null for an anonymous caller. */
-data class GetQuizDetailQuery(val quizId: String, val callerId: String?) : Query
+data class GetQuizDetailQuery(
+    val quizId: String,
+    val callerId: String?,
+    val language: LanguagePreference = LanguagePreference.DEFAULT,
+) : Query
 
 data class CreateQuizCommand(
     val authorId: String,
@@ -80,6 +85,8 @@ data class SearchQuizzesQuery(
      * an identity: with a null [callerId] the search returns an empty page.
      */
     val liked: Boolean = false,
+    /** Languages of the vernacular names attached with [includeTaxon]. */
+    val language: LanguagePreference = LanguagePreference.DEFAULT,
 ) : Query
 
 // Events

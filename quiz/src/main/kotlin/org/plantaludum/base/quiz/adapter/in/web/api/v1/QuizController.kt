@@ -25,6 +25,10 @@ import org.plantaludum.common.application.error.ApplicationError
 import org.plantaludum.common.application.pagination.PageQuery
 import org.plantaludum.common.application.pagination.SortDirection
 import org.plantaludum.common.security.auth.CurrentUser
+import org.plantaludum.common.types.LanguagePreference
+import org.plantaludum.common.web.ACCEPT_LANGUAGE_DESCRIPTION
+import org.plantaludum.common.web.ACCEPT_LANGUAGE_HEADER
+import org.plantaludum.common.web.varyByLanguage
 import org.springframework.http.HttpHeaders
 import org.springframework.http.HttpStatus
 import org.springframework.http.ResponseEntity
@@ -33,6 +37,7 @@ import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.PathVariable
 import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.bind.annotation.RequestBody
+import org.springframework.web.bind.annotation.RequestHeader
 import org.springframework.web.bind.annotation.RequestParam
 import org.springframework.web.bind.annotation.RestController
 import java.time.LocalDateTime
@@ -120,9 +125,12 @@ class QuizController(
   suspend fun getDetail(
     @CurrentUser user: AuthenticatedUser?,
     @Parameter(description = "Id of the quiz.") @PathVariable id: String,
+    @Parameter(description = ACCEPT_LANGUAGE_DESCRIPTION)
+    @RequestHeader(ACCEPT_LANGUAGE_HEADER, required = false) acceptLanguage: String?,
   ): ResponseEntity<*> =
-    quizApi.getQuizDetail(GetQuizDetailQuery(id, callerId = user?.id))
-      .fold({ it.toErrorResponse() }, { ResponseEntity.ok(it.detail) })
+    quizApi.getQuizDetail(
+      GetQuizDetailQuery(id, callerId = user?.id, language = LanguagePreference.fromAcceptLanguage(acceptLanguage)),
+    ).fold({ it.toErrorResponse() }, { ResponseEntity.ok().varyByLanguage().body(it.detail) })
 
   @Operation(
     operationId = "searchQuizzes",
@@ -206,6 +214,8 @@ class QuizController(
         "authenticated caller (401 otherwise). Default false.",
     )
     @RequestParam(required = false, defaultValue = "false") liked: Boolean = false,
+    @Parameter(description = ACCEPT_LANGUAGE_DESCRIPTION)
+    @RequestHeader(ACCEPT_LANGUAGE_HEADER, required = false) acceptLanguage: String? = null,
   ): ResponseEntity<*> {
     // Identity is checked first: an anonymous `sort=LIKED_AT` without `liked` gets 401, not 400.
     if ((liked || sort == QuizSortField.LIKED_AT) && user == null) {
@@ -224,7 +234,8 @@ class QuizController(
         createdBefore = createdBefore, sort = sort, direction = direction,
         page = PageQuery(page = page, size = size), includeTaxonPreview = includeTaxonPreview,
         includeTaxon = includeTaxon, includeAuthor = includeAuthor, liked = liked,
+        language = LanguagePreference.fromAcceptLanguage(acceptLanguage),
       ),
-    ).fold({ it.toErrorResponse() }, { ResponseEntity.ok(it.result.toPageDtoOut()) })
+    ).fold({ it.toErrorResponse() }, { ResponseEntity.ok().varyByLanguage().body(it.result.toPageDtoOut()) })
   }
 }

@@ -64,6 +64,7 @@ internal class GetFeedUseCase(
           includeTaxon = query.includeTaxon,
           includeTaxonPreview = query.includeTaxonPreview,
           includeAuthor = query.includeAuthor,
+          language = query.language,
         ),
       )
         .toUseCaseApplicationEither()

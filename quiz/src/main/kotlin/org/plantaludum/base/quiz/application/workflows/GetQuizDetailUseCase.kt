@@ -17,6 +17,7 @@ import org.plantaludum.base.taxon.application.port.`in`.TaxonDtoOut
 import org.plantaludum.base.user.application.port.`in`.GetUsernamesQuery
 import org.plantaludum.base.user.application.port.`in`.UserProfileApi
 import org.plantaludum.common.application.error.ApplicationError
+import org.plantaludum.common.types.LanguagePreference
 
 /**
  * The quiz detail: the quiz, its species with their names, and up to three observations per
@@ -37,7 +38,7 @@ internal class GetQuizDetailUseCase(
   suspend fun execute(query: GetQuizDetailQuery): Either<ApplicationError, QuizDetailRetrievedEvent> = either {
     val quiz = getQuizUseCase.execute(GetQuizWithIdQuery(query.quizId, query.callerId)).bind().quizDto
     val taxonIds = quiz.species.map { it.taxonId }.distinct()
-    val taxa = fetchTaxa(taxonIds)
+    val taxa = fetchTaxa(taxonIds, query.language)
     val authorName = fetchAuthorName(quiz)
     val observations = fetchObservations(quiz, taxonIds, fetchableTaxonIds = taxa.keys)
     QuizDetailRetrievedEvent(quiz.toDetailDtoOut(taxa, authorName, observations))
@@ -47,9 +48,9 @@ internal class GetQuizDetailUseCase(
    * Registered taxa only: an unregistered id is absent from the answer. A failed lookup gives no
    * names, and also no taxon that GBIF may be asked about.
    */
-  private suspend fun fetchTaxa(taxonIds: List<String>): Map<String, TaxonDtoOut> {
+  private suspend fun fetchTaxa(taxonIds: List<String>, language: LanguagePreference): Map<String, TaxonDtoOut> {
     if (taxonIds.isEmpty()) return emptyMap()
-    return taxonApi.getTaxaWithIds(GetTaxaWithIdsQuery(taxonIds)).fold({ emptyMap() }, { it.taxa })
+    return taxonApi.getTaxaWithIds(GetTaxaWithIdsQuery(taxonIds, language)).fold({ emptyMap() }, { it.taxa })
   }
 
   // The editorial author has no account and a system-generated quiz has no author.

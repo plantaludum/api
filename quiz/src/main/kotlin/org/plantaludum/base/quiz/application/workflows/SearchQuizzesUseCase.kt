@@ -20,6 +20,7 @@ import org.plantaludum.base.user.application.port.`in`.FindUserIdsByNameQuery
 import org.plantaludum.base.user.application.port.`in`.GetUsernamesQuery
 import org.plantaludum.base.user.application.port.`in`.UserProfileApi
 import org.plantaludum.common.logging.LoggerDelegate
+import org.plantaludum.common.types.LanguagePreference
 import org.plantaludum.common.application.error.ApplicationError
 import org.plantaludum.common.application.error.toApplicationUseCaseEither
 import org.plantaludum.common.application.pagination.PagedResult
@@ -57,7 +58,7 @@ internal class SearchQuizzesUseCase(
     ).toApplicationUseCaseEither(::mapQuizDomainError).fold({ return Either.Left(it) }, { it })
 
     val previews = if (query.includeTaxonPreview) fetchTaxonPreviews(page) else emptyMap()
-    val taxa = if (query.includeTaxon) fetchTaxa(page) else emptyMap()
+    val taxa = if (query.includeTaxon) fetchTaxa(page, query.language) else emptyMap()
     val authorNames = if (query.includeAuthor) fetchAuthorNames(page) else emptyMap()
     return Either.Right(QuizzesSearchedEvent(page.map { it.toDtoOut(previews, taxa, authorNames) }))
   }
@@ -90,10 +91,10 @@ internal class SearchQuizzesUseCase(
 
   // Best-effort like previews: a failed lookup yields no taxa rather than failing the search, and
   // unregistered taxa are simply absent from the batch result.
-  private suspend fun fetchTaxa(page: PagedResult<Quiz>): Map<String, QuizTaxonDtoOut> {
+  private suspend fun fetchTaxa(page: PagedResult<Quiz>, language: LanguagePreference): Map<String, QuizTaxonDtoOut> {
     val taxonIds = page.items.flatMap { it.species }.map { it.taxonId.value }.distinct()
     if (taxonIds.isEmpty()) return emptyMap()
-    return taxonApi.getTaxaWithIds(GetTaxaWithIdsQuery(taxonIds))
+    return taxonApi.getTaxaWithIds(GetTaxaWithIdsQuery(taxonIds, language))
       .fold({ emptyMap() }, { event -> event.taxa.mapValues { it.value.toQuizTaxonDtoOut() } })
   }
 
