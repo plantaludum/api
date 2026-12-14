@@ -17,9 +17,10 @@ import org.plantaludum.base.taxon.application.port.out.TaxonMediaPort
 import org.plantaludum.base.taxon.application.port.out.TaxonSearchCriteria
 import org.plantaludum.base.taxon.domain.Taxon
 import org.plantaludum.base.taxon.domain.TaxonSearchTerm
-import org.plantaludum.base.taxon.domain.preferredFrench
+import org.plantaludum.base.taxon.domain.displayNameIn
 import org.plantaludum.common.application.error.ApplicationError
 import org.plantaludum.common.logging.LoggerDelegate
+import org.plantaludum.common.types.LanguagePreference
 import org.plantaludum.common.types.ValidationError
 import org.plantaludum.common.types.ValidationErrors
 import org.plantaludum.common.types.toErrStrings
@@ -41,14 +42,14 @@ internal class SearchTaxaUseCase(
       query.excludedTaxonIds.map { TaxonId.of(it) }.toSet()
     }
     val criteria = Either.zipOrAccumulate({ a, b -> a + b }, term, excluded) { validTerm, ids ->
-      TaxonSearchCriteria(validTerm, ids, query.page)
+      TaxonSearchCriteria(validTerm, ids, query.page, query.language)
     }.mapLeft { errors -> ApplicationError.Validation(message = errors.toErrStrings().joinToString("; ")) }.bind()
 
     val page = findTaxonPort.search(criteria).mapLeft { it.toApplicationError() }.bind()
     val previews = previewsFor(page.items.map { it.id })
     TaxaSearchedEvent(
       TaxonSearchPageDtoOut(
-        items = page.items.map { it.toSearchDtoOut(previews[it.id.value]) },
+        items = page.items.map { it.toSearchDtoOut(query.language, previews[it.id.value]) },
         page = page.page,
         size = page.size,
         totalElements = page.totalElements,
@@ -71,11 +72,11 @@ internal class SearchTaxaUseCase(
     )
   }
 
-  private fun Taxon.toSearchDtoOut(previewMedia: MediaDtoOut?) = TaxonSearchDtoOut(
+  private fun Taxon.toSearchDtoOut(language: LanguagePreference, previewMedia: MediaDtoOut?) = TaxonSearchDtoOut(
     id = id.value,
     scientificName = scientificName.canonical.value,
     scientificNameFull = scientificName.full.value,
-    vernacularName = vernacularNames.preferredFrench()?.name?.value,
+    vernacularName = vernacularNames.displayNameIn(language)?.name?.value,
     classification = toClassificationDtoOut(),
     previewMedia = previewMedia,
   )

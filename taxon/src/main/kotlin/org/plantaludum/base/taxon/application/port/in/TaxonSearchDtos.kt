@@ -14,8 +14,8 @@ internal data class TaxonSearchDtoOut(
     @get:Schema(description = "Full scientific name, with authorship.", example = "Papaver dubium L.")
     val scientificNameFull: String,
     @get:Schema(
-        description = "Preferred French vernacular name; null when none is known (clients fall " +
-            "back to the scientific name).",
+        description = "Vernacular name in the first requested language that has one, else in English, else " +
+            "null (clients fall back to the scientific name).",
         nullable = true,
         example = "Petit coquelicot",
     )

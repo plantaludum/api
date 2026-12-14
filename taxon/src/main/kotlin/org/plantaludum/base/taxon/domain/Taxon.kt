@@ -3,8 +3,11 @@ package org.plantaludum.base.taxon.domain
 import arrow.core.nonEmptyListOf
 import arrow.core.raise.Raise
 import org.plantaludum.base.taxon.TaxonId
+import org.plantaludum.common.types.LanguagePreference
 import org.plantaludum.common.types.ValidationError
 import org.plantaludum.common.types.ValidationErrors
+import java.text.Collator
+import java.util.Locale
 
 internal interface TaxonFields {
     val id: TaxonId
@@ -75,9 +78,16 @@ internal data class RegisteredTaxon(private val data: TaxonData) : Taxon(), Taxo
 }
 
 /**
- * The name clients should display: the French entry marked preferred, else the first French
- * entry, else `null` (clients then fall back to the scientific name, NQ1).
+ * The name to display to a reader of [preference]: in the first of their languages that has a
+ * name, the preferred entry, else the first in alphabetical order. `null` when none of their
+ * languages has a name (clients then fall back to the scientific name).
  */
-internal fun List<VernacularName>.preferredFrench(): VernacularName? =
-    firstOrNull { it.language == VernacularName.FRENCH && it.preferred }
-        ?: firstOrNull { it.language == VernacularName.FRENCH }
+internal fun List<VernacularName>.displayNameIn(preference: LanguagePreference): VernacularName? =
+    preference.languages.firstNotNullOfOrNull { language ->
+        filter { it.language == language }.minWithOrNull(PREFERRED_THEN_ALPHABETICAL)
+    }
+
+// A collator, so that accented initials sort with their letter instead of after `z`.
+private val PREFERRED_THEN_ALPHABETICAL: Comparator<VernacularName> =
+    compareByDescending<VernacularName> { it.preferred }
+        .thenBy(Collator.getInstance(Locale.ROOT)) { it.name.value }

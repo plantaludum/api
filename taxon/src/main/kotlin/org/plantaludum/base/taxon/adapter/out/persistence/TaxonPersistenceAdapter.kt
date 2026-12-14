@@ -22,6 +22,7 @@ import org.plantaludum.base.taxon.domain.VernacularName
 import org.plantaludum.common.application.pagination.PagedResult
 import org.plantaludum.common.ext.withContextIO
 import org.plantaludum.common.ext.workflowBoundary
+import org.plantaludum.common.types.LanguagePreference
 import org.plantaludum.common.types.ValidationErrors
 import org.plantaludum.common.workflow.ServerError
 import org.plantaludum.common.workflow.WorkflowError
@@ -35,16 +36,16 @@ internal class TaxonPersistenceAdapter(
     private val jdbcClient: JdbcClient,
 ) : FindTaxonPort, TaxonEventPort {
 
-    override suspend fun findById(id: TaxonId): Either<WorkflowError, Taxon?> = withContextIO {
+    override suspend fun findById(id: TaxonId, language: LanguagePreference): Either<WorkflowError, Taxon?> = withContextIO {
         either {
             val entity = workflowBoundary { taxonRepository.findById(id.value).orElse(null) } ?: return@either null
-            val names = frenchNames(listOf(entity.id)).bind()
+            val names = namesIn(listOf(entity.id), language).bind()
             entity.toRegisteredTaxon(names[entity.id].orEmpty()).bind()
         }
     }
 
-    override suspend fun findByIds(ids: List<TaxonId>): Either<WorkflowError, List<Taxon>> = withContextIO {
-        either { load(ids.map { it.value }).bind() }
+    override suspend fun findByIds(ids: List<TaxonId>, language: LanguagePreference): Either<WorkflowError, List<Taxon>> = withContextIO {
+        either { load(ids.map { it.value }, language).bind() }
     }
 
     override suspend fun search(criteria: TaxonSearchCriteria): Either<WorkflowError, PagedResult<Taxon>> = withContextIO {
@@ -76,7 +77,7 @@ internal class TaxonPersistenceAdapter(
                     .query(Long::class.javaObjectType)
                     .single()
             }
-            PagedResult.of(load(ids).bind(), criteria.page, total)
+            PagedResult.of(load(ids, criteria.language).bind(), criteria.page, total)
         }
     }
 
@@ -92,7 +93,7 @@ internal class TaxonPersistenceAdapter(
                     """.trimIndent()
                 ).param("names", names.distinct()).query(String::class.java).list().filterNotNull()
             }
-            load(ids).bind()
+            load(ids, LanguagePreference.DEFAULT).bind()
         }
     }
 
@@ -131,35 +132,41 @@ internal class TaxonPersistenceAdapter(
     }
 
     /** Taxa of [ids] in the order of [ids]; unknown ids are skipped. */
-    private suspend fun load(ids: List<String>): Either<WorkflowError, List<Taxon>> = either {
+    private suspend fun load(ids: List<String>, language: LanguagePreference): Either<WorkflowError, List<Taxon>> = either {
         if (ids.isEmpty()) return@either emptyList()
         // The repository does not keep the order of the ids, so the result is reordered here.
         val entities = workflowBoundary { taxonRepository.findAllById(ids) }.associateBy { it.id }
-        val names = frenchNames(entities.keys).bind()
+        val names = namesIn(entities.keys, language).bind()
         ids.distinct().mapNotNull(entities::get).map { it.toRegisteredTaxon(names[it.id].orEmpty()).bind() }
     }
 
     /**
-     * The French names of [taxonIds], preferred first. Only French is read because the API exposes
-     * no other language, and a taxon can have names in hundreds of them.
+     * The names of [taxonIds] in the languages of [language]. No other language is read because a
+     * taxon can have names in hundreds of them.
      */
-    private suspend fun frenchNames(taxonIds: Collection<String>): Either<WorkflowError, Map<String, List<VernacularName>>> = either {
+    private suspend fun namesIn(
+        taxonIds: Collection<String>,
+        language: LanguagePreference,
+    ): Either<WorkflowError, Map<String, List<VernacularName>>> = either {
         if (taxonIds.isEmpty()) return@either emptyMap()
         val rows = workflowBoundary {
             jdbcClient.sql(
                 """
-                SELECT taxon_id, name, preferred FROM taxon_vernacular_name
-                WHERE language = '${VernacularName.FRENCH}' AND taxon_id IN (:ids)
-                ORDER BY taxon_id, preferred DESC, name
+                SELECT taxon_id, language, name, preferred FROM taxon_vernacular_name
+                WHERE language IN (:languages) AND taxon_id IN (:ids)
+                ORDER BY taxon_id, language, preferred DESC, name
                 """.trimIndent()
-            ).param("ids", taxonIds.toList()).query { rs, _ ->
-                Triple(rs.getString("taxon_id"), rs.getString("name"), rs.getBoolean("preferred"))
+            ).param("languages", language.languages).param("ids", taxonIds.toList()).query { rs, _ ->
+                rs.getString("taxon_id") to
+                    NameRow(rs.getString("language"), rs.getString("name"), rs.getBoolean("preferred"))
             }.list()
         }
         either<ValidationErrors, Map<String, List<VernacularName>>> {
-            rows.groupBy({ it.first }) { (_, name, preferred) -> VernacularName.of(name, VernacularName.FRENCH, preferred) }
+            rows.groupBy({ it.first }) { (_, row) -> VernacularName.of(row.name, row.language, row.preferred) }
         }.mapLeft { WorkflowValidationError(it) }.bind()
     }
+
+    private data class NameRow(val language: String, val name: String, val preferred: Boolean)
 
     private fun insertPreferredFrenchName(taxonId: String, name: String) {
         jdbcClient.sql(

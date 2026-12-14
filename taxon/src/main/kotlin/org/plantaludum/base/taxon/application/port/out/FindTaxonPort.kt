@@ -4,11 +4,13 @@ import arrow.core.Either
 import org.plantaludum.base.taxon.TaxonId
 import org.plantaludum.base.taxon.domain.Taxon
 import org.plantaludum.common.application.pagination.PagedResult
+import org.plantaludum.common.types.LanguagePreference
 import org.plantaludum.common.workflow.WorkflowError
 
 internal interface FindTaxonPort {
-    suspend fun findById(id: TaxonId): Either<WorkflowError, Taxon?>
-    suspend fun findByIds(ids: List<TaxonId>): Either<WorkflowError, List<Taxon>>
+    // Returned taxa carry their vernacular names in the languages of `language` only.
+    suspend fun findById(id: TaxonId, language: LanguagePreference = LanguagePreference.DEFAULT): Either<WorkflowError, Taxon?>
+    suspend fun findByIds(ids: List<TaxonId>, language: LanguagePreference = LanguagePreference.DEFAULT): Either<WorkflowError, List<Taxon>>
 
     /** Taxa whose canonical or French name contains the term, ignoring case and accents. */
     suspend fun search(criteria: TaxonSearchCriteria): Either<WorkflowError, PagedResult<Taxon>>

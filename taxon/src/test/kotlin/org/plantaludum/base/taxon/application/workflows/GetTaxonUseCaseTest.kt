@@ -9,6 +9,7 @@ import org.junit.jupiter.api.Test
 import org.plantaludum.base.taxon.application.port.`in`.GetTaxaWithIdsQuery
 import org.plantaludum.base.taxon.application.port.`in`.GetTaxonWithIdQuery
 import org.plantaludum.base.taxon.application.port.`in`.TaxonNotFoundError
+import org.plantaludum.common.types.LanguagePreference
 
 class GetTaxonUseCaseTest {
 
@@ -68,14 +69,15 @@ class GetTaxonUseCaseTest {
         seed(aTaxon("4QHKG", vernacularNames = listOf(frenchName("Coquelicot"), frenchName("Pavot", preferred = true))))
       }
 
-      val result = GetTaxonUseCase(findTaxonPort).execute(GetTaxonWithIdQuery(taxonId = "4QHKG"))
+      val result = GetTaxonUseCase(findTaxonPort)
+        .execute(GetTaxonWithIdQuery(taxonId = "4QHKG", language = LanguagePreference.of("fra")))
 
       assertThat(result.getOrNull()?.taxonDto?.vernacularName).isEqualTo("Pavot")
     }
   }
 
   @Test
-  fun `exposes a null vernacular name when no French name is known`() {
+  fun `exposes a null vernacular name when no name is known`() {
     runBlocking {
       val findTaxonPort = FakeFindTaxonPort().apply { seed(aTaxon("4QHKG")) }
 

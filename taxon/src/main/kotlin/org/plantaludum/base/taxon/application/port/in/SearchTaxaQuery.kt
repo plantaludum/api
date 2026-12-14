@@ -1,6 +1,7 @@
 package org.plantaludum.base.taxon.application.port.`in`
 
 import org.plantaludum.common.application.pagination.PageQuery
+import org.plantaludum.common.types.LanguagePreference
 import org.plantaludum.common.usecase.AppEvent
 import org.plantaludum.common.usecase.Query
 
@@ -19,6 +20,7 @@ internal data class SearchTaxaQuery(
     val term: String,
     val excludedTaxonIds: Set<String> = emptySet(),
     val page: PageQuery = PageQuery(),
+  val language: LanguagePreference = LanguagePreference.DEFAULT,
 ) : Query
 
 internal data class TaxaSearchedEvent(

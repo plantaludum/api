@@ -23,6 +23,10 @@ import org.plantaludum.common.application.error.ConflictApplicationError
 import org.plantaludum.common.application.error.NotFoundApplicationError
 import org.plantaludum.common.application.error.ValidationApplicationError
 import org.plantaludum.common.application.pagination.PageQuery
+import org.plantaludum.common.types.LanguagePreference
+import org.plantaludum.common.web.ACCEPT_LANGUAGE_DESCRIPTION
+import org.plantaludum.common.web.ACCEPT_LANGUAGE_HEADER
+import org.plantaludum.common.web.varyByLanguage
 import org.springframework.http.HttpStatus
 import org.springframework.http.ResponseEntity
 import org.springframework.security.access.prepost.PreAuthorize
@@ -30,6 +34,7 @@ import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.PathVariable
 import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.bind.annotation.RequestBody
+import org.springframework.web.bind.annotation.RequestHeader
 import org.springframework.web.bind.annotation.RequestParam
 import org.springframework.web.bind.annotation.RestController
 
@@ -97,14 +102,17 @@ class TaxonController internal constructor(
         "removed before pagination, so `totalElements` counts what remains. Unknown ids are ignored.",
     )
     @RequestParam(required = false) excludeTaxonIds: List<String>?,
+    @Parameter(description = ACCEPT_LANGUAGE_DESCRIPTION)
+    @RequestHeader(ACCEPT_LANGUAGE_HEADER, required = false) acceptLanguage: String?,
   ): ResponseEntity<*> =
     searchTaxaPort.searchTaxa(
       SearchTaxaQuery(
         term = q,
         excludedTaxonIds = excludeTaxonIds.orEmpty().toSet(),
         page = PageQuery(page = page, size = size),
+        language = LanguagePreference.fromAcceptLanguage(acceptLanguage),
       ),
-    ).fold({ it.toErrorResponse() }, { ResponseEntity.ok(it.result) })
+    ).fold({ it.toErrorResponse() }, { ResponseEntity.ok().varyByLanguage().body(it.result) })
 
   @Operation(
     operationId = "getTaxon",
@@ -124,9 +132,11 @@ class TaxonController internal constructor(
   @GetMapping(V1TaxonPaths.GET_TAXON)
   suspend fun getById(
     @Parameter(description = "Catalogue of Life id of the taxon.", example = "3W7ZK") @PathVariable id: String,
+    @Parameter(description = ACCEPT_LANGUAGE_DESCRIPTION)
+    @RequestHeader(ACCEPT_LANGUAGE_HEADER, required = false) acceptLanguage: String?,
   ): ResponseEntity<*> =
-    taxonApi.getTaxonWithId(GetTaxonWithIdQuery(id))
-      .fold({ it.toErrorResponse() }, { ResponseEntity.ok(it.taxonDto) })
+    taxonApi.getTaxonWithId(GetTaxonWithIdQuery(id, LanguagePreference.fromAcceptLanguage(acceptLanguage)))
+      .fold({ it.toErrorResponse() }, { ResponseEntity.ok().varyByLanguage().body(it.taxonDto) })
 }
 
 @Schema(description = "Result of registering a taxon.")

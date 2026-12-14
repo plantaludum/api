@@ -19,6 +19,7 @@ import org.plantaludum.base.taxon.application.port.out.TaxonMediaPort
 import org.plantaludum.common.application.error.ApplicationError
 import org.plantaludum.common.application.error.ValidationApplicationError
 import org.plantaludum.common.application.pagination.PageQuery
+import org.plantaludum.common.types.LanguagePreference
 import org.plantaludum.common.workflow.ServerError
 import org.plantaludum.common.workflow.WorkflowError
 
@@ -118,7 +119,7 @@ class SearchTaxaUseCaseTest {
   fun `a result carries both scientific names and the French name`() {
     val find = FakeFindTaxonPort().apply { seed(taxon(1, "Petit coquelicot")); seed(taxon(2)) }
 
-    val items = run(SearchTaxaQuery("papaver"), find).getOrNull()!!.result.items
+    val items = run(SearchTaxaQuery("papaver", language = LanguagePreference.of("fra")), find).getOrNull()!!.result.items
 
     assertThat(items[0].scientificName).isEqualTo("Papaver dubium")
     assertThat(items[0].scientificNameFull).isEqualTo("Papaver dubium L.")

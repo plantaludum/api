@@ -4,15 +4,22 @@ import arrow.core.Either
 import org.plantaludum.common.application.error.ApplicationError
 import org.plantaludum.common.application.error.ConflictApplicationError
 import org.plantaludum.common.application.error.NotFoundApplicationError
+import org.plantaludum.common.types.LanguagePreference
 import org.plantaludum.common.usecase.AppEvent
 import org.plantaludum.common.usecase.Command
 import org.plantaludum.common.usecase.Query
 
 // Inputs
-data class GetTaxonWithIdQuery(val taxonId: String): Query
+data class GetTaxonWithIdQuery(
+    val taxonId: String,
+    val language: LanguagePreference = LanguagePreference.DEFAULT,
+): Query
 
 /** Batch counterpart of [GetTaxonWithIdQuery]; unknown ids are simply absent from the result. */
-data class GetTaxaWithIdsQuery(val taxonIds: List<String>): Query
+data class GetTaxaWithIdsQuery(
+    val taxonIds: List<String>,
+    val language: LanguagePreference = LanguagePreference.DEFAULT,
+): Query
 
 /**
  * Accepted species whose canonical name is one of [names], matched exactly. A name absent from the

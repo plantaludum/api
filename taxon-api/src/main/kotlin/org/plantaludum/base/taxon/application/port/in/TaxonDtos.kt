@@ -68,8 +68,8 @@ data class TaxonDtoOut(
     val scientificName: String,
     val classification: ClassificationDtoOut,
     @get:Schema(
-        description = "Preferred French vernacular name; null when none is known. Clients fall " +
-            "back to the scientific name.",
+        description = "Vernacular name in the first requested language that has one, else in English, else " +
+            "null (clients fall back to the scientific name).",
         nullable = true,
         example = "Pâquerette",
     )

@@ -20,6 +20,7 @@ import org.plantaludum.base.taxon.domain.ScientificName
 import org.plantaludum.base.taxon.domain.Taxon
 import org.plantaludum.base.taxon.domain.VernacularName
 import org.plantaludum.common.application.pagination.PagedResult
+import org.plantaludum.common.types.LanguagePreference
 import org.plantaludum.common.workflow.ServerError
 import org.plantaludum.common.workflow.WorkflowError
 
@@ -51,10 +52,10 @@ internal class FakeFindTaxonPort(
     taxa[taxon.id.value] = taxon
   }
 
-  override suspend fun findById(id: TaxonId): Either<WorkflowError, Taxon?> =
+  override suspend fun findById(id: TaxonId, language: LanguagePreference): Either<WorkflowError, Taxon?> =
     Either.Right(taxa[id.value])
 
-  override suspend fun findByIds(ids: List<TaxonId>): Either<WorkflowError, List<Taxon>> =
+  override suspend fun findByIds(ids: List<TaxonId>, language: LanguagePreference): Either<WorkflowError, List<Taxon>> =
     Either.Right(ids.mapNotNull { taxa[it.value] })
 
   override suspend fun findSpeciesByCanonicalNames(names: Collection<String>): Either<WorkflowError, List<Taxon>> =

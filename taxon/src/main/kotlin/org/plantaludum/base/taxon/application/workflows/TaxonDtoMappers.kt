@@ -3,7 +3,8 @@ package org.plantaludum.base.taxon.application.workflows
 import org.plantaludum.base.taxon.application.port.`in`.ClassificationDtoOut
 import org.plantaludum.base.taxon.application.port.`in`.TaxonDtoOut
 import org.plantaludum.base.taxon.domain.Taxon
-import org.plantaludum.base.taxon.domain.preferredFrench
+import org.plantaludum.base.taxon.domain.displayNameIn
+import org.plantaludum.common.types.LanguagePreference
 
 internal fun Taxon.toClassificationDtoOut(): ClassificationDtoOut = ClassificationDtoOut(
   kingdom = classification.kingdom,
@@ -14,9 +15,9 @@ internal fun Taxon.toClassificationDtoOut(): ClassificationDtoOut = Classificati
   genus = classification.genus,
 )
 
-internal fun Taxon.toDtoOut(): TaxonDtoOut = TaxonDtoOut(
+internal fun Taxon.toDtoOut(language: LanguagePreference): TaxonDtoOut = TaxonDtoOut(
   id = id.value,
   scientificName = scientificName.full.value,
   classification = toClassificationDtoOut(),
-  vernacularName = vernacularNames.preferredFrench()?.name?.value,
+  vernacularName = vernacularNames.displayNameIn(language)?.name?.value,
 )

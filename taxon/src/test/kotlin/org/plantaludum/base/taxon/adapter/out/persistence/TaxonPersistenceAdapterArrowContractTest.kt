@@ -26,6 +26,7 @@ import org.plantaludum.base.taxon.application.port.`in`.TaxonRegisteredEvent
 import org.plantaludum.base.taxon.application.port.out.TaxonSearchCriteria
 import org.plantaludum.base.taxon.domain.TaxonSearchTerm
 import org.plantaludum.common.application.pagination.PageQuery
+import org.plantaludum.common.types.LanguagePreference
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.autoconfigure.EnableAutoConfiguration
 import org.springframework.boot.test.context.SpringBootTest
@@ -148,7 +149,7 @@ class TaxonPersistenceAdapterArrowContractTest {
 
           taxonPersistenceAdapter.handle(TaxonRegisteredEvent(taxonId = usageKey.toString(), taxonDto = dto))
 
-          val taxon = (taxonPersistenceAdapter.findById(taxonId(usageKey)) as Either.Right).value!!
+          val taxon = (taxonPersistenceAdapter.findById(taxonId(usageKey), LanguagePreference.of("fra")) as Either.Right).value!!
           assertThat(taxon.vernacularNames).hasSize(1)
           assertThat(taxon.vernacularNames.first().name.value).isEqualTo("Coquelicot")
           assertThat(taxon.vernacularNames.first().language).isEqualTo("fra")
@@ -163,7 +164,7 @@ class TaxonPersistenceAdapterArrowContractTest {
 
           taxonPersistenceAdapter.handle(TaxonRegisteredEvent(taxonId = usageKey.toString(), taxonDto = taxonDtoInFixture(usageKey)))
 
-          val taxon = (taxonPersistenceAdapter.findById(taxonId(usageKey)) as Either.Right).value!!
+          val taxon = (taxonPersistenceAdapter.findById(taxonId(usageKey), LanguagePreference.of("fra")) as Either.Right).value!!
           assertThat(taxon.vernacularNames).isEmpty()
       }
   }
@@ -190,7 +191,7 @@ class TaxonPersistenceAdapterArrowContractTest {
   }
 
   private fun search(term: String, excluded: Set<Long> = emptySet(), page: Int = 0, size: Int = 20) = runBlocking {
-    val criteria = either { TaxonSearchCriteria(TaxonSearchTerm.of(term), excluded.map { taxonId(it) }.toSet(), PageQuery(page, size)) }.getOrNull()!!
+    val criteria = either { TaxonSearchCriteria(TaxonSearchTerm.of(term), excluded.map { taxonId(it) }.toSet(), PageQuery(page, size), LanguagePreference.of("fra")) }.getOrNull()!!
     taxonPersistenceAdapter.search(criteria).fold({ error(it.toString()) }, { it })
   }
 

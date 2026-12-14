@@ -9,6 +9,7 @@ import assertk.assertions.isNull
 import assertk.assertions.isTrue
 import org.junit.jupiter.api.Test
 import org.plantaludum.base.taxon.TaxonId
+import org.plantaludum.common.types.LanguagePreference
 
 class RegisteredTaxonTest {
 
@@ -71,7 +72,7 @@ class RegisteredTaxonTest {
     val taxon = build().getOrNull()!!
 
     assertThat(taxon.vernacularNames).isEmpty()
-    assertThat(taxon.vernacularNames.preferredFrench()).isNull()
+    assertThat(taxon.vernacularNames.displayNameIn(LanguagePreference.of("fra"))).isNull()
   }
 
   @Test
@@ -83,14 +84,14 @@ class RegisteredTaxonTest {
     val taxon = build(names = listOf(english, french, preferredFrench)).getOrNull()!!
 
     assertThat(taxon.vernacularNames).containsExactly(english, french, preferredFrench)
-    assertThat(taxon.vernacularNames.preferredFrench()?.name?.value).isEqualTo("Grand coquelicot")
+    assertThat(taxon.vernacularNames.displayNameIn(LanguagePreference.of("fra"))?.name?.value).isEqualTo("Grand coquelicot")
   }
 
   @Test
   fun `falls back to the first French name when none is preferred`() {
     val taxon = build(names = listOf(newName("Coquelicot"), newName("Pavot"))).getOrNull()!!
 
-    assertThat(taxon.vernacularNames.preferredFrench()?.name?.value).isEqualTo("Coquelicot")
+    assertThat(taxon.vernacularNames.displayNameIn(LanguagePreference.of("fra"))?.name?.value).isEqualTo("Coquelicot")
   }
 
   @Test

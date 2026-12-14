@@ -5,6 +5,7 @@ import org.plantaludum.base.taxon.application.port.`in`.GetTaxaByCanonicalNamesQ
 import org.plantaludum.base.taxon.application.port.`in`.TaxaByCanonicalNameRetrievedEvent
 import org.plantaludum.base.taxon.application.port.out.FindTaxonPort
 import org.plantaludum.common.application.error.ApplicationError
+import org.plantaludum.common.types.LanguagePreference
 
 internal class FindTaxaByCanonicalNamesUseCase(
   private val findTaxonPort: FindTaxonPort,
@@ -14,6 +15,6 @@ internal class FindTaxaByCanonicalNamesUseCase(
       .mapLeft { it.toApplicationError() }
       .map { taxa ->
         val byName = taxa.groupBy { it.scientificName.canonical.value }
-        TaxaByCanonicalNameRetrievedEvent(query.names.distinct().associateWith { name -> byName[name].orEmpty().map { it.toDtoOut() } })
+        TaxaByCanonicalNameRetrievedEvent(query.names.distinct().associateWith { name -> byName[name].orEmpty().map { it.toDtoOut(LanguagePreference.DEFAULT) } })
       }
 }

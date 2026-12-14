@@ -17,7 +17,7 @@ internal data class VernacularName(
     val preferred: Boolean,
 ) {
     companion object {
-        /** ISO 639-3 code of French, the only language the API exposes. */
+        /** ISO 639-3 code of French, the language of the name given when a taxon is registered. */
         const val FRENCH = "fra"
 
         /**
