@@ -46,8 +46,15 @@ class ApplicationYamlTest {
     assertThat(media["failed-retry-ttl"]).isEqualTo("1h")
     assertThat(media["max-observations-per-taxon"]).isEqualTo(10)
 
+    assertThat(media["gbif-min-interval"]).isEqualTo("350ms")
+    assertThat(media["breaker-failures"]).isEqualTo(3)
+    assertThat(media["breaker-cooldown"]).isEqualTo("60s")
+
     val detail = root.child("observation").child("enrichment").child("detail")
     assertThat(detail["enabled"]).isEqualTo(false)
+
+    val search = root.child("observation").child("enrichment").child("search")
+    assertThat(search["enabled"]).isEqualTo(true)
 
     assertThat(root.containsKey("taxon")).isFalse()
   }

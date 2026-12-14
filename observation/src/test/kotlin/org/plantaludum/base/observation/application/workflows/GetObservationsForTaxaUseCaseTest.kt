@@ -12,6 +12,7 @@ import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.Test
 import org.plantaludum.base.observation.application.port.`in`.GetObservationsForTaxaQuery
 import org.plantaludum.base.observation.application.port.`in`.ObservationsAvailability
+import org.plantaludum.base.observation.application.port.out.FillLane
 import org.plantaludum.base.observation.application.port.out.MediaFillPort
 import org.plantaludum.base.observation.application.port.out.MediaFillResult
 import org.plantaludum.base.observation.domain.CachedObservation
@@ -48,14 +49,20 @@ class GetObservationsForTaxaUseCaseTest {
     private val result: MediaFillResult = MediaFillResult.Filled(RefreshOutcome.REFRESHED),
   ) : MediaFillPort {
     val requested = mutableListOf<String>()
+    val lanes = mutableListOf<FillLane>()
     private val open = mutableMapOf<String, CompletableDeferred<MediaFillResult>>()
 
-    override fun request(taxonIds: List<String>): Map<String, Deferred<MediaFillResult>> = taxonIds.associateWith { taxonId ->
-      requested += taxonId
-      open.getOrPut(taxonId) {
-        CompletableDeferred<MediaFillResult>().also { if (autoFill) { fill(taxonId); it.complete(result) } }
+    override fun request(taxonIds: List<String>, lane: FillLane): Map<String, Deferred<MediaFillResult>> {
+      lanes += lane
+      return taxonIds.associateWith { taxonId ->
+        requested += taxonId
+        open.getOrPut(taxonId) {
+          CompletableDeferred<MediaFillResult>().also { if (autoFill) { fill(taxonId); it.complete(result) } }
+        }
       }
     }
+
+    override fun isInFlight(taxonId: String): Boolean = open[taxonId]?.isCompleted == false
 
     fun complete(taxonId: String) {
       fill(taxonId)
@@ -108,6 +115,7 @@ class GetObservationsForTaxaUseCaseTest {
 
     assertThat(result.getValue("2").status).isEqualTo(ObservationsAvailability.READY)
     assertThat(result.getValue("2").observations.map { it.id }).containsExactly(21L, 22L)
+    assertThat(fill.lanes).containsExactly(FillLane.Detail)
   }
 
   @Test

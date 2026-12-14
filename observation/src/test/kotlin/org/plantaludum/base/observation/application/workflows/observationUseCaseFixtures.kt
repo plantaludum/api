@@ -155,6 +155,13 @@ internal class FakeMediaRefreshStatePort : MediaRefreshStatePort {
   override suspend fun find(taxonId: String): Either<WorkflowError, RefreshAttempt?> =
     Either.Right(attempts[taxonId])
 
+  val bulkReads = mutableListOf<List<String>>()
+
+  override suspend fun findAll(taxonIds: Collection<String>): Either<WorkflowError, Map<String, RefreshAttempt>> {
+    bulkReads += taxonIds.toList()
+    return Either.Right(attempts.filterKeys { it in taxonIds })
+  }
+
   override suspend fun record(
     taxonId: String,
     at: java.time.Instant,

@@ -8,14 +8,36 @@ import org.plantaludum.common.enrichment.RefreshOutcome
  * Each ticket completes when its fill ends; the caller may stop waiting without cancelling it.
  */
 internal interface MediaFillPort {
-    fun request(taxonIds: List<String>): Map<String, Deferred<MediaFillResult>>
+    /**
+     * One ticket per distinct taxon, in the queue of [lane]. A taxon already queued or running
+     * keeps one ticket, whatever the lanes that ask for it.
+     *
+     * A [FillLane.Search] request is the whole current page of one requester: it replaces the taxa
+     * that this requester still has waiting, also when [taxonIds] is empty.
+     */
+    fun request(taxonIds: List<String>, lane: FillLane): Map<String, Deferred<MediaFillResult>>
+
+    /** True while a fill of [taxonId] is waiting or running. */
+    fun isInFlight(taxonId: String): Boolean
+}
+
+/** Who waits for a fill, which decides its place in the queue. */
+internal sealed interface FillLane {
+    /** A species search: the newest request is served first. [requesterKey] identifies one user. */
+    data class Search(val requesterKey: String) : FillLane
+
+    /** A quiz detail: served in the order of the requests. */
+    data object Detail : FillLane
 }
 
 internal sealed interface MediaFillResult {
     /** The refresh ran; [outcome] says whether GBIF had anything new. */
     data class Filled(val outcome: RefreshOutcome) : MediaFillResult
 
-    /** No refresh ran: fills disabled, queue full or circuit breaker open. */
+    /**
+     * No refresh ran: fills disabled, queue full, circuit breaker open, or the request was evicted
+     * or replaced while it waited.
+     */
     data class Skipped(val reason: String) : MediaFillResult
 
     data class Failed(val reason: String) : MediaFillResult

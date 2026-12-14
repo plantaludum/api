@@ -24,11 +24,19 @@ internal class MediaRefreshStateAdapter(
 
     override suspend fun find(taxonId: String): Either<WorkflowError, RefreshAttempt?> = withContextIO {
         either {
-            workflowBoundary { repository.findById(taxonId).orElse(null) }?.let { entity ->
-                RefreshAttempt(at = entity.lastAttemptAt, outcome = RefreshOutcome.valueOf(entity.lastOutcome))
-            }
+            workflowBoundary { repository.findById(taxonId).orElse(null) }?.toAttempt()
         }
     }
+
+    override suspend fun findAll(taxonIds: Collection<String>): Either<WorkflowError, Map<String, RefreshAttempt>> = withContextIO {
+        either {
+            if (taxonIds.isEmpty()) return@either emptyMap()
+            workflowBoundary { repository.findAllById(taxonIds).associate { it.taxonId to it.toAttempt() } }
+        }
+    }
+
+    private fun TaxonMediaRefreshEntity.toAttempt() =
+        RefreshAttempt(at = lastAttemptAt, outcome = RefreshOutcome.valueOf(lastOutcome))
 
     override suspend fun record(
         taxonId: String,

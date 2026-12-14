@@ -43,6 +43,11 @@ observation:
       failed-retry-ttl: 1h
       # Keep the cache small: previews need one image, listings load these rows per search.
       max-observations-per-taxon: 10
+      # One GBIF occurrence call at a time for the whole process, spaced by at least this.
+      gbif-min-interval: 350ms
+      # Failed fills in a row that pause every fill for breaker-cooldown.
+      breaker-failures: 3
+      breaker-cooldown: 60s
     # Quiz detail read-through (EXP-04): species without images are filled from GBIF on demand.
     detail:
       # Off since REF-01: the GBIF occurrence import fills the cache. true restores the fill.
@@ -53,13 +58,17 @@ observation:
       top-up-below: 1
       # A detail read waits this long for its fills, then answers PENDING for the others.
       wait-budget: 4s
-      # One GBIF occurrence call at a time for the whole process, spaced by at least this.
-      gbif-min-interval: 350ms
       max-taxa-per-request: 10
       max-queue: 50
-      # Failed fills in a row that pause every fill for breaker-cooldown.
-      breaker-failures: 3
-      breaker-cooldown: 60s
+    # Species search: taxa of the served page without images are filled in the background.
+    search:
+      enabled: true
+      top-up-target: 20
+      fetch-pages: 1
+      # Taxa waiting at once; past it, the oldest ones are evicted.
+      max-queue: 30
+      # Search fills in a row after which a waiting quiz detail fill goes first.
+      burst: 3
   # GBIF occurrence download of `./ingest gbif` (docs/ingestion.md). The account is read from the
   # environment or the git-ignored .env, never from a committed file.
   ingest:

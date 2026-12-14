@@ -18,3 +18,10 @@ security:
     token:
       secretKey: ThisIsSecretForJWTHS512SignatureAlgorithmThatMUSTHave64ByteLength
       validityInMs: 3600000 # 1 HOUR
+
+# A search fills the images of its results in the background. No test may reach the real GBIF, so
+# only the tests that stub GBIF turn the fill on.
+observation:
+  enrichment:
+    search:
+      enabled: false

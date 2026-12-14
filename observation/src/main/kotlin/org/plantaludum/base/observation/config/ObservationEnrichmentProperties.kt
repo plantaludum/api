@@ -12,6 +12,7 @@ import java.time.Duration
 class ObservationEnrichmentProperties(
   val media: MediaProperties = MediaProperties(),
   val detail: DetailProperties = DetailProperties(),
+  val search: SearchProperties = SearchProperties(),
 ) {
   class MediaProperties(
     val guardTtl: Duration = Duration.ofDays(30),
@@ -22,6 +23,12 @@ class ObservationEnrichmentProperties(
      * growth would make every `search` load hundreds of observations per taxon.
      */
     val maxObservationsPerTaxon: Int = 10,
+    /** Minimum pause between two GBIF occurrence calls of the whole process. */
+    val gbifMinInterval: Duration = Duration.ofMillis(350),
+    /** Failed fills in a row that open the circuit breaker, which every fill lane shares. */
+    val breakerFailures: Int = 3,
+    /** How long an open circuit breaker skips every fill. */
+    val breakerCooldown: Duration = Duration.ofSeconds(60),
   )
 
   /**
@@ -46,15 +53,25 @@ class ObservationEnrichmentProperties(
     val topUpBelow: Int = 1,
     /** How long a detail read waits for its fills before answering with PENDING species. */
     val waitBudget: Duration = Duration.ofSeconds(4),
-    /** Minimum pause between two GBIF occurrence calls of the whole process. */
-    val gbifMinInterval: Duration = Duration.ofMillis(350),
     /** Fills one detail read may ask for; the other taxa stay PENDING until a later read. */
     val maxTaxaPerRequest: Int = 10,
     /** Taxa queued or running at once; past it, a fill is skipped. */
     val maxQueue: Int = 50,
-    /** Failed fills in a row that open the circuit breaker. */
-    val breakerFailures: Int = 3,
-    /** How long an open circuit breaker skips every fill. */
-    val breakerCooldown: Duration = Duration.ofSeconds(60),
+  )
+
+  /**
+   * Background fill asked by the species search, for the taxa of the served page that have no
+   * image. It never delays the search response.
+   */
+  class SearchProperties(
+    val enabled: Boolean = true,
+    /** Observations asked from GBIF for a taxon. */
+    val topUpTarget: Int = 20,
+    /** One page, so that the images of a result page arrive within a few seconds. */
+    val fetchPages: Int = 1,
+    /** Taxa waiting at once; past it, the oldest ones are evicted. */
+    val maxQueue: Int = 30,
+    /** Search fills in a row after which a waiting quiz detail fill goes first. */
+    val burst: Int = 3,
   )
 }

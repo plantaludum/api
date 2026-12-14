@@ -9,6 +9,7 @@ import org.plantaludum.base.observation.application.port.`in`.GetObservationsFor
 import org.plantaludum.base.observation.application.port.`in`.ObservationsAvailability
 import org.plantaludum.base.observation.application.port.`in`.ObservationsForTaxaRetrievedEvent
 import org.plantaludum.base.observation.application.port.`in`.TaxonObservationsDto
+import org.plantaludum.base.observation.application.port.out.FillLane
 import org.plantaludum.base.observation.application.port.out.FindObservationPort
 import org.plantaludum.base.observation.application.port.out.MediaFillPort
 import org.plantaludum.base.observation.application.port.out.MediaFillResult
@@ -52,7 +53,7 @@ internal class GetObservationsForTaxaUseCase(
         val ticketed = needFill.take(settings.maxTaxaPerRequest)
         val deferred = needFill.drop(settings.maxTaxaPerRequest).toSet()
         val tickets: Map<String, Deferred<MediaFillResult>> =
-            if (ticketed.isEmpty()) emptyMap() else mediaFillPort.request(ticketed)
+            if (ticketed.isEmpty()) emptyMap() else mediaFillPort.request(ticketed, FillLane.Detail)
         if (tickets.values.any { !it.isCompleted }) {
             withTimeoutOrNull(settings.waitBudget.toMillis()) { tickets.values.forEach { it.join() } }
         }

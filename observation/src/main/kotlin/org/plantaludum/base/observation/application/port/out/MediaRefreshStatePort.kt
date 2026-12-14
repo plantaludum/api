@@ -14,6 +14,9 @@ import java.time.Instant
 internal interface MediaRefreshStatePort {
     suspend fun find(taxonId: String): Either<WorkflowError, RefreshAttempt?>
 
+    /** The last attempt of each taxon of [taxonIds] that has one, read in one query. */
+    suspend fun findAll(taxonIds: Collection<String>): Either<WorkflowError, Map<String, RefreshAttempt>>
+
     suspend fun record(
         taxonId: String,
         at: Instant,

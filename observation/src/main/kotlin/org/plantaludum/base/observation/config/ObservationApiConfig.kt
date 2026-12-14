@@ -40,7 +40,7 @@ class ObservationApiConfig {
     gbifOccurrenceClientAdapter: GbifOccurrenceClientAdapter,
     enrichmentProperties: ObservationEnrichmentProperties,
   ): PacedGbifOccurrenceClient =
-    PacedGbifOccurrenceClient(gbifOccurrenceClientAdapter, enrichmentProperties.detail.gbifMinInterval)
+    PacedGbifOccurrenceClient(gbifOccurrenceClientAdapter, enrichmentProperties.media.gbifMinInterval)
 
   @Bean
   internal fun refreshTaxonMediaUseCase(
@@ -69,17 +69,28 @@ class ObservationApiConfig {
     refreshTaxonMediaUseCase: RefreshTaxonMediaUseCase,
     enrichmentProperties: ObservationEnrichmentProperties,
   ): MediaFillScheduler {
+    val media = enrichmentProperties.media
     val detail = enrichmentProperties.detail
+    val search = enrichmentProperties.search
     return MediaFillScheduler(
       refresh = refreshTaxonMediaUseCase::execute,
       settings = MediaFillScheduler.Settings(
-        enabled = detail.enabled,
-        fetchTarget = detail.topUpTarget,
-        // Two pages of `topUpTarget` cover a page of records that GBIF returns without usable media.
-        fetchPages = 2,
-        maxQueue = detail.maxQueue,
-        breakerFailures = detail.breakerFailures,
-        breakerCooldown = detail.breakerCooldown,
+        detail = MediaFillScheduler.Lane(
+          enabled = detail.enabled,
+          fetchTarget = detail.topUpTarget,
+          // Two pages of `topUpTarget` cover a page of records that GBIF returns without usable media.
+          fetchPages = 2,
+          maxQueue = detail.maxQueue,
+        ),
+        search = MediaFillScheduler.Lane(
+          enabled = search.enabled,
+          fetchTarget = search.topUpTarget,
+          fetchPages = search.fetchPages,
+          maxQueue = search.maxQueue,
+        ),
+        searchBurst = search.burst,
+        breakerFailures = media.breakerFailures,
+        breakerCooldown = media.breakerCooldown,
       ),
     )
   }
