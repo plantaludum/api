@@ -2,14 +2,21 @@ package org.plantaludum.base.web.integration.feed
 
 import assertk.assertThat
 import assertk.assertions.contains
+import assertk.assertions.containsExactly
 import assertk.assertions.isEqualTo
 import assertk.assertions.isGreaterThanOrEqualTo
 import assertk.assertions.isIn
 import assertk.assertions.isLessThanOrEqualTo
 import org.junit.jupiter.api.Test
 import org.plantaludum.base.test.BaseWebTest
+import org.plantaludum.base.test.assertVariesByLanguage
+import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.jdbc.core.simple.JdbcClient
 
 class FeedTest : BaseWebTest() {
+
+    @Autowired
+    private lateinit var jdbcClient: JdbcClient
 
     private fun createGlobalQuiz(token: String, name: String): String =
         post(
@@ -105,7 +112,7 @@ class FeedTest : BaseWebTest() {
             author,
         ).then().statusCode(201).extract().jsonPath().getString("id")
 
-        val res = get("/api/v1/feed?size=100&includeTaxon=true").then().statusCode(200).extract()
+        val res = get("/api/v1/feed?size=100&includeTaxon=true", acceptLanguage = "fr").then().statusCode(200).extract()
 
         val species = res.jsonPath().getList<Map<String, Any>>("items")
             .first { it["quiz"] is Map<*, *> && (it["quiz"] as Map<*, *>)["id"] == quizId }
@@ -113,5 +120,46 @@ class FeedTest : BaseWebTest() {
         val bellis = species.first { it["taxonId"] == taxonId }
         val taxon = bellis["taxon"] as Map<*, *>
         assertThat(taxon["vernacularName"]).isEqualTo("Pâquerette")
+    }
+
+    @Test
+    fun `the same name is served on the feed, quiz search, quiz detail, taxon read and taxon search`() {
+        val taxonId = "930101"
+        jdbcClient.sql(
+            "insert into taxon (id, scientific_name_full, scientific_name_canonical, rank, status) " +
+                "values (:id, 'Tfivereads alpha L.', 'Tfivereads alpha', 'species', 'accepted')"
+        ).param("id", taxonId).update()
+        mapOf("fra" to "Coquelicot tfive", "deu" to "Klatschmohn tfive", "eng" to "Poppy tfive").forEach { (language, name) ->
+            jdbcClient.sql("insert into taxon_vernacular_name (taxon_id, language, name, preferred) values (:id, :language, :name, true)")
+                .param("id", taxonId).param("language", language).param("name", name).update()
+        }
+        val author = tokenFor("token-feed-five", subject = "feed-author-five", roles = listOf("USER"))
+        val quizId = post(
+            "/api/v1/quizzes",
+            mapOf(
+                "name" to "Tfivereads quiz",
+                "visibility" to "GLOBAL",
+                "species" to listOf(taxonId, "1", "2", "3").map { mapOf("taxonId" to it, "observationIds" to emptyList<Long>()) },
+            ),
+            author,
+        ).then().statusCode(201).extract().jsonPath().getString("id")
+
+        fun read(path: String) = get(path, author, "de-DE").then().statusCode(200).extract().jsonPath()
+        val quizName = "items.find { it.quiz.id == '$quizId' }.quiz.species.find { it.taxonId == '$taxonId' }.taxon.vernacularName"
+        val searchName = "items.find { it.id == '$quizId' }.species.find { it.taxonId == '$taxonId' }.taxon.vernacularName"
+        val names = listOf(
+            read("/api/v1/feed?size=100&includeTaxon=true").getString(quizName),
+            read("/api/v1/quizzes/search?name=tfivereads&includeTaxon=true").getString(searchName),
+            read("/api/v1/quizzes/$quizId/detail").getString("species.find { it.taxonId == '$taxonId' }.vernacularName"),
+            read("/api/v1/taxons/$taxonId").getString("vernacularName"),
+            read("/api/v1/taxons/search?q=tfivereads").getString("items[0].vernacularName"),
+        )
+
+        assertThat(names).containsExactly(*Array(5) { "Klatschmohn tfive" })
+    }
+
+    @Test
+    fun `the feed varies by language`() {
+        get("/api/v1/feed").then().statusCode(200).extract().response().assertVariesByLanguage()
     }
 }

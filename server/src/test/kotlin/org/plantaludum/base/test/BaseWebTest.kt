@@ -69,9 +69,10 @@ open class BaseWebTest {
     return tokenValue
   }
 
-  protected fun get(path: String, token: String? = null): Response =
+  protected fun get(path: String, token: String? = null, acceptLanguage: String? = null): Response =
     RestAssured.given().baseUri("http://localhost:$port").apply {
       token?.let { header("Authorization", "Bearer $it") }
+      acceptLanguage?.let { header("Accept-Language", it) }
     }.get(path)
 
   protected fun post(path: String, body: Any, token: String? = null): Response =

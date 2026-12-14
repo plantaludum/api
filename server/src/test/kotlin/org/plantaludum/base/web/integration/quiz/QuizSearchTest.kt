@@ -6,6 +6,7 @@ import assertk.assertions.isEqualTo
 import assertk.assertions.isGreaterThanOrEqualTo
 import org.junit.jupiter.api.Test
 import org.plantaludum.base.test.BaseWebTest
+import org.plantaludum.base.test.assertVariesByLanguage
 
 /**
  * The search endpoint announces and returns the same page envelope: `items`, `page`, `size`,
@@ -75,5 +76,10 @@ class QuizSearchTest : BaseWebTest() {
 
         assertThat(res.jsonPath().getLong("totalElements")).isEqualTo(0L)
         assertThat(res.jsonPath().getList<Any>("items")).isEqualTo(emptyList<Any>())
+    }
+
+    @Test
+    fun `the quiz search varies by language`() {
+        get("/api/v1/quizzes/search").then().statusCode(200).extract().response().assertVariesByLanguage()
     }
 }

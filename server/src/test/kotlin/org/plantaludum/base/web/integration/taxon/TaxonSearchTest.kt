@@ -13,6 +13,7 @@ import org.plantaludum.base.taxon.application.port.`in`.ClassificationDtoIn
 import org.plantaludum.base.taxon.application.port.`in`.ScientificNameDtoIn
 import org.plantaludum.base.taxon.application.port.`in`.TaxonDtoIn
 import org.plantaludum.base.test.BaseWebTest
+import org.plantaludum.base.test.assertVariesByLanguage
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.jdbc.core.simple.JdbcClient
 import org.springframework.test.context.DynamicPropertyRegistry
@@ -62,11 +63,13 @@ class TaxonSearchTest : BaseWebTest() {
         )
             .param("id", id.toString()).param("full", "$canonical L.").param("canonical", canonical).param("rank", rank)
             .update()
-        if (vernacular != null) {
-            jdbcClient.sql("insert into taxon_vernacular_name (taxon_id, language, name, preferred) values (:id, 'fra', :name, true)")
-                .param("id", id.toString()).param("name", vernacular)
-                .update()
-        }
+        if (vernacular != null) insertVernacular(id, "fra", vernacular)
+    }
+
+    private fun insertVernacular(taxonId: Long, language: String, name: String, preferred: Boolean = true) {
+        jdbcClient.sql("insert into taxon_vernacular_name (taxon_id, language, name, preferred) values (:id, :language, :name, :preferred)")
+            .param("id", taxonId.toString()).param("language", language).param("name", name).param("preferred", preferred)
+            .update()
     }
 
     private fun insertImages(taxonId: Long, count: Int) = repeat(count) { index ->
@@ -86,10 +89,11 @@ class TaxonSearchTest : BaseWebTest() {
         ).param("observation", observationId).param("url", "https://example.org/$gbifId.jpg").update()
     }
 
-    private fun search(query: String, token: String? = user) =
-        get(if (query.isEmpty()) "/api/v1/taxons/search" else "/api/v1/taxons/search?$query", token)
+    private fun search(query: String, token: String? = user, acceptLanguage: String? = "fr") =
+        get(if (query.isEmpty()) "/api/v1/taxons/search" else "/api/v1/taxons/search?$query", token, acceptLanguage)
 
-    private fun page(query: String): JsonPath = search(query).then().statusCode(200).extract().jsonPath()
+    private fun page(query: String, acceptLanguage: String? = "fr"): JsonPath =
+        search(query, acceptLanguage = acceptLanguage).then().statusCode(200).extract().jsonPath()
 
     // Test ids are numeric strings, read back as numbers to keep the assertions short.
     private fun JsonPath.ids(): List<Long> = getList<String>("items.id").map { it.toLong() }
@@ -246,5 +250,26 @@ class TaxonSearchTest : BaseWebTest() {
     @Test
     fun `an excluded id that is not a taxon id is a 400`() {
         search("q=tsknomatch&excludeTaxonIds=not-an-id").then().statusCode(400)
+    }
+
+    @Test
+    fun `names are served in the requested language, else in English, else not at all`() {
+        insertTaxon(920_501, "Tslang alpha", vernacular = "Coquelicot tslang")
+        insertVernacular(920_501, "eng", "Corn poppy tslang")
+        insertVernacular(920_501, "deu", "Klatschmohn tslang")
+        insertTaxon(920_502, "Tslang beta")
+        insertVernacular(920_502, "und", "Mystery tslang")
+
+        fun names(language: String?) = page("q=tslang", language).getList<String?>("items.vernacularName")
+
+        assertThat(names("de-DE")).containsExactly("Klatschmohn tslang", null)
+        listOf(null, "!!!", "*", "qq", "it").forEach { header ->
+            assertThat(names(header), name = "header $header").containsExactly("Corn poppy tslang", null)
+        }
+    }
+
+    @Test
+    fun `the search varies by language`() {
+        search("q=tsknomatch").then().statusCode(200).extract().response().assertVariesByLanguage()
     }
 }

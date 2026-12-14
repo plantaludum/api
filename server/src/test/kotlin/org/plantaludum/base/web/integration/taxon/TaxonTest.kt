@@ -87,7 +87,7 @@ class TaxonTest : BaseWebTest() {
     // The registration response echoes the submitted taxon DTO under `taxonDto`.
     assertThat(registered.jsonPath().getString("taxonDto.vernacularName")).isEqualTo("Coquelicot")
 
-    val fetched = get("/api/v1/taxons/$usageKey", token).then().statusCode(200).extract()
+    val fetched = get("/api/v1/taxons/$usageKey", token, acceptLanguage = "fr").then().statusCode(200).extract()
     assertThat(fetched.jsonPath().getString("vernacularName")).isEqualTo("Coquelicot")
   }
 

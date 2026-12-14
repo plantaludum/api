@@ -10,6 +10,7 @@ import assertk.assertions.isNull
 import com.sun.net.httpserver.HttpServer
 import org.junit.jupiter.api.Test
 import org.plantaludum.base.test.BaseWebTest
+import org.plantaludum.base.test.assertVariesByLanguage
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.test.context.DynamicPropertyRegistry
@@ -210,5 +211,12 @@ class QuizDetailTest : BaseWebTest() {
         assertThat(callsAfterFill).isGreaterThan(before)
         get("/api/v1/quizzes/$quizId/detail").then().statusCode(200)
         assertThat(gbifCalls.get()).isEqualTo(callsAfterFill)
+    }
+
+    @Test
+    fun `the detail varies by language`() {
+        val quizId = createQuiz(user("vary-author"), "Detail vary")
+
+        get("/api/v1/quizzes/$quizId/detail").then().statusCode(200).extract().response().assertVariesByLanguage()
     }
 }
