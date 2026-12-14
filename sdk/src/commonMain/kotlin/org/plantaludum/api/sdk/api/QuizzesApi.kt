@@ -128,10 +128,11 @@ open class QuizzesApi : ApiClient {
      * Get the detail of a quiz
      * Public read of a quiz for its detail screen: the quiz, its author name, and per species its names and up to three observations, each with one reusable image, the date, the local time, the country code, the place name and the publishing institution. Bounded by visibility: GLOBAL and official quizzes for anyone, plus, for a signed-in caller, their own quizzes, FRIEND quizzes of an accepted friend and system-generated quizzes assigned to them. A species whose images are still being fetched is PENDING: call again a few seconds later.
      * @param id Id of the quiz.
+     * @param acceptLanguage Languages for vernacular names, as a BCP 47 weighted list. A name is served in the first requested language that has one, else in English, else it is null. Never causes a 400. (optional)
      * @return QuizDetailDtoOut
      */
     @Suppress("UNCHECKED_CAST")
-    open suspend fun getQuizDetail(id: kotlin.String): HttpResponse<QuizDetailDtoOut> {
+    open suspend fun getQuizDetail(id: kotlin.String, acceptLanguage: kotlin.String? = null): HttpResponse<QuizDetailDtoOut> {
 
         val localVariableAuthNames = listOf<String>()
 
@@ -140,6 +141,7 @@ open class QuizzesApi : ApiClient {
 
         val localVariableQuery = mutableMapOf<String, List<String>>()
         val localVariableHeaders = mutableMapOf<String, String>()
+        acceptLanguage?.apply { localVariableHeaders["Accept-Language"] = this.toString() }
 
         val localVariableConfig = RequestConfig<kotlin.Any?>(
             RequestMethod.GET,
@@ -232,10 +234,11 @@ open class QuizzesApi : ApiClient {
      * @param includeTaxon Attach taxon details per species (best-effort; unregistered taxa are skipped). (optional, default to false)
      * @param includeAuthor Attach the author&#39;s username (&#x60;authorName&#x60;) to each quiz. Default false. Only community (USER_REGISTERED) quizzes whose author is known get a name; it stays null for official and system quizzes and for unknown authors. (optional, default to false)
      * @param liked Only the quizzes the caller has liked, still bounded by visibility. Requires an authenticated caller (401 otherwise). Default false. (optional, default to false)
+     * @param acceptLanguage Languages for vernacular names, as a BCP 47 weighted list. A name is served in the first requested language that has one, else in English, else it is null. Never causes a 400. (optional)
      * @return QuizSearchPageDtoOut
      */
     @Suppress("UNCHECKED_CAST")
-    open suspend fun searchQuizzes(name: kotlin.String? = null, visibility: kotlin.String? = null, type: TypeSearchQuizzes? = null, author: kotlin.String? = null, taxonId: kotlin.String? = null, createdAfter: kotlin.String? = null, createdBefore: kotlin.String? = null, sort: SortSearchQuizzes? = null, direction: DirectionSearchQuizzes? = DirectionSearchQuizzes.DESC, page: kotlin.Int? = 0, size: kotlin.Int? = 20, includeTaxonPreview: kotlin.Boolean? = false, includeTaxon: kotlin.Boolean? = false, includeAuthor: kotlin.Boolean? = false, liked: kotlin.Boolean? = false): HttpResponse<QuizSearchPageDtoOut> {
+    open suspend fun searchQuizzes(name: kotlin.String? = null, visibility: kotlin.String? = null, type: TypeSearchQuizzes? = null, author: kotlin.String? = null, taxonId: kotlin.String? = null, createdAfter: kotlin.String? = null, createdBefore: kotlin.String? = null, sort: SortSearchQuizzes? = null, direction: DirectionSearchQuizzes? = DirectionSearchQuizzes.DESC, page: kotlin.Int? = 0, size: kotlin.Int? = 20, includeTaxonPreview: kotlin.Boolean? = false, includeTaxon: kotlin.Boolean? = false, includeAuthor: kotlin.Boolean? = false, liked: kotlin.Boolean? = false, acceptLanguage: kotlin.String? = null): HttpResponse<QuizSearchPageDtoOut> {
 
         val localVariableAuthNames = listOf<String>()
 
@@ -259,6 +262,7 @@ open class QuizzesApi : ApiClient {
         includeAuthor?.apply { localVariableQuery["includeAuthor"] = listOf("$includeAuthor") }
         liked?.apply { localVariableQuery["liked"] = listOf("$liked") }
         val localVariableHeaders = mutableMapOf<String, String>()
+        acceptLanguage?.apply { localVariableHeaders["Accept-Language"] = this.toString() }
 
         val localVariableConfig = RequestConfig<kotlin.Any?>(
             RequestMethod.GET,

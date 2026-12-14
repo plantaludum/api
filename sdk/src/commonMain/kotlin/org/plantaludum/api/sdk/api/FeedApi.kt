@@ -62,10 +62,11 @@ open class FeedApi : ApiClient {
      * @param includeTaxon Attach taxon details per quiz species (best-effort; unregistered taxa are skipped). (optional, default to false)
      * @param includeTaxonPreview Attach one cached preview image per quiz species (cache-only, best-effort, no GBIF fetch). (optional, default to false)
      * @param includeAuthor Attach the author&#39;s username (&#x60;authorName&#x60;) to each quiz. Default false. Only community (USER_REGISTERED) quizzes whose author is known get a name; it stays null for official and system quizzes and for unknown authors. (optional, default to false)
+     * @param acceptLanguage Languages for vernacular names, as a BCP 47 weighted list. A name is served in the first requested language that has one, else in English, else it is null. Never causes a 400. (optional)
      * @return FeedPageDtoOut
      */
     @Suppress("UNCHECKED_CAST")
-    open suspend fun getFeed(page: kotlin.Int? = 0, size: kotlin.Int? = 20, includeTaxon: kotlin.Boolean? = false, includeTaxonPreview: kotlin.Boolean? = false, includeAuthor: kotlin.Boolean? = false): HttpResponse<FeedPageDtoOut> {
+    open suspend fun getFeed(page: kotlin.Int? = 0, size: kotlin.Int? = 20, includeTaxon: kotlin.Boolean? = false, includeTaxonPreview: kotlin.Boolean? = false, includeAuthor: kotlin.Boolean? = false, acceptLanguage: kotlin.String? = null): HttpResponse<FeedPageDtoOut> {
 
         val localVariableAuthNames = listOf<String>()
 
@@ -79,6 +80,7 @@ open class FeedApi : ApiClient {
         includeTaxonPreview?.apply { localVariableQuery["includeTaxonPreview"] = listOf("$includeTaxonPreview") }
         includeAuthor?.apply { localVariableQuery["includeAuthor"] = listOf("$includeAuthor") }
         val localVariableHeaders = mutableMapOf<String, String>()
+        acceptLanguage?.apply { localVariableHeaders["Accept-Language"] = this.toString() }
 
         val localVariableConfig = RequestConfig<kotlin.Any?>(
             RequestMethod.GET,

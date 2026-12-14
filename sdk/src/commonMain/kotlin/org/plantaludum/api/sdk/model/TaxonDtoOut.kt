@@ -35,7 +35,7 @@ import kotlinx.serialization.encoding.*
  * @param id Catalogue of Life id of the taxon.
  * @param scientificName Canonical scientific name.
  * @param classification 
- * @param vernacularName Preferred French vernacular name; null when none is known. Clients fall back to the scientific name.
+ * @param vernacularName Vernacular name in the first requested language that has one, else in English, else null (clients fall back to the scientific name).
  */
 @Serializable
 
@@ -49,7 +49,7 @@ data class TaxonDtoOut (
 
     @SerialName(value = "classification") @Required val classification: ClassificationDtoOut,
 
-    /* Preferred French vernacular name; null when none is known. Clients fall back to the scientific name. */
+    /* Vernacular name in the first requested language that has one, else in English, else null (clients fall back to the scientific name). */
     @SerialName(value = "vernacularName") val vernacularName: kotlin.String? = null
 
 ) {

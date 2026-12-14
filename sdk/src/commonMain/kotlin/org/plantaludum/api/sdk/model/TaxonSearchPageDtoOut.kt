@@ -32,7 +32,7 @@ import kotlinx.serialization.encoding.*
 /**
  * A page of taxa matching a name search.
  *
- * @param items Taxa of this page, by canonical scientific name.
+ * @param items Taxa of this page, best matches first.
  * @param page Zero-based page index actually served (clamped to >= 0).
  * @param propertySize Page size actually served (clamped to 1..100).
  * @param totalElements Number of matching taxa across all pages, after exclusion.
@@ -42,7 +42,7 @@ import kotlinx.serialization.encoding.*
 
 data class TaxonSearchPageDtoOut (
 
-    /* Taxa of this page, by canonical scientific name. */
+    /* Taxa of this page, best matches first. */
     @SerialName(value = "items") @Required val items: kotlin.collections.List<TaxonSearchDtoOut>,
 
     /* Zero-based page index actually served (clamped to >= 0). */

@@ -26,6 +26,7 @@ package org.plantaludum.api.sdk.api
 import org.plantaludum.api.sdk.model.ApplicationError
 import org.plantaludum.api.sdk.model.IngestObservationsDtoOut
 import org.plantaludum.api.sdk.model.MediaDtoOut
+import org.plantaludum.api.sdk.model.TaxonPreviewDtoOut
 
 import org.plantaludum.api.sdk.infrastructure.*
 import io.ktor.client.HttpClient
@@ -55,6 +56,49 @@ open class ObservationsApi : ApiClient {
         baseUrl: String,
         httpClient: HttpClient
     ): super(baseUrl = baseUrl, httpClient = httpClient)
+
+    /**
+     * Get the preview images of several taxa
+     * Follow-up of a species search whose items are PENDING: the cached preview image of each taxon, or whether one is still being fetched. It reads the cache only, never calls GBIF and never queues a fetch. One entry per distinct id, in the order of first appearance; an unknown id is UNAVAILABLE. Authenticated, no specific role.
+     * @param taxonIds Catalogue of Life ids, 1 to 20 distinct ones; blank and repeated values are ignored.
+     * @return kotlin.collections.List<TaxonPreviewDtoOut>
+     */
+    @Suppress("UNCHECKED_CAST")
+    open suspend fun getTaxaPreviews(taxonIds: kotlin.collections.List<kotlin.String>): HttpResponse<kotlin.collections.List<TaxonPreviewDtoOut>> {
+
+        val localVariableAuthNames = listOf<String>()
+
+        val localVariableBody = 
+            io.ktor.client.utils.EmptyContent
+
+        val localVariableQuery = mutableMapOf<String, List<String>>()
+        taxonIds.apply { localVariableQuery["taxonIds"] = toMultiValue(this, "multi") }
+        val localVariableHeaders = mutableMapOf<String, String>()
+
+        val localVariableConfig = RequestConfig<kotlin.Any?>(
+            RequestMethod.GET,
+            "/api/v1/observations/taxa/previews",
+            query = localVariableQuery,
+            headers = localVariableHeaders,
+            requiresAuthentication = false,
+        )
+
+        return request(
+            localVariableConfig,
+            localVariableBody,
+            localVariableAuthNames
+        ).wrap<GetTaxaPreviewsResponse>().map { value }
+    }
+
+    @Serializable(GetTaxaPreviewsResponse.Companion::class)
+    private class GetTaxaPreviewsResponse(val value: List<TaxonPreviewDtoOut>) {
+        companion object : KSerializer<GetTaxaPreviewsResponse> {
+            private val serializer: KSerializer<List<TaxonPreviewDtoOut>> = serializer<List<TaxonPreviewDtoOut>>()
+            override val descriptor = serializer.descriptor
+            override fun serialize(encoder: Encoder, value: GetTaxaPreviewsResponse) = serializer.serialize(encoder, value.value)
+            override fun deserialize(decoder: Decoder) = GetTaxaPreviewsResponse(serializer.deserialize(decoder))
+        }
+    }
 
     /**
      * List images for a taxon

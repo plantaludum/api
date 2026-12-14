@@ -62,10 +62,11 @@ open class TaxaApi : ApiClient {
      * Get a taxon by id
      * Returns a taxon and its classification by its Catalogue of Life id.
      * @param id Catalogue of Life id of the taxon.
+     * @param acceptLanguage Languages for vernacular names, as a BCP 47 weighted list. A name is served in the first requested language that has one, else in English, else it is null. Never causes a 400. (optional)
      * @return TaxonDtoOut
      */
     @Suppress("UNCHECKED_CAST")
-    open suspend fun getTaxon(id: kotlin.String): HttpResponse<TaxonDtoOut> {
+    open suspend fun getTaxon(id: kotlin.String, acceptLanguage: kotlin.String? = null): HttpResponse<TaxonDtoOut> {
 
         val localVariableAuthNames = listOf<String>()
 
@@ -74,6 +75,7 @@ open class TaxaApi : ApiClient {
 
         val localVariableQuery = mutableMapOf<String, List<String>>()
         val localVariableHeaders = mutableMapOf<String, String>()
+        acceptLanguage?.apply { localVariableHeaders["Accept-Language"] = this.toString() }
 
         val localVariableConfig = RequestConfig<kotlin.Any?>(
             RequestMethod.GET,
@@ -126,15 +128,17 @@ open class TaxaApi : ApiClient {
 
     /**
      * Search registered taxa by name
-     * Finds registered taxa whose canonical scientific name or French vernacular name contains the term, ignoring case and accents. Results are sorted by canonical name, then id. Each result carries at most one preview image read from the cache only (never fetched from GBIF during the request). Authenticated, no specific role.
+     * Finds species by their canonical scientific name, their vernacular names in the requested languages and their English names, ignoring case and accents. All the words of the term must be in the same name, either as word beginnings or, when a word has at least 3 characters, as fragments. Sorted by match quality (exact name, name beginning, word beginnings, fragments), then shortest matching name, canonical name and id. Each result carries at most one preview image from the cache. The search never waits for GBIF: a result without image can be PENDING, then getTaxaPreviews serves its image. Authenticated, no specific role.
      * @param q Search term, at least 2 characters after trimming.
      * @param page Zero-based page index. (optional, default to 0)
      * @param size Page size (clamped to 1..100). (optional, default to 20)
      * @param excludeTaxonIds Taxon ids to leave out of the results, at most 10. They are removed before pagination, so &#x60;totalElements&#x60; counts what remains. Unknown ids are ignored. (optional)
+     * @param includePreview Attach a preview image and its status to each result, and fetch missing images in the background. False: no image is read or fetched. (optional, default to true)
+     * @param acceptLanguage Languages for vernacular names, as a BCP 47 weighted list. A name is served in the first requested language that has one, else in English, else it is null. Never causes a 400. (optional)
      * @return TaxonSearchPageDtoOut
      */
     @Suppress("UNCHECKED_CAST")
-    open suspend fun searchTaxons(q: kotlin.String, page: kotlin.Int? = 0, size: kotlin.Int? = 20, excludeTaxonIds: kotlin.collections.List<kotlin.String>? = null): HttpResponse<TaxonSearchPageDtoOut> {
+    open suspend fun searchTaxons(q: kotlin.String, page: kotlin.Int? = 0, size: kotlin.Int? = 20, excludeTaxonIds: kotlin.collections.List<kotlin.String>? = null, includePreview: kotlin.Boolean? = true, acceptLanguage: kotlin.String? = null): HttpResponse<TaxonSearchPageDtoOut> {
 
         val localVariableAuthNames = listOf<String>()
 
@@ -146,7 +150,9 @@ open class TaxaApi : ApiClient {
         page?.apply { localVariableQuery["page"] = listOf("$page") }
         size?.apply { localVariableQuery["size"] = listOf("$size") }
         excludeTaxonIds?.apply { localVariableQuery["excludeTaxonIds"] = toMultiValue(this, "multi") }
+        includePreview?.apply { localVariableQuery["includePreview"] = listOf("$includePreview") }
         val localVariableHeaders = mutableMapOf<String, String>()
+        acceptLanguage?.apply { localVariableHeaders["Accept-Language"] = this.toString() }
 
         val localVariableConfig = RequestConfig<kotlin.Any?>(
             RequestMethod.GET,

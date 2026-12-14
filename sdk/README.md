@@ -23,6 +23,28 @@ Everything related to the SDK lives in this `sdk/` directory — it is a standal
 Gradle build nested inside the (Maven-based) `api` repository and does not interact
 with the application's `pom.xml`.
 
+## Version 0.9.0 — 009 (species search)
+
+0.9.0 is **source compatible** for calls with named or defaulted arguments: every new
+parameter is optional and comes last. The API behaviour changes: without
+`Accept-Language`, vernacular names are English instead of French.
+
+- `TaxaApi.searchTaxons(q, page, size, excludeTaxonIds, includePreview, acceptLanguage)`:
+  matches words and fragments in the requested languages and in English, sorted by match
+  quality. Each item carries `previewStatus` (`READY`, `PENDING`, `UNAVAILABLE`).
+- New `ObservationsApi.getTaxaPreviews(taxonIds)`
+  (`GET /api/v1/observations/taxa/previews`, 1 to 20 distinct ids), authenticated: the
+  follow-up of the `PENDING` items.
+- `TaxaApi.getTaxon`, `FeedApi.getFeed`, `QuizzesApi.searchQuizzes` and
+  `QuizzesApi.getQuizDetail` accept an optional `acceptLanguage`.
+- The availability values are generated as one enum per model
+  (`TaxonSearchDtoOut.PreviewStatus`, `TaxonPreviewDtoOut.PreviewStatus`,
+  `QuizDetailSpeciesDtoOut.ObservationsStatus`), with the same three values.
+
+0.9.0 is **not published, no tag, no GitHub release** (the app is not deployed):
+`build.gradle.kts` keeps the published `0.5.0` coordinates and the mobile app builds this
+source through `includeBuild("../api/sdk")`.
+
 ## Version 0.8.0 — breaking (REF-01)
 
 Taxa are now identified by their Catalogue of Life id (alphanumeric, e.g. `3W7ZK`)

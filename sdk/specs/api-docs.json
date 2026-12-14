@@ -542,6 +542,15 @@
               "type": "string"
             },
             "example": "3W7ZK"
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "description": "Languages for vernacular names, as a BCP 47 weighted list. A name is served in the first requested language that has one, else in English, else it is null. Never causes a 400.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -574,7 +583,7 @@
           "taxa"
         ],
         "summary": "Search registered taxa by name",
-        "description": "Finds registered taxa whose canonical scientific name or French vernacular name contains the term, ignoring case and accents. Results are sorted by canonical name, then id. Each result carries at most one preview image read from the cache only (never fetched from GBIF during the request). Authenticated, no specific role.",
+        "description": "Finds species by their canonical scientific name, their vernacular names in the requested languages and their English names, ignoring case and accents. All the words of the term must be in the same name, either as word beginnings or, when a word has at least 3 characters, as fragments. Sorted by match quality (exact name, name beginning, word beginnings, fragments), then shortest matching name, canonical name and id. Each result carries at most one preview image from the cache. The search never waits for GBIF: a result without image can be PENDING, then getTaxaPreviews serves its image. Authenticated, no specific role.",
         "operationId": "searchTaxons",
         "parameters": [
           {
@@ -619,6 +628,25 @@
               "items": {
                 "type": "string"
               }
+            }
+          },
+          {
+            "name": "includePreview",
+            "in": "query",
+            "description": "Attach a preview image and its status to each result, and fetch missing images in the background. False: no image is read or fetched.",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": true
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "description": "Languages for vernacular names, as a BCP 47 weighted list. A name is served in the first requested language that has one, else in English, else it is null. Never causes a 400.",
+            "required": false,
+            "schema": {
+              "type": "string"
             }
           }
         ],
@@ -713,6 +741,15 @@
             "in": "path",
             "description": "Id of the quiz.",
             "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "description": "Languages for vernacular names, as a BCP 47 weighted list. A name is served in the first requested language that has one, else in English, else it is null. Never causes a 400.",
+            "required": false,
             "schema": {
               "type": "string"
             }
@@ -924,6 +961,15 @@
               "type": "boolean",
               "default": false
             }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "description": "Languages for vernacular names, as a BCP 47 weighted list. A name is served in the first requested language that has one, else in English, else it is null. Never causes a 400.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -1038,6 +1084,66 @@
                   "items": {
                     "$ref": "#/components/schemas/MediaDtoOut"
                   }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/observations/taxa/previews": {
+      "get": {
+        "tags": [
+          "observations"
+        ],
+        "summary": "Get the preview images of several taxa",
+        "description": "Follow-up of a species search whose items are PENDING: the cached preview image of each taxon, or whether one is still being fetched. It reads the cache only, never calls GBIF and never queues a fetch. One entry per distinct id, in the order of first appearance; an unknown id is UNAVAILABLE. Authenticated, no specific role.",
+        "operationId": "getTaxaPreviews",
+        "parameters": [
+          {
+            "name": "taxonIds",
+            "in": "query",
+            "description": "Catalogue of Life ids, 1 to 20 distinct ones; blank and repeated values are ignored.",
+            "required": true,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "example": "3W7ZK"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "One entry per distinct taxon id.",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/TaxonPreviewDtoOut"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "No id, or more than 20 distinct ids.",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApplicationError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid token.",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "type": "object"
                 }
               }
             }
@@ -1187,6 +1293,15 @@
             "schema": {
               "type": "boolean",
               "default": false
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "description": "Languages for vernacular names, as a BCP 47 weighted list. A name is served in the first requested language that has one, else in English, else it is null. Never causes a 400.",
+            "required": false,
+            "schema": {
+              "type": "string"
             }
           }
         ],
@@ -2158,7 +2273,7 @@
           },
           "vernacularName": {
             "type": "string",
-            "description": "Preferred French vernacular name; null when none is known. Clients fall back to the scientific name.",
+            "description": "Vernacular name in the first requested language that has one, else in English, else null (clients fall back to the scientific name).",
             "example": "Pâquerette"
           }
         },
@@ -2189,7 +2304,7 @@
           },
           "vernacularName": {
             "type": "string",
-            "description": "Preferred French vernacular name; null when none is known (clients fall back to the scientific name).",
+            "description": "Vernacular name in the first requested language that has one, else in English, else null (clients fall back to the scientific name).",
             "example": "Petit coquelicot"
           },
           "classification": {
@@ -2197,12 +2312,22 @@
           },
           "previewMedia": {
             "$ref": "#/components/schemas/MediaDtoOut",
-            "description": "The one reusable image a card shows, read from the cache only (the first image a quiz detail shows for this taxon). Null when the cache has none for this taxon yet."
+            "description": "The one reusable image a card shows, read from the cache only (the first image a quiz detail shows for this taxon). Set when previewStatus is READY."
+          },
+          "previewStatus": {
+            "type": "string",
+            "description": "READY: previewMedia is set. PENDING: an image is being fetched, ask getTaxaPreviews in a few seconds. UNAVAILABLE: nothing to expect, or previews were not asked.",
+            "enum": [
+              "READY",
+              "PENDING",
+              "UNAVAILABLE"
+            ]
           }
         },
         "required": [
           "classification",
           "id",
+          "previewStatus",
           "scientificName",
           "scientificNameFull"
         ]
@@ -2213,7 +2338,7 @@
         "properties": {
           "items": {
             "type": "array",
-            "description": "Taxa of this page, by canonical scientific name.",
+            "description": "Taxa of this page, best matches first.",
             "items": {
               "$ref": "#/components/schemas/TaxonSearchDtoOut"
             }
@@ -2508,6 +2633,34 @@
           "quizId",
           "timesPlayed",
           "userId"
+        ]
+      },
+      "TaxonPreviewDtoOut": {
+        "type": "object",
+        "description": "The preview image of one taxon, or why there is none.",
+        "properties": {
+          "taxonId": {
+            "type": "string",
+            "description": "Catalogue of Life id of the taxon.",
+            "example": "3W7ZK"
+          },
+          "previewStatus": {
+            "type": "string",
+            "description": "Whether the API could serve images for a species.",
+            "enum": [
+              "READY",
+              "PENDING",
+              "UNAVAILABLE"
+            ]
+          },
+          "previewMedia": {
+            "$ref": "#/components/schemas/MediaDtoOut",
+            "description": "Set when the status is READY."
+          }
+        },
+        "required": [
+          "previewStatus",
+          "taxonId"
         ]
       },
       "AreFriendsDtoOut": {

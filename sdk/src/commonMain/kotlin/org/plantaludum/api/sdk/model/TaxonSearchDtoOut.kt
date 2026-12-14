@@ -37,8 +37,9 @@ import kotlinx.serialization.encoding.*
  * @param scientificName Canonical scientific name, without authorship.
  * @param scientificNameFull Full scientific name, with authorship.
  * @param classification 
- * @param vernacularName Preferred French vernacular name; null when none is known (clients fall back to the scientific name).
- * @param previewMedia The one reusable image a card shows, read from the cache only (the first image a quiz detail shows for this taxon). Null when the cache has none for this taxon yet.
+ * @param previewStatus READY: previewMedia is set. PENDING: an image is being fetched, ask getTaxaPreviews in a few seconds. UNAVAILABLE: nothing to expect, or previews were not asked.
+ * @param vernacularName Vernacular name in the first requested language that has one, else in English, else null (clients fall back to the scientific name).
+ * @param previewMedia The one reusable image a card shows, read from the cache only (the first image a quiz detail shows for this taxon). Set when previewStatus is READY.
  */
 @Serializable
 
@@ -55,14 +56,29 @@ data class TaxonSearchDtoOut (
 
     @SerialName(value = "classification") @Required val classification: ClassificationDtoOut,
 
-    /* Preferred French vernacular name; null when none is known (clients fall back to the scientific name). */
+    /* READY: previewMedia is set. PENDING: an image is being fetched, ask getTaxaPreviews in a few seconds. UNAVAILABLE: nothing to expect, or previews were not asked. */
+    @SerialName(value = "previewStatus") val previewStatus: TaxonSearchDtoOut.PreviewStatus = TaxonSearchDtoOut.PreviewStatus.UNKNOWN_DEFAULT_OPEN_API,
+
+    /* Vernacular name in the first requested language that has one, else in English, else null (clients fall back to the scientific name). */
     @SerialName(value = "vernacularName") val vernacularName: kotlin.String? = null,
 
-    /* The one reusable image a card shows, read from the cache only (the first image a quiz detail shows for this taxon). Null when the cache has none for this taxon yet. */
+    /* The one reusable image a card shows, read from the cache only (the first image a quiz detail shows for this taxon). Set when previewStatus is READY. */
     @SerialName(value = "previewMedia") val previewMedia: MediaDtoOut? = null
 
 ) {
 
+    /**
+     * READY: previewMedia is set. PENDING: an image is being fetched, ask getTaxaPreviews in a few seconds. UNAVAILABLE: nothing to expect, or previews were not asked.
+     *
+     * Values: READY,PENDING,UNAVAILABLE,UNKNOWN_DEFAULT_OPEN_API
+     */
+    @Serializable
+    enum class PreviewStatus(val value: kotlin.String) {
+        @SerialName(value = "READY") READY("READY"),
+        @SerialName(value = "PENDING") PENDING("PENDING"),
+        @SerialName(value = "UNAVAILABLE") UNAVAILABLE("UNAVAILABLE"),
+        @SerialName(value = "unknown_default_open_api") UNKNOWN_DEFAULT_OPEN_API("unknown_default_open_api");
+    }
 
 }
 
