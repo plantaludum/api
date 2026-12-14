@@ -28,13 +28,28 @@ object FullTextSearch {
     /** Regex of the tokens extracted from a search term. */
     const val QUERY_TOKEN = "[[:alnum:]]+"
 
+    private val PARAMETER_NAME = Regex("[A-Za-z][A-Za-z0-9_]*")
+
     /**
      * A one-row, one-column `SELECT` returning the prefix tsquery text for the named parameter
      * [termParam] (without the colon), or `''` when the term has no usable word.
      */
     fun tsQuerySql(termParam: String = "term"): String {
-        require(termParam.matches(Regex("[A-Za-z][A-Za-z0-9_]*"))) { "invalid parameter name: $termParam" }
+        require(termParam.matches(PARAMETER_NAME)) { "invalid parameter name: $termParam" }
         return "SELECT COALESCE(string_agg(m[1] || ':*', ' & '), '') " +
             "FROM regexp_matches(lower(plantaludum_unaccent(:$termParam)), '$QUERY_TOKEN', 'g') AS m"
     }
+
+    /**
+     * A one-row `SELECT` returning, as a `text[]`, the tokens of the named parameter [termParam]
+     * in the order of the term, or an empty array when the term has no usable word. It splits and
+     * folds like [tsQuerySql], for callers that need each token on its own, for example to build one
+     * `LIKE` pattern per token.
+     */
+    fun tokensSql(termParam: String = "term"): String {
+        require(termParam.matches(PARAMETER_NAME)) { "invalid parameter name: $termParam" }
+        return "SELECT COALESCE(array_agg(m[1] ORDER BY ord), '{}') " +
+            "FROM regexp_matches(lower(plantaludum_unaccent(:$termParam)), '$QUERY_TOKEN', 'g') WITH ORDINALITY AS r(m, ord)"
+    }
 }
+
