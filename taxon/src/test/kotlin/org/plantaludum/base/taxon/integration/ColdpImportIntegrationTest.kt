@@ -1,6 +1,7 @@
 package org.plantaludum.base.taxon.integration
 
 import assertk.assertThat
+import assertk.assertions.contains
 import assertk.assertions.containsAll
 import assertk.assertions.isEqualTo
 import assertk.assertions.isNull
@@ -188,8 +189,20 @@ class ColdpImportIntegrationTest {
     val indexes = jdbc.queryForList("SELECT indexname FROM pg_indexes WHERE tablename IN ('taxon', 'taxon_vernacular_name')", String::class.java)
     assertThat(indexes).containsAll(
       "idx_taxon_search_name", "idx_taxon_parent_id", "idx_taxon_rank_canonical",
-      "uq_taxon_vernacular_name_preferred", "idx_taxon_vernacular_name_search_name_fra",
+      "uq_taxon_vernacular_name_preferred", "idx_taxon_vernacular_name_search_name",
+      "idx_taxon_search_vector", "idx_taxon_vernacular_name_search_vector",
     )
+  }
+
+  @Test
+  fun `an initial load fills the word search vectors and recreates the partial index`() {
+    import()
+
+    assertThat(jdbc.queryForObject("SELECT count(*) FROM taxon WHERE search_vector IS NULL", Long::class.java)).isEqualTo(0L)
+    assertThat(jdbc.queryForObject("SELECT count(*) FROM taxon_vernacular_name WHERE search_vector IS NULL", Long::class.java)).isEqualTo(0L)
+    assertThat(column("4QHKG", "search_vector::text")).isEqualTo("'papaver':1 'rhoeas':2")
+    assertThat(jdbc.queryForObject("SELECT indexdef FROM pg_indexes WHERE indexname = 'idx_taxon_search_vector'", String::class.java)!!)
+      .contains("species")
   }
 
   @Test

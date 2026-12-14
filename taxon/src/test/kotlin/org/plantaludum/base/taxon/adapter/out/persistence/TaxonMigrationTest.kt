@@ -1,6 +1,7 @@
 package org.plantaludum.base.taxon.adapter.out.persistence
 
 import assertk.assertThat
+import assertk.assertions.contains
 import assertk.assertions.containsAll
 import assertk.assertions.doesNotContain
 import assertk.assertions.isEqualTo
@@ -9,6 +10,8 @@ import assertk.assertions.isTrue
 import liquibase.Contexts
 import liquibase.LabelExpression
 import liquibase.Liquibase
+import liquibase.Scope
+import liquibase.changelog.FastCheckService
 import liquibase.database.DatabaseFactory
 import liquibase.database.jvm.JdbcConnection
 import liquibase.resource.ClassLoaderResourceAccessor
@@ -18,7 +21,7 @@ import java.sql.Connection
 import java.sql.DriverManager
 
 /**
- * Verifies `taxon-4` to `taxon-7`, up and down, against a real PostgreSQL 17. `taxon-4` changes
+ * Verifies `taxon-4` to `taxon-9`, up and down, against a real PostgreSQL 17. `taxon-4` changes
  * the type of both sides of `fk_taxon_vernacular_name_taxon`, which PostgreSQL only accepts once
  * the constraint is dropped: a first `update` that passes is the proof that the changeSet drops
  * and recreates it.
@@ -31,7 +34,9 @@ class TaxonMigrationTest {
     companion object {
         private val postgres: PostgreSQLContainer<*> = PostgreSQLContainer("postgres:17-alpine").apply { start() }
         private const val CHANGELOG = "db/changelog/taxon/db.changelog-taxon.yaml"
-        private const val REF01_CHANGESETS = 4
+        /** `taxon-4` to the last changeSet: what a rollback to the schema of the GBIF keys undoes. */
+        private const val SINCE_REF01_CHANGESETS = 6
+        private const val SEARCH_009_CHANGESETS = 2
     }
 
     private fun connect(): Connection = DriverManager.getConnection(postgres.jdbcUrl, postgres.username, postgres.password)
@@ -39,6 +44,10 @@ class TaxonMigrationTest {
     private fun migrate(block: (Liquibase) -> Unit) {
         connect().use { connection ->
             val database = DatabaseFactory.getInstance().findCorrectDatabaseImplementation(JdbcConnection(connection))
+            // Liquibase remembers per JVM that a database is up to date, and a rollback does not
+            // reset that, so a later update would run nothing. Each command of a real run is its
+            // own process.
+            Scope.getCurrentScope().getSingleton(FastCheckService::class.java).clearCache()
             Liquibase(CHANGELOG, ClassLoaderResourceAccessor(), database).use(block)
         }
     }
@@ -73,7 +82,7 @@ class TaxonMigrationTest {
     private fun tableExists(table: String) = columns(table).isNotEmpty()
 
     @Test
-    fun `taxon-4 to taxon-7 apply, roll back and apply again`() {
+    fun `taxon-4 to taxon-9 apply, roll back and apply again`() {
         migrate { it.update(Contexts()) }
 
         assertThat(columnType("taxon", "id")).isEqualTo("character varying")
@@ -91,10 +100,10 @@ class TaxonMigrationTest {
         assertThat(columns("taxon_vernacular_name")).containsAll("search_name")
         assertThat(indexes("taxon")).containsAll("idx_taxon_search_name", "idx_taxon_parent_id")
         assertThat(indexes("taxon_vernacular_name")).containsAll(
-            "uq_taxon_vernacular_name_preferred", "idx_taxon_vernacular_name_search_name_fra",
+            "uq_taxon_vernacular_name_preferred", "idx_taxon_vernacular_name_search_name",
         )
 
-        migrate { it.rollback(REF01_CHANGESETS, Contexts(), LabelExpression()) }
+        migrate { it.rollback(SINCE_REF01_CHANGESETS, Contexts(), LabelExpression()) }
 
         assertThat(columnType("taxon", "id")).isEqualTo("bigint")
         assertThat(columnType("taxon_vernacular_name", "taxon_id")).isEqualTo("bigint")
@@ -109,5 +118,35 @@ class TaxonMigrationTest {
 
         assertThat(columnType("taxon", "id")).isEqualTo("character varying")
         assertThat(tableExists("taxon_ancestor")).isFalse()
+    }
+
+    @Test
+    fun `taxon-8 and taxon-9 add the word search and roll back to the French trigram index`() {
+        migrate { it.update(Contexts()) }
+        assertSearchSchema()
+
+        migrate { it.rollback(SEARCH_009_CHANGESETS, Contexts(), LabelExpression()) }
+
+        assertThat(columns("taxon")).doesNotContain("search_vector")
+        assertThat(columns("taxon_vernacular_name")).doesNotContain("search_vector")
+        assertThat(indexes("taxon")).doesNotContain("idx_taxon_search_vector")
+        assertThat(indexes("taxon_vernacular_name")).containsAll("idx_taxon_vernacular_name_search_name_fra")
+        assertThat(indexes("taxon_vernacular_name")).doesNotContain("idx_taxon_vernacular_name_search_name")
+        assertThat(indexes("taxon_vernacular_name")).doesNotContain("idx_taxon_vernacular_name_search_vector")
+
+        migrate { it.update(Contexts()) }
+        assertSearchSchema()
+    }
+
+    private fun assertSearchSchema() {
+        assertThat(columns("taxon")).containsAll("search_name", "search_vector")
+        assertThat(columns("taxon_vernacular_name")).containsAll("search_name", "search_vector")
+        assertThat(indexes("taxon")).containsAll("idx_taxon_search_name", "idx_taxon_search_vector")
+        assertThat(indexes("taxon_vernacular_name")).containsAll(
+            "idx_taxon_vernacular_name_search_name", "idx_taxon_vernacular_name_search_vector",
+        )
+        assertThat(indexes("taxon_vernacular_name")).doesNotContain("idx_taxon_vernacular_name_search_name_fra")
+        assertThat(query("SELECT indexdef FROM pg_indexes WHERE indexname = ?", "idx_taxon_search_vector").single())
+            .contains("species")
     }
 }

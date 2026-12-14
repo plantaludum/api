@@ -345,3 +345,54 @@ databaseChangeLog:
             sql: ALTER TABLE taxon_vernacular_name DROP COLUMN IF EXISTS search_name;
         - sql:
             sql: ALTER TABLE taxon DROP COLUMN IF EXISTS search_name;
+
+  # 009 (FR-004, FR-007): the search also matches whole words and their prefixes. A generated column
+  # cannot read another generated column, so both expressions repeat the folding of search_name.
+  # The non-alphanumeric runs become spaces, as in FullTextSearch.VECTOR_TOKEN_SEPARATOR.
+  - changeSet:
+      id: taxon-8-search-fts
+      author: celestin.besson
+      changes:
+        - sql:
+            sql: >
+              ALTER TABLE taxon ADD COLUMN search_vector tsvector
+              GENERATED ALWAYS AS (to_tsvector('simple',
+              regexp_replace(plantaludum_unaccent(lower(scientific_name_canonical)), '[^[:alnum:]]+', ' ', 'g'))) STORED;
+        - sql:
+            sql: >
+              ALTER TABLE taxon_vernacular_name ADD COLUMN search_vector tsvector
+              GENERATED ALWAYS AS (to_tsvector('simple',
+              regexp_replace(plantaludum_unaccent(lower(name)), '[^[:alnum:]]+', ' ', 'g'))) STORED;
+        - sql:
+            sql: CREATE INDEX idx_taxon_search_vector ON taxon USING gin (search_vector) WHERE rank = 'species';
+        - sql:
+            sql: CREATE INDEX idx_taxon_vernacular_name_search_vector ON taxon_vernacular_name USING gin (search_vector);
+      rollback:
+        - sql:
+            sql: DROP INDEX IF EXISTS idx_taxon_vernacular_name_search_vector;
+        - sql:
+            sql: DROP INDEX IF EXISTS idx_taxon_search_vector;
+        - sql:
+            sql: ALTER TABLE taxon_vernacular_name DROP COLUMN IF EXISTS search_vector;
+        - sql:
+            sql: ALTER TABLE taxon DROP COLUMN IF EXISTS search_vector;
+
+  # 009 (FR-005): vernacular names are searched in any language, so the trigram index can no longer
+  # be limited to French.
+  - changeSet:
+      id: taxon-9-search-trgm-all-languages
+      author: celestin.besson
+      changes:
+        - sql:
+            sql: >
+              CREATE INDEX idx_taxon_vernacular_name_search_name ON taxon_vernacular_name
+              USING gin (search_name gin_trgm_ops);
+        - sql:
+            sql: DROP INDEX IF EXISTS idx_taxon_vernacular_name_search_name_fra;
+      rollback:
+        - sql:
+            sql: >
+              CREATE INDEX idx_taxon_vernacular_name_search_name_fra ON taxon_vernacular_name
+              USING gin (search_name gin_trgm_ops) WHERE language = 'fra';
+        - sql:
+            sql: DROP INDEX IF EXISTS idx_taxon_vernacular_name_search_name;
