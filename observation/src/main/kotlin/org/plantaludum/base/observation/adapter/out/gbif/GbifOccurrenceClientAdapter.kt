@@ -48,6 +48,9 @@ internal class GbifOccurrenceClientAdapter(
                         // Server-side reuse filter: only pull occurrences whose license lets us
                         // re-display their images, so we never spend a fetch on media we'd drop.
                         license = REUSABLE_LICENSES,
+                        // Photographs taken in the field only: herbarium sheets and other preserved
+                        // specimens do not help to recognise a living plant.
+                        basisOfRecord = listOf(SearchingOccurrencesApi.BasisOfRecordSearchOccurrence.HUMAN_OBSERVATION),
                         occurrenceStatus = SearchingOccurrencesApi.OccurrenceStatusSearchOccurrence.PRESENT,
                         limit = limit,
                         offset = offset,
@@ -73,6 +76,8 @@ internal class GbifOccurrenceClientAdapter(
                 results
                     .asSequence()
                     .filter { it.occurrenceStatus != Occurrence.OccurrenceStatus.ABSENT }
+                    // The query already filters, so this only matters if GBIF ignores the parameter.
+                    .filter { it.basisOfRecord == null || it.basisOfRecord == Occurrence.BasisOfRecord.HUMAN_OBSERVATION }
                     .mapNotNull { it.toObservation(taxonId) }
                     .toList()
             }

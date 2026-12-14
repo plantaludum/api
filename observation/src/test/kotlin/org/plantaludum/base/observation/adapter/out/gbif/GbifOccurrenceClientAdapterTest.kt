@@ -375,4 +375,28 @@ class GbifOccurrenceClientAdapterTest {
 
     assertThat(observations.map { it.taxonId.value }).isEqualTo(listOf("4QHKG-V", "4QHKG"))
   }
+
+  @Test
+  fun `asks GBIF for human observations only`() {
+    var query: io.ktor.http.Parameters? = null
+    val engine = MockEngine { request ->
+      query = request.url.parameters
+      respond("""{"count":0,"endOfRecords":true,"results":[]}""", HttpStatusCode.OK, Headers.build { append(HttpHeaders.ContentType, "application/json") })
+    }
+
+    runBlocking { GbifOccurrenceClientAdapter(GbifClient(engine = engine), COL).fetchObservations(taxonId = "42", limit = 10) }
+
+    assertThat(query!!.getAll("basisOfRecord")).isEqualTo(listOf("HUMAN_OBSERVATION"))
+  }
+
+  @Test
+  fun `drops a preserved specimen even when GBIF returns one`() {
+    fun record(key: Int, basisOfRecord: String) =
+      """{"key": $key, "eventDate": "2024-05-01", "occurrenceStatus": "PRESENT", "license": "CC_BY_4_0",
+         "basisOfRecord": "$basisOfRecord",
+         "media": [{"type": "StillImage", "identifier": "https://example.org/$key.jpg"}]}"""
+    val body = searchResponse(record(1, "PRESERVED_SPECIMEN"), record(2, "HUMAN_OBSERVATION"))
+
+    assertThat(single(body).gbifRef.gbifId).isEqualTo(2L)
+  }
 }
