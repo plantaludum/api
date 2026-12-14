@@ -16,6 +16,7 @@ import org.plantaludum.base.taxon.application.port.`in`.TaxonApi
 import org.plantaludum.base.taxon.application.port.`in`.TaxonDtoIn
 import org.plantaludum.base.taxon.application.port.`in`.TaxonDtoOut
 import org.plantaludum.base.taxon.application.port.`in`.TaxonSearchPageDtoOut
+import org.plantaludum.base.user.application.port.`in`.AuthenticatedUser
 import org.plantaludum.base.user.application.port.`in`.HasRole
 import org.plantaludum.common.application.error.ApplicationError
 import org.plantaludum.common.application.error.AuthorizationApplicationError
@@ -23,6 +24,7 @@ import org.plantaludum.common.application.error.ConflictApplicationError
 import org.plantaludum.common.application.error.NotFoundApplicationError
 import org.plantaludum.common.application.error.ValidationApplicationError
 import org.plantaludum.common.application.pagination.PageQuery
+import org.plantaludum.common.security.auth.CurrentUser
 import org.plantaludum.common.types.LanguagePreference
 import org.plantaludum.common.web.ACCEPT_LANGUAGE_DESCRIPTION
 import org.plantaludum.common.web.ACCEPT_LANGUAGE_HEADER
@@ -77,8 +79,9 @@ class TaxonController internal constructor(
       "term must be in the same name, either as word beginnings or, when a word has at least 3 " +
       "characters, as fragments. Sorted by match quality (exact name, name beginning, word " +
       "beginnings, fragments), then shortest matching name, canonical name and id. " +
-      "Each result carries at most one preview image read from the cache only (never fetched from " +
-      "GBIF during the request). Authenticated, no specific role.",
+      "Each result carries at most one preview image from the cache. The search never waits for GBIF: " +
+      "a result without image can be PENDING, then getTaxaPreviews serves its image. " +
+      "Authenticated, no specific role.",
   )
   @ApiResponse(
     responseCode = "200",
@@ -94,6 +97,7 @@ class TaxonController internal constructor(
   @ApiResponse(responseCode = "401", description = "No valid token.")
   @GetMapping(V1TaxonPaths.SEARCH_TAXA)
   suspend fun search(
+    @CurrentUser user: AuthenticatedUser,
     @Parameter(description = "Search term, at least 2 characters after trimming.", example = "coquelicot")
     @RequestParam q: String,
     @Parameter(description = "Zero-based page index.")
@@ -105,12 +109,19 @@ class TaxonController internal constructor(
         "removed before pagination, so `totalElements` counts what remains. Unknown ids are ignored.",
     )
     @RequestParam(required = false) excludeTaxonIds: List<String>?,
+    @Parameter(
+      description = "Attach a preview image and its status to each result, and fetch missing images " +
+        "in the background. False: no image is read or fetched.",
+    )
+    @RequestParam(required = false, defaultValue = "true") includePreview: Boolean,
     @Parameter(description = ACCEPT_LANGUAGE_DESCRIPTION)
     @RequestHeader(ACCEPT_LANGUAGE_HEADER, required = false) acceptLanguage: String?,
   ): ResponseEntity<*> =
     searchTaxaPort.searchTaxa(
       SearchTaxaQuery(
         term = q,
+        requesterKey = user.id,
+        includePreview = includePreview,
         excludedTaxonIds = excludeTaxonIds.orEmpty().toSet(),
         page = PageQuery(page = page, size = size),
         language = LanguagePreference.fromAcceptLanguage(acceptLanguage),

@@ -3,6 +3,9 @@ package org.plantaludum.base.web.integration.taxon
 import assertk.assertThat
 import assertk.assertions.containsExactly
 import assertk.assertions.containsExactlyInAnyOrder
+import assertk.assertions.doesNotContain
+import assertk.assertions.isLessThan
+import assertk.assertions.isNotNull
 import assertk.assertions.isEmpty
 import assertk.assertions.isEqualTo
 import assertk.assertions.isNull
@@ -19,24 +22,49 @@ import org.springframework.jdbc.core.simple.JdbcClient
 import org.springframework.test.context.DynamicPropertyRegistry
 import org.springframework.test.context.DynamicPropertySource
 import java.net.InetSocketAddress
-import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.ConcurrentLinkedQueue
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicLong
 
 /**
- * `GET /api/v1/taxons/search` end to end. GBIF is a local stub that counts its calls, so the tests
- * can prove that a search never reaches GBIF. Taxa are inserted with SQL: registering them through
+ * `GET /api/v1/taxons/search` end to end. GBIF is a local stub that records the taxon of each call
+ * and can be slow or failing for chosen taxa. Taxa are inserted with SQL: registering them through
  * `POST /api/v1/taxons` would also start the observation pre-warm, which writes the image cache
  * that these tests set up themselves. Each test uses its own canonical-name prefix, because the
- * Testcontainers database is shared across test classes.
+ * Testcontainers database is shared across test classes. A search queues fills for the results
+ * without image, so the call assertions are about the taxa of the test, not about a global count.
  */
 class TaxonSearchTest : BaseWebTest() {
 
     companion object {
-        private val gbifCalls = AtomicInteger(0)
+        private val calledTaxa = ConcurrentLinkedQueue<String>()
+        private val slowTaxa = ConcurrentHashMap.newKeySet<String>()
+        private val failingTaxa = ConcurrentHashMap.newKeySet<String>()
+        private val nextGbifId = AtomicLong(980_000_000)
+
+        private const val SLOW_MILLIS = 3_000L
+
+        private val record: String =
+            requireNotNull(TaxonSearchTest::class.java.getResource("/gbif/inaturalist-search.json")).readText()
 
         private val gbif: HttpServer = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
+            executor = Executors.newCachedThreadPool { runnable -> Thread(runnable).apply { isDaemon = true } }
             createContext("/") { exchange ->
-                gbifCalls.incrementAndGet()
-                val body = """{"offset":0,"limit":20,"endOfRecords":true,"count":0,"results":[]}""".toByteArray()
+                val taxon = exchange.requestURI.query.split("&").first { it.startsWith("taxonKey=") }.substringAfter("=")
+                calledTaxa += taxon
+                if (taxon in slowTaxa) Thread.sleep(SLOW_MILLIS)
+                if (taxon in failingTaxa) {
+                    exchange.sendResponseHeaders(500, -1)
+                    exchange.close()
+                    return@createContext
+                }
+                // Only the slow taxa get a picture, each with a GBIF id of its own.
+                val body = if (taxon in slowTaxa) {
+                    record.replace("5153030374", nextGbifId.incrementAndGet().toString())
+                } else {
+                    """{"offset":0,"limit":20,"endOfRecords":true,"count":0,"results":[]}"""
+                }.toByteArray()
                 exchange.responseHeaders.add("Content-Type", "application/json")
                 exchange.sendResponseHeaders(200, body.size.toLong())
                 exchange.responseBody.use { it.write(body) }
@@ -48,6 +76,8 @@ class TaxonSearchTest : BaseWebTest() {
         @JvmStatic
         fun gbifStub(registry: DynamicPropertyRegistry) {
             registry.add("observation.gbif.base-url") { "http://127.0.0.1:${gbif.address.port}/v1" }
+            registry.add("observation.enrichment.search.enabled") { "true" }
+            registry.add("observation.enrichment.media.gbif-min-interval") { "0ms" }
         }
     }
 
@@ -162,14 +192,12 @@ class TaxonSearchTest : BaseWebTest() {
     }
 
     @Test
-    fun `serves one cached preview image per taxon without calling GBIF`() {
+    fun `serves one cached preview image per taxon without asking GBIF for it`() {
         insertTaxon(920_021, "Tsgmedia alpha")
         insertTaxon(920_022, "Tsgmedia beta")
         insertTaxon(920_023, "Tsgmedia gamma")
         insertImages(920_021, 4)
         insertImages(920_022, 1)
-        val gbifBefore = gbifCalls.get()
-
         val json = page("q=tsgmedia")
 
         fun url(id: Long) = json.getString("items.find { it.id == '$id' }.previewMedia.url")
@@ -178,8 +206,11 @@ class TaxonSearchTest : BaseWebTest() {
         assertThat(json.getString("items.find { it.id == '920021' }.previewMedia.licenseType")).isEqualTo("CC_BY")
         assertThat(url(920_022)).isEqualTo("https://example.org/92002200.jpg")
         assertThat(json.get<Any?>("items.find { it.id == '920023' }.previewMedia")).isNull()
+        assertThat(json.getString("items.find { it.id == '920021' }.previewStatus")).isEqualTo("READY")
+        assertThat(json.getString("items.find { it.id == '920023' }.previewStatus")).isEqualTo("PENDING")
         assertThat(json.getMap<String, Any?>("items[0]").containsKey("media")).isEqualTo(false)
-        assertThat(gbifCalls.get()).isEqualTo(gbifBefore)
+        assertThat(calledTaxa).doesNotContain("920021")
+        assertThat(calledTaxa).doesNotContain("920022")
     }
 
     @Test
@@ -274,5 +305,69 @@ class TaxonSearchTest : BaseWebTest() {
     @Test
     fun `the search varies by language`() {
         search("q=tsknomatch").then().statusCode(200).extract().response().assertVariesByLanguage()
+    }
+
+    private fun statuses(vararg ids: Long): List<String> =
+        get("/api/v1/observations/taxa/previews?" + ids.joinToString("&") { "taxonIds=$it" }, user)
+            .then().statusCode(200).extract().jsonPath().getList("previewStatus")
+
+    private fun awaitStatuses(expected: String, vararg ids: Long) {
+        val deadline = System.currentTimeMillis() + 30_000
+        var current = statuses(*ids)
+        while (current.any { it != expected } && System.currentTimeMillis() < deadline) {
+            Thread.sleep(200)
+            current = statuses(*ids)
+        }
+        assertThat(current).containsExactly(*Array(ids.size) { expected })
+    }
+
+    @Test
+    fun `a slow GBIF does not delay the search, and the images follow`() {
+        insertTaxon(920_601, "Tslow alpha")
+        insertTaxon(920_602, "Tslow beta")
+        slowTaxa += listOf("920601", "920602")
+        page("q=tswarmup&includePreview=false")
+
+        val start = System.currentTimeMillis()
+        val first = page("q=tslow")
+        val elapsed = System.currentTimeMillis() - start
+
+        assertThat(elapsed).isLessThan(1_000L)
+        assertThat(first.getList<String>("items.previewStatus")).containsExactly("PENDING", "PENDING")
+
+        awaitStatuses("READY", 920_601, 920_602)
+        val calls = calledTaxa.count { it in setOf("920601", "920602") }
+
+        val second = page("q=tslow")
+
+        assertThat(second.getList<String>("items.previewStatus")).containsExactly("READY", "READY")
+        assertThat(second.getString("items[0].previewMedia.url")).isNotNull()
+        assertThat(calledTaxa.count { it in setOf("920601", "920602") }).isEqualTo(calls)
+    }
+
+    @Test
+    fun `a failing GBIF leaves the search working and the image UNAVAILABLE`() {
+        insertTaxon(920_611, "Tsdown alpha")
+        failingTaxa += "920611"
+
+        val json = page("q=tsdown")
+
+        assertThat(json.getList<String>("items.previewStatus")).containsExactly("PENDING")
+        awaitStatuses("UNAVAILABLE", 920_611)
+        assertThat(page("q=tsdown").getList<String>("items.previewStatus")).containsExactly("UNAVAILABLE")
+    }
+
+    @Test
+    fun `without previews nothing is read nor fetched`() {
+        insertTaxon(920_621, "Tsnoprev alpha")
+        insertImages(920_621, 1)
+        insertTaxon(920_622, "Tsnoprev beta")
+
+        val json = page("q=tsnoprev&includePreview=false")
+
+        assertThat(json.getList<String>("items.previewStatus")).containsExactly("UNAVAILABLE", "UNAVAILABLE")
+        assertThat(json.getList<Any?>("items.previewMedia")).containsExactly(null, null)
+        assertThat(statuses(920_622)).containsExactly("UNAVAILABLE")
+        assertThat(calledTaxa).doesNotContain("920622")
     }
 }

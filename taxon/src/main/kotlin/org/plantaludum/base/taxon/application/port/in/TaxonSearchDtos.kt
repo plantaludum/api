@@ -2,6 +2,7 @@ package org.plantaludum.base.taxon.application.port.`in`
 
 import io.swagger.v3.oas.annotations.media.Schema
 import org.plantaludum.base.observation.application.port.`in`.MediaDtoOut
+import org.plantaludum.base.observation.application.port.`in`.ObservationsAvailability
 
 // These DTOs stay in the taxon module instead of taxon-api: MediaDtoOut comes from
 // observation-api, and taxon-api must not depend on it while no other module reads a search.
@@ -23,10 +24,15 @@ internal data class TaxonSearchDtoOut(
     val classification: ClassificationDtoOut,
     @get:Schema(
         description = "The one reusable image a card shows, read from the cache only (the first image " +
-            "a quiz detail shows for this taxon). Null when the cache has none for this taxon yet.",
+            "a quiz detail shows for this taxon). Set when previewStatus is READY.",
         nullable = true,
     )
     val previewMedia: MediaDtoOut?,
+    @get:Schema(
+        description = "READY: previewMedia is set. PENDING: an image is being fetched, ask " +
+            "getTaxaPreviews in a few seconds. UNAVAILABLE: nothing to expect, or previews were not asked.",
+    )
+    val previewStatus: ObservationsAvailability,
 )
 
 /** Mirrors `PagedResult` field for field, so that the published OpenAPI names the page schema. */

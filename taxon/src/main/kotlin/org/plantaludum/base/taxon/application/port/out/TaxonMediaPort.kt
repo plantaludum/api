@@ -1,14 +1,14 @@
 package org.plantaludum.base.taxon.application.port.out
 
 import arrow.core.Either
-import org.plantaludum.base.observation.application.port.`in`.MediaDtoOut
+import org.plantaludum.base.observation.application.port.`in`.TaxonPreviewDto
 import org.plantaludum.base.taxon.TaxonId
 import org.plantaludum.common.workflow.WorkflowError
 
 /**
- * Cached images of several taxa, read through `observation-api` without any GBIF call. A taxon
- * without cached images is absent from the map.
+ * Previews of the taxa of a search page, read through `observation-api`. The call never waits for
+ * GBIF; it may queue a background fill for a taxon without an image, on behalf of [requesterKey].
  */
 internal interface TaxonMediaPort {
-    suspend fun cachedImagesFor(taxonIds: List<TaxonId>, perTaxon: Int = 3): Either<WorkflowError, Map<String, List<MediaDtoOut>>>
+    suspend fun searchPreviews(taxonIds: List<TaxonId>, requesterKey: String): Either<WorkflowError, Map<String, TaxonPreviewDto>>
 }

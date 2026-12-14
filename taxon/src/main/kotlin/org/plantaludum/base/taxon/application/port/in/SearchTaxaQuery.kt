@@ -15,12 +15,17 @@ internal const val MAX_EXCLUDED_TAXA = 10
 /**
  * Searches registered taxa by name. [excludedTaxonIds] are removed before pagination, so
  * `totalElements` counts what remains.
+ *
+ * [requesterKey] identifies the user who searches, for the order of the image fills. Without
+ * [includePreview] no image is read and no fill is asked.
  */
 internal data class SearchTaxaQuery(
     val term: String,
+  val requesterKey: String,
     val excludedTaxonIds: Set<String> = emptySet(),
     val page: PageQuery = PageQuery(),
   val language: LanguagePreference = LanguagePreference.DEFAULT,
+  val includePreview: Boolean = true,
 ) : Query
 
 internal data class TaxaSearchedEvent(
