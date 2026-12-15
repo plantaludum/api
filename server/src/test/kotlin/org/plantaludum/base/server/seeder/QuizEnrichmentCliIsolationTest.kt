@@ -5,6 +5,7 @@ import assertk.assertions.isEqualTo
 import com.tngtech.archunit.core.importer.ClassFileImporter
 import com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses
 import org.junit.jupiter.api.BeforeAll
+import org.junit.jupiter.api.Order
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.TestInstance
 import org.plantaludum.base.server.PlantaludumApplication
@@ -22,6 +23,7 @@ import org.testcontainers.containers.PostgreSQLContainer
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 @SpringBootTest(classes = [PlantaludumApplication::class], webEnvironment = SpringBootTest.WebEnvironment.NONE)
 @ActiveProfiles("cli")
+@Order(Int.MAX_VALUE - 2)
 @TestPropertySource(properties = ["observation.quiz-enrichment.enabled=true"])
 class QuizEnrichmentCliIsolationTest {
     companion object {
