@@ -225,6 +225,7 @@ class EnrichmentStoreIntegrationTest {
     fun `species arriving in the window join one batch, a later arrival waits for the next, and the window is not extended`() = runBlocking {
         val store = QuizBatchStoreAdapter(client, manager, 100, 1_000, 3_000_000)
         receiver.accept("q1", listOf("A", "B"), 100)
+        assertThat(store.waiting()).isEqualTo(emptyList())
         jdbc.update("UPDATE species_enrichment SET batch_waiting_since = now() - interval '61 seconds'")
         receiver.accept("q2", listOf("B", "C"), 100)
         assertThat(jdbc.queryForObject("SELECT count(*) FROM species_enrichment WHERE batch_waiting_since > clock_timestamp() - interval '5 seconds'", Long::class.java))
@@ -374,6 +375,76 @@ class EnrichmentStoreIntegrationTest {
         assertThat(state).isEqualTo("READY")
         assertThat(added).isEqualTo(2L)
         assertThat(jdbc.queryForObject("SELECT fast_offset FROM species_enrichment WHERE species_id='POOR'", Int::class.java)).isEqualTo(1)
+    }
+
+    private fun runbookBlocks(): List<String> {
+        val docs = generateSequence(java.nio.file.Path.of("").toAbsolutePath()) { it.parent }
+            .map { it.resolve("docs/enrichment.md") }.first(java.nio.file.Files::exists)
+        val text = java.nio.file.Files.readString(docs).substringAfter("### Transitions opérateur hors API")
+        return Regex("```sql\\n(.*?)```", RegexOption.DOT_MATCHES_ALL).findAll(text).map { it.groupValues[1] }.toList()
+    }
+
+    private fun runbook(sql: String, values: Map<String, String>) {
+        val script = sql.lines().filterNot { it.startsWith("\\set") }.joinToString("\n")
+            .replace(Regex(":'(\\w+)'")) { "'" + values.getValue(it.groupValues[1]).replace("'", "''") + "'" }
+        dataSource.connection.use { it.createStatement().execute(script) }
+    }
+
+    private fun operatorBatch(state: String, key: String?, species: String): UUID {
+        val id = UUID.randomUUID()
+        jdbc.update(
+            "INSERT INTO gbif_batch(id,species_ids,filter_sha256,observation_threshold,observation_target,account_slot,state,download_key,zip_sha256) VALUES (?,ARRAY[?],repeat('a',64),100,1000,'op',?,?,?)",
+            id, species, state, key, key?.let { "z".repeat(64) },
+        )
+        jdbc.update("INSERT INTO species_enrichment(species_id,batch_id) VALUES (?,?)", species, id)
+        jdbc.update("INSERT INTO gbif_batch_species(batch_id,species_id,initial_observations) VALUES (?,?,0)", id, species)
+        return id
+    }
+
+    @Test
+    fun `the operator runbook resumes a held archive with the same key and keeps the cursor and fingerprint`() {
+        val resume = runbookBlocks()[0]
+        val batch = operatorBatch("ARCHIVE_HELD", "HELD-KEY", "HLD")
+        jdbc.update("UPDATE gbif_batch_species SET last_gbif_id = 77, outcome = 'FAILED', reason = 'IMPORT_FAILURE', finished_at = now() WHERE batch_id = ?", batch)
+        val values = mapOf("batch_id" to batch.toString(), "download_key" to "HELD-KEY", "operator_actor" to "ops@example.test", "operator_proof" to "volume repaired")
+        runbook(resume, values + ("download_key" to "OTHER-KEY"))
+        assertThat(jdbc.queryForObject("SELECT state FROM gbif_batch WHERE id = ?", String::class.java, batch)).isEqualTo("ARCHIVE_HELD")
+        runbook(resume, values)
+        assertThat(jdbc.queryForObject("SELECT state || ':' || download_key || ':' || operator_decision || ':' || operator_actor FROM gbif_batch WHERE id = ?", String::class.java, batch))
+            .isEqualTo("READY_TO_SAVE:HELD-KEY:RESUME_KNOWN_KEY:ops@example.test")
+        assertThat(jdbc.queryForObject("SELECT last_gbif_id || ':' || coalesce(outcome,'open') FROM gbif_batch_species WHERE batch_id = ?", String::class.java, batch))
+            .isEqualTo("77:open")
+        assertThat(jdbc.queryForObject("SELECT zip_sha256 FROM gbif_batch WHERE id = ?", String::class.java, batch)).isEqualTo("z".repeat(64))
+    }
+
+    @Test
+    fun `the operator runbook re-arms an uncertain submission only with an actor, a proof and a neutralisation record`() {
+        val (prelude, rearm) = runbookBlocks().let { blocks ->
+            blocks[0].substringBefore("WITH resumed") to blocks[1]
+        }
+        val batch = operatorBatch("UNCERTAIN", null, "UNK")
+        val values = mapOf("batch_id" to batch.toString(), "operator_actor" to "ops@example.test", "operator_proof" to "GBIF support ticket 1",
+            "neutralization_record" to "")
+        runbook(prelude + rearm, values)
+        assertThat(jdbc.queryForObject("SELECT state FROM gbif_batch WHERE id = ?", String::class.java, batch)).isEqualTo("UNCERTAIN")
+        runbook(prelude + rearm, values + ("neutralization_record" to "old replicas stopped, credentials rotated"))
+        assertThat(jdbc.queryForObject("SELECT state || ':' || error || ':' || operator_decision FROM gbif_batch WHERE id = ?", String::class.java, batch))
+            .isEqualTo("FAILED:OPERATOR_PROVEN_ABSENT:REARM_PROVEN_ABSENT")
+        assertThat(jdbc.queryForObject("SELECT batch_id IS NULL AND batch_waiting_since IS NOT NULL FROM species_enrichment WHERE species_id = 'UNK'", Boolean::class.java)).isEqualTo(true)
+        assertThat(jdbc.queryForObject("SELECT outcome FROM gbif_batch_species WHERE batch_id = ?", String::class.java, batch)).isEqualTo("FAILED")
+    }
+
+    @Test
+    fun `the rapid lane waits 350 ms between two requests of the whole deployment`() = runBlocking {
+        seed("PACE", 0); receiver.accept("pace-q", listOf("PACE"), 1)
+        jdbc.update("UPDATE species_enrichment SET fast_last_get_at = NULL")
+        val fastStore = QuizMediaFillStoreAdapter(client, manager)
+        val lease = requireNotNull(fastStore.claim())
+        assertThat(fastStore.needsSearch(lease)).isTrue()
+        fastStore.apply(lease, RawOccurrencePage(emptyList(), 100, false))
+        assertThat(fastStore.claim()).isEqualTo(null)
+        delay(450)
+        assertThat(fastStore.claim() != null).isTrue()
     }
 }
 

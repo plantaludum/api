@@ -256,6 +256,10 @@ class QuizEnrichmentBatchIntegrationTest : BaseWebTest() {
         assertThat(counts).isEqualTo(listOf(
             "BATCH4:PARTIAL:1:1:1:999", "BATCH5:EMPTY:1:0:0:1000", "BATCH6:FAILED:0:0:0:1000", "BATCH7:EMPTY:0:0:0:1000",
         ))
+        assertThat(jdbc.queryForObject(
+            "SELECT round(extract(epoch FROM batch_eligible_at - batch_finished_at) / 86400) FROM species_enrichment WHERE species_id = 'BATCH4'",
+            Long::class.java,
+        )).isEqualTo(30L)
         assertThat(jdbc.queryForList(
             """
             SELECT o.recorded_by || ':' || m.license_rights_holder || ':' || m.url
