@@ -49,6 +49,15 @@ class QuizEnrichmentMigrationTest {
                 assertThat(value("SELECT count(*) FROM $table")).isEqualTo("0")
             }
 
+            connect().use { connection ->
+                connection.createStatement().use {
+                    it.executeUpdate("INSERT INTO quiz_enrichment_receipt(quiz_id) VALUES ('q1')")
+                    it.executeUpdate("INSERT INTO gbif_batch(id,species_ids,filter_sha256,observation_threshold,observation_target,account_slot,state) VALUES ('11111111-1111-1111-1111-111111111111',ARRAY['S1'],repeat('a',64),100,1000,'a','SUBMITTING')")
+                    it.executeUpdate("INSERT INTO species_enrichment(species_id,batch_id) VALUES ('S1','11111111-1111-1111-1111-111111111111')")
+                    it.executeUpdate("INSERT INTO gbif_batch_species(batch_id,species_id,initial_observations) VALUES ('11111111-1111-1111-1111-111111111111','S1',3)")
+                    it.executeUpdate("INSERT INTO quiz_enrichment_media_denial(gbif_id,url) VALUES (42,'https://example.test/a.jpg')")
+                }
+            }
             migrate { it.rollback(1, Contexts(), LabelExpression("plant-66")) }
             newTables.forEach { table -> assertThat(value("SELECT to_regclass('$table')::text")).isEqualTo(null) }
             assertThat(value("SELECT taxon_id FROM observation WHERE gbif_id = 42")).isEqualTo("ABC")

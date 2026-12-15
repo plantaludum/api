@@ -354,9 +354,10 @@ les répertoires sans lot correspondant sont éligibles à la purge après 24 h.
 protègent les archives utilisées par un worker.
 
 Pour revenir en arrière, arrêter les producteurs puis les workers, drainer les travaux ou exporter
-intentions, reçus, réservations, clés, compteurs et DOI. Réconcilier toute soumission incertaine
+intentions, reçus, réservations, clés, compteurs, DOI et la table `quiz_enrichment_media_denial`
+(sans elle, un ancien binaire peut republier un média écarté pour un droit contradictoire ou interdit). Réconcilier toute soumission incertaine
 avant de retirer les tables. Le rollback Liquibase supprime les membres avant les lots et les états
-espèce, puis les reçus et l’outbox. Conserver les observations, les médias et les épingles existants.
+espèce, la table des interdictions, puis les reçus et l’outbox. Conserver les observations, les médias et les épingles existants.
 
 ### Contrôles en lecture seule
 
@@ -509,3 +510,11 @@ SELECT (SELECT count(*) FROM closed) AS transitioned,
        (SELECT count(*) FROM ended) AS closed_members,
        (SELECT count(*) FROM queued) AS queued_members;
 ```
+
+### Limites connues
+
+- Un bloc d’import doit rester bien en dessous du bail de 60 s : le renouvellement du bail attend le verrou que le merge tient pendant le bloc. Les blocs de 500 occurrences par espèce tiennent en quelques secondes ; un bloc plus long serait annulé puis repris au dernier curseur.
+- Un média sans titulaire de droits dans l’archive et sans crédit déjà connu est conservé avec un titulaire absent ; la lecture affiche alors le crédit de repli existant.
+- Une interdiction de média enregistrée est définitive ; la lever demande une intervention SQL d’exploitation hors de cette procédure.
+- Le rapprochement d’un POST ambigu ne considère que les demandes créées dans les 60 s qui suivent le gel ; un décalage d’horloge laisse le lot `UNCERTAIN`, ce qui est volontaire.
+

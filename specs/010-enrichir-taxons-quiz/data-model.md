@@ -61,6 +61,10 @@ Mettre à jour **sur la connexion du merge avant son commit** le curseur du dern
 | `EMPTY` | Zéro importable, que le déficit soit nul (cible déjà satisfaite par un autre flux) ou positif ; distinguer aucune ligne et tout rejeté. |
 | `PARTIAL` | Déficit et au moins un importable, même si tous étaient connus (`addedCount=0`, motif `NO_NET_GAIN`). |
 
+## Périmètre du chargeur historique et registre d’interdictions
+
+`quiz_enrichment_media_denial` (`gbif_id`, `url`) conserve les médias refusés pour un droit interdit ou une discordance de droits, même sans observation locale. Le chargeur de `./ingest`, la fusion du lot et la voie rapide le consultent tous trois sous le même verrou par `gbif_id` (256 groupes ordonnés), afin qu’un média interdit ne revienne jamais par un autre écrivain. Cette protection étend volontairement le chargeur historique : il verrouille aussi l’état de l’espèce et incrémente la révision de média, sans changer ses compteurs ni son format. Un titulaire de droits absent n’empêche pas l’import : l’attribution retombe sur le crédit déjà connu, puis sur la valeur de repli existante.
+
 ## Déploiement et retour arrière
 
 Changesets additifs dans `db.changelog-quiz.yaml` et `db.changelog-observation.yaml`, index/contraintes compris. Aucun backfill, seeder, modification des tables historiques ou FK inter-contexte. Migrer avant démarrage des nouveaux producteurs ; activer les workers uniquement dans le serveur web prêt, jamais le CLI. En déploiement mixte, les anciens producteurs n’émettent pas : bascule coordonnée des instances de création avant activation fonctionnelle. Ancien binaire compatible avec les tables supplémentaires. Pour retour arrière : arrêter producteurs puis workers, drainer ou sauvegarder intentions, réservations, clés incertaines, compteurs et DOI ; conserver le schéma tant qu’il reste des travaux. Rollback Liquibase explicite des seuls nouveaux objets, membres avant lots/espèces puis reçus et outbox, après export et réconciliation. Ne pas supprimer les observations partagées ni les épingles.

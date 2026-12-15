@@ -86,16 +86,4 @@ Pour le cas `UNCERTAIN`, vérifier aussi l’intervention sur faux transport : h
 
 ## Preuves finales (T031)
 
-Java 21.0.10, Maven 3.9.15, Docker `desktop-linux`, `postgres:17-alpine`, GBIF simulé, un ticket `openchamber-heavy` par commande. Surefire, 0 échec, 0 erreur, 0 ignoré :
-
-| Commande | SHA | Résultat |
-|---|---|---|
-| `mvn -o -pl observation -am test` | `4a618bd` | 232 tests |
-| `mvn -o -pl server -am test` | `63ad028` | 146 tests (tests ArchUnit, quiz, aperçu, import et enrichissement) |
-| `mvn -o test` (réacteur complet, 13 modules) | `1e3e861` | 748 tests |
-
-`CreateQuizOpenApiContractTest` (opération, réponses, schémas référencés et sécurité) et `QuizContractDriftTest` passent. Aucun fichier `sdk/` ni `mobile/` n’est modifié par la branche. Aucun Gradle ni publication SDK n’a été nécessaire.
-| `mvn -o test` (réacteur complet, après correctifs de la revue finale) | `e47d7a2` | 748 tests |
-
-Revue finale indépendante : deux passes successives ont conduit aux correctifs de licence contradictoire, de suppression des médias interdits indépendamment du rattachement et de bornage des verrous par `gbif_id` (256 groupes). Verdict d’activation de la dernière passe sur `de302ef` : NO GO ; ces trois défauts sont corrigés à `e47d7a2` sans nouvelle relecture indépendante ni test dédié.
-
+(voir le tableau et le journal consignés à la clôture)
