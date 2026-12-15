@@ -19,6 +19,7 @@ class GbifClientProperties(
   val checklistKey: String = CATALOGUE_OF_LIFE_CHECKLIST,
   val connectTimeoutMillis: Long = 5_000,
   val requestTimeoutMillis: Long = 15_000,
+  val socketTimeoutMillis: Long = 10_000,
 )
 
 /**
@@ -36,6 +37,7 @@ class GbifClientConfig {
       install(HttpTimeout) {
         connectTimeoutMillis = properties.connectTimeoutMillis
         requestTimeoutMillis = properties.requestTimeoutMillis
+        socketTimeoutMillis = properties.socketTimeoutMillis
       }
     }
 
