@@ -86,4 +86,16 @@ Pour le cas `UNCERTAIN`, vérifier aussi l’intervention sur faux transport : h
 
 ## Preuves finales (T031)
 
-(voir le tableau et le journal consignés à la clôture)
+Java 21.0.10, Maven 3.9.15, Docker `desktop-linux`, `postgres:17-alpine`, GBIF simulé (transport Ktor et serveur local), compte fictif, un ticket `openchamber-heavy` par exécution. Surefire : 0 échec, 0 erreur, 0 ignoré.
+
+| Commande | SHA | Résultat |
+|---|---|---|
+| `mvn -o -fae test` (réacteur complet, 13 modules) | `d05a18f` | BUILD SUCCESS, 812 tests |
+| `mvn -o -pl server -am test` | `63ad028` puis suites ajoutées incluses dans le réacteur | 150 tests au dernier passage dédié |
+| `mvn -o -pl observation -am test` | `4a618bd`, puis inclus dans le réacteur | incluse dans le total ci-dessus |
+
+Le réacteur complet à `d05a18f` couvre les suites `quiz`, `observation` et `server` : ArchUnit, PostgreSQL (migration et rollback avec données, atomicité, baux sur deux connexions, regroupement, reprise, import DWCA par blocs, voie rapide), contrat HTTP et import. `CreateQuizOpenApiContractTest` (opération, réponses, schémas référencés et sécurité) et `QuizContractDriftTest` passent. Aucun fichier `sdk/` ni `mobile/` n’est modifié par la branche ; aucun Gradle ni publication SDK n’a été nécessaire.
+
+Les tests dédiés aux trois défauts de la revue finale sont `DwcaImportIntegrationTest` (licences contradictoires, interdiction entre espèces, bloc CLI de 12 000 occurrences), `EnrichmentStoreIntegrationTest` (course lecture/interdiction sur deux connexions) et `QuizEnrichmentBatchIntegrationTest`.
+
+Revue indépendante : une revue neuve de `e4199c4..1f77d3d` n’a trouvé aucun défaut critique de code ; ses trois conditions (exécution à HEAD, export de la table des interdictions avec rollback testé, réconciliation des tâches) sont traitées à `d05a18f`.
