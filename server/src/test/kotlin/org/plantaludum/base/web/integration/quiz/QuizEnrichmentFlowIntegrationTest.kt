@@ -4,6 +4,7 @@ import assertk.assertThat
 import assertk.assertions.isEqualTo
 import assertk.assertions.isFalse
 import assertk.assertions.isTrue
+import org.junit.jupiter.api.Order
 import org.junit.jupiter.api.Test
 import org.plantaludum.base.observation.application.port.`in`.EnrichQuizSpeciesCommand
 import org.plantaludum.base.observation.application.port.`in`.QuizEnrichmentApi
@@ -22,6 +23,7 @@ import kotlinx.coroutines.runBlocking
     "observation.ingest.gbif.password=",
 ])
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
+@Order(Int.MAX_VALUE - 1)
 class QuizEnrichmentFlowIntegrationTest : BaseWebTest() {
     @Autowired private lateinit var jdbc: JdbcTemplate
 

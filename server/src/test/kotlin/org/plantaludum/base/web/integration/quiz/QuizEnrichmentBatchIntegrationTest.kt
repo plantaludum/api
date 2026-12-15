@@ -29,8 +29,20 @@ import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
+@Order(Int.MAX_VALUE)
 class QuizEnrichmentBatchIntegrationTest : BaseWebTest() {
     companion object {
+        init {
+            // Earlier classes leave intents and species states behind; the workers of this class's context would deliver them.
+            java.sql.DriverManager.getConnection(BaseWebTest.postgres.jdbcUrl, BaseWebTest.postgres.username, BaseWebTest.postgres.password).use { connection ->
+                connection.createStatement().use { statement ->
+                    val ready = statement.executeQuery("SELECT to_regclass('gbif_batch_species') IS NOT NULL").use { it.next() && it.getBoolean(1) }
+                    if (ready) {
+                        statement.execute("TRUNCATE quiz_enrichment_outbox, quiz_enrichment_receipt, species_enrichment, gbif_batch, gbif_batch_species CASCADE")
+                    }
+                }
+            }
+        }
         private val archiveDirectory = Files.createTempDirectory("quiz-dwca-test")
         private val requests = LinkedBlockingQueue<String>()
         private val historyReads = AtomicInteger()
