@@ -1,0 +1,155 @@
+package org.plantaludum.base.observation.application.workflows
+
+import arrow.core.Either
+import assertk.assertThat
+import assertk.assertions.isEqualTo
+import assertk.assertions.isGreaterThanOrEqualTo
+import assertk.assertions.isInstanceOf
+import assertk.assertions.isLessThanOrEqualTo
+import kotlinx.coroutines.runBlocking
+import org.junit.jupiter.api.Test
+import org.plantaludum.base.observation.application.port.out.BatchState
+import org.plantaludum.base.observation.application.port.out.DownloadFailure
+import org.plantaludum.base.observation.application.port.out.DownloadHistory
+import org.plantaludum.base.observation.application.port.out.DownloadProblem
+import org.plantaludum.base.observation.application.port.out.GbifDownloadStatus
+import org.plantaludum.base.observation.domain.EnrichmentOutcome
+import org.plantaludum.base.observation.domain.EnrichmentReason
+import java.time.Clock
+import java.time.Duration
+import java.time.Instant
+import java.time.ZoneOffset
+
+class ProcessQuizDownloadUseCaseTest {
+    private val now = Instant.parse("2026-12-15T12:00:00Z")
+    private val max = 3_000_000L
+
+    private fun run(lease: org.plantaludum.base.observation.application.port.out.BatchLease, gbif: ScriptedGbif): RecordingBatchStore {
+        val store = RecordingBatchStore(remote = lease)
+        val prepare = PrepareQuizDownloadUseCase(store, gbif, QUIZ_FILTER, FakeTaxonResolutionPort(), max)
+        runBlocking {
+            ProcessQuizDownloadUseCase(store, prepare, gbif, QUIZ_FILTER, Clock.fixed(now, ZoneOffset.UTC), max).processNext()
+        }
+        return store
+    }
+
+    private fun status(value: String, total: Long? = 10, link: String? = null) = GbifDownloadStatus("KEY", value, total, 100, link, null)
+
+    @Test
+    fun `an accepted request stores its key and sends exactly one POST`() {
+        val gbif = ScriptedGbif()
+        val store = run(batchLease(BatchState.SUBMITTING), gbif)
+        assertThat(store.calls).isEqualTo(listOf(StoreCall.Attach("KEY")))
+        assertThat(gbif.submits).isEqualTo(1)
+    }
+
+    @Test
+    fun `an ambiguous POST becomes uncertain and is never sent a second time`() {
+        val gbif = ScriptedGbif()
+        gbif.submitResult = Either.Left(DownloadFailure(DownloadProblem.UNCERTAIN, 503))
+        val store = run(batchLease(BatchState.SUBMITTING), gbif)
+        assertThat(store.calls.single()).isInstanceOf(StoreCall.Defer::class)
+        assertThat((store.calls.single() as StoreCall.Defer).state).isEqualTo(BatchState.UNCERTAIN)
+        assertThat(gbif.submits).isEqualTo(1)
+    }
+
+    @Test
+    fun `a changed filter fingerprint stops before any POST`() {
+        val gbif = ScriptedGbif()
+        gbif.fingerprintOf = { "other" }
+        val store = run(batchLease(BatchState.SUBMITTING), gbif)
+        assertThat(gbif.submits).isEqualTo(0)
+        assertThat((store.calls.single() as StoreCall.Defer).state).isEqualTo(BatchState.UNCERTAIN)
+    }
+
+    @Test
+    fun `quota keeps Retry-After and certain refusals are recorded without a retry`() {
+        val quota = ScriptedGbif().apply { submitResult = Either.Left(DownloadFailure(DownloadProblem.QUOTA, 429, Duration.ofHours(1))) }
+        assertThat(run(batchLease(BatchState.SUBMITTING), quota).calls).isEqualTo(listOf(StoreCall.Quota(Duration.ofHours(1))))
+        val refused = ScriptedGbif().apply { submitResult = Either.Left(DownloadFailure(DownloadProblem.REFUSED, 403)) }
+        assertThat(run(batchLease(BatchState.SUBMITTING), refused).calls)
+            .isEqualTo(listOf(StoreCall.Fail(EnrichmentReason.SUBMISSION_REFUSED, EnrichmentOutcome.FAILED)))
+        val noAccount = ScriptedGbif().apply { submitResult = Either.Left(DownloadFailure(DownloadProblem.MISSING_ACCOUNT)) }
+        assertThat(run(batchLease(BatchState.SUBMITTING), noAccount).calls)
+            .isEqualTo(listOf(StoreCall.Fail(EnrichmentReason.ACCOUNT_MISSING, EnrichmentOutcome.FAILED)))
+        assertThat(refused.submits + quota.submits + noAccount.submits).isEqualTo(3)
+    }
+
+    @Test
+    fun `reconciliation attaches only a single verified match`() {
+        val one = ScriptedGbif().apply { historyResult = Either.Right(DownloadHistory(setOf("FOUND"), false)) }
+        assertThat(run(batchLease(BatchState.UNCERTAIN), one).calls).isEqualTo(listOf(StoreCall.Attach("FOUND")))
+        val two = ScriptedGbif().apply { historyResult = Either.Right(DownloadHistory(setOf("X", "Y"), false)) }
+        val ambiguous = run(batchLease(BatchState.UNCERTAIN), two)
+        assertThat(ambiguous.calls.none { it is StoreCall.Attach }).isEqualTo(true)
+        assertThat(two.submits).isEqualTo(0)
+    }
+
+    @Test
+    fun `an empty history never re-arms the submission`() {
+        val gbif = ScriptedGbif().apply { historyResult = Either.Right(DownloadHistory(emptySet(), false)) }
+        val store = run(batchLease(BatchState.UNCERTAIN), gbif)
+        val defer = store.calls.filterIsInstance<StoreCall.Defer>().single()
+        assertThat(defer.state).isEqualTo(BatchState.UNCERTAIN)
+        assertThat(defer.error).isEqualTo("SUBMISSION_UNVERIFIED")
+        assertThat(gbif.submits).isEqualTo(0)
+        assertThat(store.calls.none { it is StoreCall.Fail || it is StoreCall.Attach }).isEqualTo(true)
+    }
+
+    @Test
+    fun `an unreadable history keeps the batch uncertain and counts the attempt`() {
+        val gbif = ScriptedGbif().apply { historyResult = Either.Left(DownloadFailure(DownloadProblem.UNAVAILABLE)) }
+        val defer = run(batchLease(BatchState.UNCERTAIN, attempts = 1), gbif).calls.single() as StoreCall.Defer
+        assertThat(defer.attempts).isEqualTo(2)
+        assertThat(defer.state).isEqualTo(BatchState.UNCERTAIN)
+    }
+
+    @Test
+    fun `a succeeded download moves to saving and a running one is polled again in a minute`() {
+        val done = ScriptedGbif().apply { pollResult = Either.Right(status("SUCCEEDED", link = "https://x/y.zip")) }
+        assertThat((run(batchLease(BatchState.POLLING, "KEY"), done).calls.single() as StoreCall.Defer).state).isEqualTo(BatchState.READY_TO_SAVE)
+        val running = ScriptedGbif().apply { pollResult = Either.Right(status("RUNNING")) }
+        val defer = run(batchLease(BatchState.POLLING, "KEY"), running).calls.single() as StoreCall.Defer
+        assertThat(defer.delay).isEqualTo(Duration.ofSeconds(60))
+    }
+
+    @Test
+    fun `failed remote statuses and oversized archives end differently`() {
+        val failed = ScriptedGbif().apply { pollResult = Either.Right(status("KILLED")) }
+        assertThat(run(batchLease(BatchState.POLLING, "KEY"), failed).calls)
+            .isEqualTo(listOf(StoreCall.Fail(EnrichmentReason.REMOTE_FAILURE, EnrichmentOutcome.FAILED)))
+        val huge = ScriptedGbif().apply { pollResult = Either.Right(status("SUCCEEDED", total = max + 1, link = "https://x/y.zip")) }
+        assertThat(run(batchLease(BatchState.POLLING, "KEY"), huge).calls)
+            .isEqualTo(listOf(StoreCall.Hold(EnrichmentReason.LIMIT, EnrichmentOutcome.OVERSIZE)))
+    }
+
+    @Test
+    fun `poll errors back off 1 minute then 2 with a positive jitter and respect Retry-After`() {
+        val gbif = ScriptedGbif().apply { pollResult = Either.Left(DownloadFailure(DownloadProblem.UNAVAILABLE)) }
+        val first = run(batchLease(BatchState.POLLING, "KEY", attempts = 0), gbif).calls.single() as StoreCall.Defer
+        assertThat(first.delay).isGreaterThanOrEqualTo(Duration.ofSeconds(61))
+        assertThat(first.delay).isLessThanOrEqualTo(Duration.ofSeconds(80))
+        val second = run(batchLease(BatchState.POLLING, "KEY", attempts = 1), gbif).calls.single() as StoreCall.Defer
+        assertThat(second.delay).isGreaterThanOrEqualTo(Duration.ofSeconds(121))
+        val limited = ScriptedGbif().apply { pollResult = Either.Left(DownloadFailure(DownloadProblem.QUOTA, 429, Duration.ofHours(1))) }
+        val waiting = run(batchLease(BatchState.POLLING, "KEY"), limited).calls.single() as StoreCall.Defer
+        assertThat(waiting.delay).isGreaterThanOrEqualTo(Duration.ofHours(1))
+    }
+
+    @Test
+    fun `five consecutive errors or a day without progress suspend a live request`() {
+        val broken = ScriptedGbif().apply { pollResult = Either.Left(DownloadFailure(DownloadProblem.UNAVAILABLE)) }
+        assertThat((run(batchLease(BatchState.POLLING, "KEY", attempts = 4), broken).calls.single() as StoreCall.Defer).state)
+            .isEqualTo(BatchState.SUSPENDED)
+        val stalled = ScriptedGbif().apply { pollResult = Either.Right(status("RUNNING")) }
+        val lease = batchLease(BatchState.POLLING, "KEY", remoteStatus = "RUNNING", lastProgressAt = now.minus(Duration.ofHours(25)))
+        assertThat((run(lease, stalled).calls.single() as StoreCall.Defer).state).isEqualTo(BatchState.SUSPENDED)
+    }
+
+    @Test
+    fun `a late DOI is read again without importing`() {
+        val gbif = ScriptedGbif().apply { pollResult = Either.Right(GbifDownloadStatus("KEY", "SUCCEEDED", 10, 100, "https://x/y.zip", "10.15468/x")) }
+        val defer = run(batchLease(BatchState.DONE, "KEY"), gbif).calls.single() as StoreCall.Defer
+        assertThat(defer.state).isEqualTo(BatchState.DONE)
+    }
+}

@@ -73,7 +73,7 @@ class DwcaImportIntegrationTest {
 
   @BeforeEach
   fun emptyTables() {
-    jdbc.execute("TRUNCATE observation, observation_media, quiz_enrichment_media_denial")
+    jdbc.execute("TRUNCATE observation, observation_media, quiz_enrichment_media_denial, gbif_batch_species, species_enrichment, gbif_batch")
   }
 
   private fun occurrence(
@@ -144,6 +144,79 @@ class DwcaImportIntegrationTest {
 
   // The 88 ordinary occurrences, plus 90 (accepted key), 93 (record licence), 96 (genus) and 97.
   private val written = 88L + 4
+
+  private val iNaturalist = "50c9509d-22c7-4a22-a47d-8c48425ef4a7"
+
+  private fun inatOccurrence(id: Long, taxon: String, license: String = CC_BY) =
+    occurrence(id, taxon, license = license).replace("7a3679ef-5582-4aaa-81f0-8c2545cafc81", iNaturalist) + "\tPRESENT"
+
+  private fun quizZip(name: String, occurrences: List<String>, medias: List<String>): Path {
+    val zip = dir.resolve(name)
+    ZipOutputStream(Files.newOutputStream(zip)).use { output ->
+      output.putNextEntry(ZipEntry("occurrence.txt"))
+      output.write((listOf("$OCCURRENCE_HEADER\toccurrenceStatus") + occurrences).joinToString("\n", postfix = "\n").toByteArray())
+      output.closeEntry()
+      output.putNextEntry(ZipEntry("multimedia.txt"))
+      output.write((listOf(MEDIA_HEADER) + medias).joinToString("\n", postfix = "\n").toByteArray())
+      output.closeEntry()
+    }
+    return zip
+  }
+
+  private fun importQuizBatch(zip: Path, species: List<String>): UUID {
+    val batch = UUID.randomUUID()
+    val source = DwcaZipReader()
+    val store = QuizBatchStoreAdapter(JdbcClient.create(dataSource), JdbcTransactionManager(dataSource), 100, 1_000, 3_000_000)
+    jdbc.update("INSERT INTO gbif_observation_dataset(dataset_key) VALUES (?) ON CONFLICT DO NOTHING", iNaturalist)
+    jdbc.update("INSERT INTO gbif_batch (id,species_ids,filter_sha256,observation_threshold,observation_target,account_slot,state,download_key) VALUES (?,?,repeat('a',64),100,1000,'fixture','READY_TO_SAVE','k-' || ?)",
+      batch, org.springframework.jdbc.support.SqlArrayValue("varchar", *species.toTypedArray()), batch.toString())
+    species.forEach {
+      jdbc.update("INSERT INTO species_enrichment(species_id,batch_id) VALUES (?,?)", it, batch)
+      jdbc.update("INSERT INTO gbif_batch_species(batch_id,species_id,initial_observations) VALUES (?,?,0)", batch, it)
+    }
+    val lease = requireNotNull(store.claimImport())
+    val unpacked = requireNotNull(source.unpack(zip, 3_000_000).getOrNull())
+    runBlocking { assertThat(useCase().importQuizBatch(lease, iNaturalist, unpacked, source).isRight()).isTrue() }
+    return batch
+  }
+
+  @Test
+  fun `an occurrence whose duplicate rows disagree on the licence is not published`() {
+    val zip = quizZip(
+      "contradiction.zip",
+      listOf(inatOccurrence(601, "SP1"), inatOccurrence(601, "SP1", license = "All rights reserved"), inatOccurrence(602, "VAR1")),
+      listOf(media(601, license = ""), media(602)),
+    )
+    importQuizBatch(zip, listOf("SP1", "SP2"))
+    assertThat(count("SELECT count(*) FROM observation WHERE gbif_id = 601")).isEqualTo(0L)
+    assertThat(value("SELECT taxon_id || ':' || species_taxon_id FROM observation WHERE gbif_id = 602")).isEqualTo("VAR1:SP1")
+  }
+
+  @Test
+  fun `a forbidden media is removed from an observation attached to another species and never returns`() {
+    val dataset = iNaturalist
+    jdbc.update("INSERT INTO gbif_observation_dataset(dataset_key) VALUES (?) ON CONFLICT DO NOTHING", dataset)
+    jdbc.update("INSERT INTO observation(taxon_id,species_taxon_id,gbif_id,event_date,dataset_id) SELECT 'SP1','SP1',600,'2024-05-01',id FROM gbif_observation_dataset WHERE dataset_key = ?", dataset)
+    jdbc.update("INSERT INTO observation_media(observation_id,type,url,license_type) SELECT id,'STILL_IMAGE','https://bs.plantnet.org/600-x.jpg','CC_BY' FROM observation WHERE gbif_id = 600")
+    val zip = quizZip(
+      "cross.zip",
+      listOf(inatOccurrence(600, "SP2"), inatOccurrence(603, "SP2").replace(iNaturalist, "7a3679ef-5582-4aaa-81f0-8c2545cafc81")),
+      listOf(media(600, url = "https://bs.plantnet.org/600-x.jpg", license = "All rights reserved"), media(600, n = 2), media(603)),
+    )
+    importQuizBatch(zip, listOf("SP1", "SP2"))
+    assertThat(count("SELECT count(*) FROM observation_media m JOIN observation o ON o.id = m.observation_id WHERE o.gbif_id = 600")).isEqualTo(0L)
+    assertThat(count("SELECT count(*) FROM quiz_enrichment_media_denial WHERE gbif_id = 600")).isEqualTo(1L)
+    assertThat(count("SELECT count(*) FROM observation WHERE gbif_id = 603")).isEqualTo(0L)
+  }
+
+  @Test
+  fun `a command line block of twelve thousand occurrences does not exhaust the lock table`() {
+    val ids = (1L..12_000L)
+    val zip = quizZip("large.zip", ids.map { occurrence(it, "SP1") + "\tPRESENT" }, ids.map { media(it) })
+    val counters = runBlocking { ImportDwcaUseCase(DwcaZipReader(), ObservationBulkLoader(dataSource), referential, 20_000).execute(ImportDwcaCommand(zip.toString())) }
+      .fold({ error("import failed: ${it.message}") }, { it.counters })
+    assertThat(counters.observationsInserted).isEqualTo(12_000L)
+  }
 
   @Test
   fun `a failed second block preserves the cursor and counters and does not hold another species`() = runBlocking {

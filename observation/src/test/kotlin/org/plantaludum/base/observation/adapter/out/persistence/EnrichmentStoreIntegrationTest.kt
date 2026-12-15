@@ -15,6 +15,7 @@ import liquibase.database.jvm.JdbcConnection
 import liquibase.resource.ClassLoaderResourceAccessor
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import org.plantaludum.base.observation.application.port.out.BatchState
 import org.plantaludum.base.observation.application.port.out.SpeciesEstimate
 import org.plantaludum.base.observation.application.port.out.RawOccurrencePage
 import org.plantaludum.base.observation.domain.CachedObservation
@@ -96,7 +97,7 @@ class EnrichmentStoreIntegrationTest {
     fun `an indivisible oversize species is isolated and does not delay a partition of the remaining keys`() = runBlocking {
         val keys = listOf("BIG", "ONE", "TWO")
         assertThat(receiver.accept("quiz-partition", keys, observationThreshold = 100).isRight()).isTrue()
-        jdbc.update("UPDATE species_enrichment SET batch_waiting_since = clock_timestamp() - interval '61 seconds'")
+        jdbc.update("UPDATE species_enrichment SET batch_waiting_since = now() - interval '61 seconds'")
         val store = QuizBatchStoreAdapter(client, manager, 100, 1_000, 10)
         val estimates = mapOf("BIG" to SpeciesEstimate.Count(11), "ONE" to SpeciesEstimate.Count(7), "TWO" to SpeciesEstimate.Count(6))
         val first = requireNotNull(store.freeze(estimates) { "a".repeat(64) })
@@ -165,4 +166,214 @@ class EnrichmentStoreIntegrationTest {
         assertThat(jdbc.queryForObject("SELECT fast_state FROM species_enrichment WHERE species_id = 'SP'", String::class.java))
             .isEqualTo("EXHAUSTED")
     }
+
+    private var seeded = 7_000_000L
+    private var quizCounter = 0
+
+    private fun seed(species: String, observations: Int, mediaPerObservation: Int = 1) {
+        repeat(observations) { index ->
+            val gbifId = ++seeded
+            jdbc.update("INSERT INTO observation(taxon_id,species_taxon_id,gbif_id,event_date) VALUES (?,?,?,'2025-01-01')", species, species, gbifId)
+            repeat(mediaPerObservation) { n ->
+                jdbc.update(
+                    "INSERT INTO observation_media(observation_id,type,url,license_type) SELECT id,'STILL_IMAGE',?,'CC_BY' FROM observation WHERE gbif_id = ?",
+                    "https://example.test/$species/$index-$n.jpg", gbifId,
+                )
+            }
+        }
+    }
+
+    private suspend fun accept(species: String, threshold: Int) =
+        assertThat(receiver.accept("quiz-${++quizCounter}", listOf(species), observationThreshold = threshold).isRight()).isTrue()
+
+    private fun lanes(species: String): Pair<String?, Boolean> = jdbc.queryForObject(
+        "SELECT fast_state, batch_waiting_since IS NOT NULL FROM species_enrichment WHERE species_id = ?",
+        { row, _ -> row.getString(1) to row.getBoolean(2) }, species,
+    )!!
+
+    @Test
+    fun `observations and media decide the two lanes independently at the configured thresholds`() = runBlocking {
+        seed("O12", 12); accept("O12", 100)
+        assertThat(lanes("O12")).isEqualTo("READY" to true)
+        seed("T10", 12); accept("T10", 10)
+        assertThat(lanes("T10")).isEqualTo("READY" to false)
+        seed("M20", 10, mediaPerObservation = 2); accept("M20", 100)
+        assertThat(lanes("M20")).isEqualTo(null to true)
+        seed("M30", 30); accept("M30", 100)
+        assertThat(lanes("M30")).isEqualTo("READY" to true)
+        seed("BIG", 25, mediaPerObservation = 2); accept("BIG", 101)
+        assertThat(lanes("BIG")).isEqualTo(null to true)
+        listOf(0 to true, 99 to true, 100 to false, 101 to false).forEach { (count, batch) ->
+            val key = "N$count"
+            seed(key, count); accept(key, 100)
+            assertThat(lanes(key).second).isEqualTo(batch)
+        }
+        seed("N100", 0); accept("N100", 101)
+        assertThat(lanes("N100").second).isEqualTo(true)
+    }
+
+    @Test
+    fun `a duplicate reception and two concurrent receptions of one quiz write a single receipt`() = runBlocking {
+        val twice = listOf(async { receiver.accept("same", listOf("DUP"), 100) }, async { receiver.accept("same", listOf("DUP"), 100) })
+        twice.forEach { assertThat(it.await().isRight()).isTrue() }
+        assertThat(receiver.accept("same", listOf("DUP"), 100).isRight()).isTrue()
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM quiz_enrichment_receipt WHERE quiz_id = 'same'", Long::class.java)).isEqualTo(1L)
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM species_enrichment WHERE species_id = 'DUP'", Long::class.java)).isEqualTo(1L)
+    }
+
+    @Test
+    fun `species arriving in the window join one batch, a later arrival waits for the next, and the window is not extended`() = runBlocking {
+        val store = QuizBatchStoreAdapter(client, manager, 100, 1_000, 3_000_000)
+        receiver.accept("q1", listOf("A", "B"), 100)
+        jdbc.update("UPDATE species_enrichment SET batch_waiting_since = now() - interval '61 seconds'")
+        receiver.accept("q2", listOf("B", "C"), 100)
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM species_enrichment WHERE batch_waiting_since > clock_timestamp() - interval '5 seconds'", Long::class.java))
+            .isEqualTo(1L)
+        assertThat(store.waiting()).isEqualTo(listOf("A", "B", "C"))
+        val estimates = mapOf("A" to SpeciesEstimate.Count(1), "B" to SpeciesEstimate.Count(1), "C" to SpeciesEstimate.Count(1))
+        val first = requireNotNull(store.freeze(estimates) { "a".repeat(64) })
+        assertThat(first.species).isEqualTo(listOf("A", "B", "C"))
+        receiver.accept("q3", listOf("B", "D"), 100)
+        assertThat(jdbc.queryForList("SELECT species_id FROM species_enrichment WHERE batch_waiting_since IS NOT NULL", String::class.java))
+            .isEqualTo(listOf("D"))
+        assertThat(store.waiting()).isEqualTo(emptyList())
+        jdbc.update("UPDATE gbif_batch SET state = 'POLLING', download_key = 'k', lease_token = NULL, lease_until = NULL")
+        jdbc.update("UPDATE gbif_batch SET state = 'DONE'")
+        jdbc.update("UPDATE species_enrichment SET batch_waiting_since = now() - interval '61 seconds' WHERE species_id = 'D'")
+        assertThat(requireNotNull(store.freeze(mapOf("D" to SpeciesEstimate.Count(1))) { "b".repeat(64) }).species).isEqualTo(listOf("D"))
+    }
+
+    @Test
+    fun `a species that reaches the threshold before the freeze is dropped and no empty batch is created`() = runBlocking {
+        val store = QuizBatchStoreAdapter(client, manager, 100, 1_000, 3_000_000)
+        receiver.accept("q-gone", listOf("LATE"), 100)
+        jdbc.update("UPDATE species_enrichment SET batch_waiting_since = now() - interval '61 seconds'")
+        seed("LATE", 100)
+        assertThat(store.freeze(emptyMap()) { "a".repeat(64) }).isEqualTo(null)
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM gbif_batch", Long::class.java)).isEqualTo(0L)
+        assertThat(jdbc.queryForObject("SELECT batch_waiting_since IS NULL FROM species_enrichment WHERE species_id='LATE'", Boolean::class.java)).isEqualTo(true)
+    }
+
+    @Test
+    fun `one account runs one request and guards follow the outcome, 1 hour for a certain failure`() = runBlocking {
+        val store = QuizBatchStoreAdapter(client, manager, 100, 1_000, 3_000_000)
+        receiver.accept("q-a", listOf("ONE"), 100)
+        jdbc.update("UPDATE species_enrichment SET batch_waiting_since = now() - interval '61 seconds'")
+        val lease = requireNotNull(store.freeze(mapOf("ONE" to SpeciesEstimate.Count(1))) { "a".repeat(64) })
+        receiver.accept("q-a2", listOf("TWO"), 100)
+        jdbc.update("UPDATE species_enrichment SET batch_waiting_since = now() - interval '61 seconds' WHERE species_id = 'TWO'")
+        assertThat(store.waiting()).isEqualTo(emptyList())
+        store.fail(lease, EnrichmentReason.SUBMISSION_REFUSED)
+        val hours = jdbc.queryForObject(
+            "SELECT round(extract(epoch FROM batch_eligible_at - batch_finished_at) / 3600) FROM species_enrichment WHERE species_id = 'ONE'",
+            Long::class.java,
+        )
+        assertThat(hours).isEqualTo(1L)
+        receiver.accept("q-b", listOf("ONE"), 100)
+        assertThat(jdbc.queryForObject("SELECT batch_waiting_since IS NULL FROM species_enrichment WHERE species_id = 'ONE'", Boolean::class.java)).isEqualTo(true)
+        jdbc.update("UPDATE species_enrichment SET batch_eligible_at = clock_timestamp() - interval '1 second' WHERE species_id = 'ONE'")
+        receiver.accept("q-c", listOf("ONE"), 100)
+        assertThat(jdbc.queryForObject("SELECT batch_waiting_since IS NOT NULL FROM species_enrichment WHERE species_id = 'ONE'", Boolean::class.java)).isEqualTo(true)
+    }
+
+    @Test
+    fun `a submission lease lost after the POST stays uncertain and keeps the members reserved`() = runBlocking {
+        val store = QuizBatchStoreAdapter(client, manager, 100, 1_000, 3_000_000)
+        receiver.accept("q-u", listOf("UNC"), 100)
+        jdbc.update("UPDATE species_enrichment SET batch_waiting_since = now() - interval '61 seconds'")
+        val lease = requireNotNull(store.freeze(mapOf("UNC" to SpeciesEstimate.Count(1))) { "a".repeat(64) })
+        jdbc.update("UPDATE gbif_batch SET lease_until = clock_timestamp() - interval '1 second'")
+        val recovered = requireNotNull(store.claimRemote())
+        assertThat(recovered.state).isEqualTo(BatchState.UNCERTAIN)
+        assertThat(recovered.key).isEqualTo(null)
+        assertThat(jdbc.queryForObject("SELECT batch_id IS NOT NULL FROM species_enrichment WHERE species_id = 'UNC'", Boolean::class.java)).isEqualTo(true)
+        store.defer(lease, BatchState.POLLING, java.time.Duration.ZERO)
+        assertThat(jdbc.queryForObject("SELECT state FROM gbif_batch", String::class.java)).isEqualTo("UNCERTAIN")
+        receiver.accept("q-u2", listOf("UNC"), 100)
+        assertThat(store.waiting()).isEqualTo(emptyList())
+    }
+
+    @Test
+    fun `a batch resumes with its own key while polling or saving and an old token cannot write`() = runBlocking {
+        val store = QuizBatchStoreAdapter(client, manager, 100, 1_000, 3_000_000)
+        receiver.accept("q-r", listOf("RES"), 100)
+        jdbc.update("UPDATE species_enrichment SET batch_waiting_since = now() - interval '61 seconds'")
+        val lease = requireNotNull(store.freeze(mapOf("RES" to SpeciesEstimate.Count(1))) { "a".repeat(64) })
+        store.attach(lease, "RES-KEY")
+        jdbc.update("UPDATE gbif_batch SET next_action_at = clock_timestamp()")
+        val polling = requireNotNull(store.claimRemote())
+        assertThat(polling.key).isEqualTo("RES-KEY")
+        jdbc.update("UPDATE gbif_batch SET lease_until = clock_timestamp() - interval '1 second'")
+        val again = requireNotNull(store.claimRemote())
+        assertThat(again.token == polling.token).isEqualTo(false)
+        store.defer(polling, BatchState.READY_TO_SAVE, java.time.Duration.ZERO)
+        assertThat(jdbc.queryForObject("SELECT state FROM gbif_batch", String::class.java)).isEqualTo("POLLING")
+        store.defer(again, BatchState.READY_TO_SAVE, java.time.Duration.ZERO)
+        val saving = requireNotNull(store.claimImport())
+        assertThat(saving.key).isEqualTo("RES-KEY")
+    }
+
+    @Test
+    fun `a transition waiting on a row lock until after the lease expiry is refused`() = runBlocking {
+        val store = QuizBatchStoreAdapter(client, manager, 100, 1_000, 3_000_000)
+        receiver.accept("q-l", listOf("LCK"), 100)
+        jdbc.update("UPDATE species_enrichment SET batch_waiting_since = now() - interval '61 seconds'")
+        val lease = requireNotNull(store.freeze(mapOf("LCK" to SpeciesEstimate.Count(1))) { "a".repeat(64) })
+        jdbc.update("UPDATE gbif_batch SET lease_until = clock_timestamp() + interval '1 second'")
+        dataSource.connection.use { other ->
+            other.autoCommit = false
+            other.createStatement().use { it.execute("SELECT 1 FROM gbif_batch FOR UPDATE") }
+            val attaching = async { store.attach(lease, "LATE-KEY") }
+            try {
+                withTimeout(5_000) {
+                    while (jdbc.queryForObject("SELECT NOT (lease_until > clock_timestamp()) FROM gbif_batch", Boolean::class.java) != true) delay(20)
+                }
+            } finally {
+                other.rollback()
+            }
+            attaching.await()
+        }
+        assertThat(jdbc.queryForObject("SELECT download_key IS NULL FROM gbif_batch", Boolean::class.java)).isEqualTo(true)
+    }
+
+    private fun photoObservation(gbifId: Long, species: String, photos: Int) = either<ValidationErrors, CachedObservation> {
+        CachedObservation.of(
+            0, species, GbifReference.of(gbifId, "50c9509d-22c7-4a22-a47d-8c48425ef4a7"),
+            LocalDate.of(2025, 1, 1), Location(),
+            (0 until photos).map { MediaItem.of(0, species, MediaType.STILL_IMAGE, "https://example.test/r/$gbifId-$it.jpg", License(LicenseType.CC_BY)) },
+            speciesTaxonId = species,
+        )
+    }.getOrNull()!!
+
+    private suspend fun rapidAdded(species: String, localMedia: Int, page: List<Pair<Long, Int>>): Pair<String?, Long> {
+        seed(species, localMedia)
+        receiver.accept("rapid-${++quizCounter}", listOf(species), 1)
+        jdbc.update("UPDATE species_enrichment SET fast_last_get_at = NULL")
+        val fastStore = QuizMediaFillStoreAdapter(client, manager)
+        val lease = fastStore.claim() ?: return null to 0
+        if (!fastStore.needsSearch(lease)) return jdbc.queryForObject("SELECT fast_state FROM species_enrichment WHERE species_id = ?", String::class.java, species) to 0
+        fastStore.apply(lease, RawOccurrencePage(page.map { (id, photos) -> photoObservation(id, species, photos) }, page.size, false))
+        return jdbc.queryForObject("SELECT fast_state FROM species_enrichment WHERE species_id = ?", String::class.java, species) to
+            jdbc.queryForObject("SELECT count(*) FROM observation_media m JOIN observation o ON o.id = m.observation_id WHERE o.species_taxon_id = ?", Long::class.java, species)!! - localMedia
+    }
+
+    @Test
+    fun `the rapid lane fills up to twenty media and never queries a species that already has them`() = runBlocking {
+        assertThat(rapidAdded("R0", 0, (1L..30L).map { 8_000_000 + it to 1 })).isEqualTo("REACHED" to 20L)
+        assertThat(rapidAdded("R12", 12, (1L..30L).map { 8_100_000 + it to 1 })).isEqualTo("REACHED" to 8L)
+        assertThat(rapidAdded("R19", 19, listOf(8_200_001L to 3))).isEqualTo("REACHED" to 1L)
+        assertThat(rapidAdded("R20", 20, emptyList())).isEqualTo(null to 0L)
+        assertThat(rapidAdded("R25", 25, emptyList())).isEqualTo(null to 0L)
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM species_enrichment WHERE species_id IN ('R20','R25') AND fast_state IS NULL", Long::class.java))
+            .isEqualTo(2L)
+    }
+
+    @Test
+    fun `a species still short of twenty keeps its raw offset after a short page`() = runBlocking {
+        val (state, added) = rapidAdded("POOR", 0, listOf(8_300_001L to 2))
+        assertThat(state).isEqualTo("READY")
+        assertThat(added).isEqualTo(2L)
+        assertThat(jdbc.queryForObject("SELECT fast_offset FROM species_enrichment WHERE species_id='POOR'", Int::class.java)).isEqualTo(1)
+    }
 }
+

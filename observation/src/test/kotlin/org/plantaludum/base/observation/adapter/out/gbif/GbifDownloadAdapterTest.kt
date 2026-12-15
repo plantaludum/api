@@ -169,4 +169,84 @@ class GbifDownloadAdapterTest {
     assertThat(Files.size(target)).isEqualTo(1000L)
     assertThat(Files.exists(dir.resolve("out/K1.zip.part"))).isEqualTo(false)
   }
+
+  @Test
+  fun `an estimate repeats taxonKey and licence, uses limit 0 and a 414 is a refusal`() = runBlocking {
+    val grouped = filter.copy(selection = GbifTaxonSelection.Species(listOf("A1", "B2", "C3")))
+    val count = adapter { respond("""{"count":12,"results":[]}""", headers = json) }.estimate(grouped)
+    assertThat(count.getOrNull()).isEqualTo(12L)
+    val parameters = requests.single().url.parameters
+    assertThat(parameters.getAll("taxonKey")).isEqualTo(listOf("A1", "B2", "C3"))
+    assertThat(parameters.getAll("license")).isEqualTo(filter.licenses)
+    assertThat(parameters["limit"]).isEqualTo("0")
+    val tooLong = adapter { respond("", HttpStatusCode.RequestURITooLong) }.estimate(grouped)
+    assertThat(tooLong.leftOrNull()!!.status).isEqualTo(414)
+  }
+
+  @Test
+  fun `the Catalogue of Life diagnosis tells a missing taxon from a valid one`() = runBlocking {
+    val single = filter.copy(selection = GbifTaxonSelection.Species(listOf("3W7ZK")))
+    assertThat(adapter { respond("", HttpStatusCode.NotFound) }.diagnose(single).getOrNull()).isEqualTo(false)
+    assertThat(adapter { respond("""{"id":"3W7ZK"}""", headers = json) }.diagnose(single).getOrNull()).isEqualTo(true)
+    assertThat(requests.last().url.encodedPath).isEqualTo("/v2/taxon/${filter.checklistKey}/3W7ZK")
+    assertThat(adapter { respond("", HttpStatusCode.BadGateway) }.diagnose(single).leftOrNull()!!.problem).isEqualTo(DownloadProblem.UNAVAILABLE)
+  }
+
+  @Test
+  fun `the status read requires the same key and keeps the late link and DOI optional`() = runBlocking {
+    val pending = adapter { respond("""{"key":"K1","status":"RUNNING"}""", headers = json) }.poll("K1").getOrNull()!!
+    assertThat(pending.downloadLink).isEqualTo(null)
+    assertThat(pending.doi).isEqualTo(null)
+    val other = adapter { respond("""{"key":"K2","status":"SUCCEEDED"}""", headers = json) }.poll("K1")
+    assertThat(other.isLeft()).isTrue()
+  }
+
+  @Test
+  fun `a request body and the history path never log or send a secret outside the Authorization header`() = runBlocking {
+    adapter { respond("K1", HttpStatusCode.Created) }.submit(filter)
+    val sent = requests.single()
+    assertThat(String((sent.body as OutgoingContent.ByteArrayContent).bytes()).contains("secret")).isEqualTo(false)
+    assertThat(sent.url.toString().contains("secret")).isEqualTo(false)
+  }
+
+  private fun zipBytes(): ByteArray {
+    val bytes = java.io.ByteArrayOutputStream()
+    java.util.zip.ZipOutputStream(bytes).use { zip ->
+      zip.putNextEntry(java.util.zip.ZipEntry("occurrence.txt"))
+      zip.write("gbifID\n".toByteArray())
+      zip.closeEntry()
+    }
+    return bytes.toByteArray()
+  }
+
+  @Test
+  fun `a quiz archive is streamed privately, verified and published atomically with its SHA-256`(@TempDir dir: Path) = runBlocking {
+    val bytes = zipBytes()
+    val target = dir.resolve("batch/download.zip")
+    val saved = adapter { respond(bytes) }.download("https://api.gbif.org/v1/occurrence/download/request/K1.zip", target, bytes.size.toLong())
+    assertThat(saved.getOrNull()!!.sha256).isEqualTo(java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(bytes)))
+    assertThat(Files.exists(dir.resolve("batch/download.zip.part"))).isEqualTo(false)
+  }
+
+  @Test
+  fun `an incomplete or invalid archive is refused and leaves no partial file`(@TempDir dir: Path) = runBlocking {
+    val bytes = zipBytes()
+    val url = "https://api.gbif.org/v1/occurrence/download/request/K1.zip"
+    val short = adapter { respond(bytes) }.download(url, dir.resolve("a/download.zip"), bytes.size + 10L)
+    assertThat(short.leftOrNull()!!.problem).isEqualTo(DownloadProblem.INVALID_ARCHIVE)
+    val corrupt = adapter { respond(ByteArray(40) { 3 }) }.download(url, dir.resolve("b/download.zip"), 40)
+    assertThat(corrupt.leftOrNull()!!.problem).isEqualTo(DownloadProblem.INVALID_ARCHIVE)
+    assertThat(Files.exists(dir.resolve("a/download.zip.part")) || Files.exists(dir.resolve("b/download.zip.part"))).isEqualTo(false)
+    assertThat(Files.exists(dir.resolve("a/download.zip")) || Files.exists(dir.resolve("b/download.zip"))).isEqualTo(false)
+  }
+
+  @Test
+  fun `a declared size above the compressed cap or a foreign link is refused before any transfer`(@TempDir dir: Path) = runBlocking {
+    val huge = adapter { respond("") }.download("https://api.gbif.org/x.zip", dir.resolve("c/download.zip"), 6L * 1024 * 1024 * 1024)
+    assertThat(huge.leftOrNull()!!.problem).isEqualTo(DownloadProblem.OVERSIZE)
+    val foreign = adapter { respond("") }.download("https://evil.example/x.zip", dir.resolve("d/download.zip"), 10)
+    assertThat(foreign.leftOrNull()!!.problem).isEqualTo(DownloadProblem.INVALID_ARCHIVE)
+    assertThat(requests.size).isEqualTo(0)
+  }
 }
+

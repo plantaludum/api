@@ -54,4 +54,18 @@ class SpeciesCoverageTest {
             }
         }
     }
+
+    @Test
+    fun `an import is classified from its own counts and the local target`() {
+        val target = 1_000
+        fun outcome(source: Long, importable: Long, added: Long, localAfter: Long) =
+            ImportOutcome.completed(source, importable, added, SpeciesCoverage(localAfter, localAfter), target)
+        assertThat(outcome(15, 15, 15, 1_005)).isEqualTo(ImportOutcome(EnrichmentOutcome.REACHED, null, 0))
+        assertThat(outcome(32, 32, 32, 32)).isEqualTo(ImportOutcome(EnrichmentOutcome.PARTIAL, EnrichmentReason.DEFICIT, 968))
+        assertThat(outcome(0, 0, 0, 12)).isEqualTo(ImportOutcome(EnrichmentOutcome.EMPTY, EnrichmentReason.NO_SOURCE, 988))
+        assertThat(outcome(9, 0, 0, 12)).isEqualTo(ImportOutcome(EnrichmentOutcome.EMPTY, EnrichmentReason.ALL_REJECTED, 988))
+        assertThat(outcome(32, 32, 0, 32)).isEqualTo(ImportOutcome(EnrichmentOutcome.PARTIAL, EnrichmentReason.NO_NET_GAIN, 968))
+        assertThat(outcome(32, 32, 24, 32)).isEqualTo(ImportOutcome(EnrichmentOutcome.PARTIAL, EnrichmentReason.DEFICIT, 968))
+    }
 }
+
