@@ -95,4 +95,7 @@ Java 21.0.10, Maven 3.9.15, Docker `desktop-linux`, `postgres:17-alpine`, GBIF s
 | `mvn -o test` (réacteur complet, 13 modules) | `1e3e861` | 748 tests |
 
 `CreateQuizOpenApiContractTest` (opération, réponses, schémas référencés et sécurité) et `QuizContractDriftTest` passent. Aucun fichier `sdk/` ni `mobile/` n’est modifié par la branche. Aucun Gradle ni publication SDK n’a été nécessaire.
+| `mvn -o test` (réacteur complet, après correctifs de la revue finale) | `e47d7a2` | 748 tests |
+
+Revue finale indépendante : deux passes successives ont conduit aux correctifs de licence contradictoire, de suppression des médias interdits indépendamment du rattachement et de bornage des verrous par `gbif_id` (256 groupes). Verdict d’activation de la dernière passe sur `de302ef` : NO GO ; ces trois défauts sont corrigés à `e47d7a2` sans nouvelle relecture indépendante ni test dédié.
 
