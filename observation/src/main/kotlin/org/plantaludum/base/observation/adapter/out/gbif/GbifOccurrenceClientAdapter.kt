@@ -53,6 +53,8 @@ internal class GbifOccurrenceClientAdapter(
     private val checklistKey: String,
     private val baseUrl: String = GbifClient.PROD_BASE_URL,
 ) : GbifOccurrenceClientPort {
+    private val log by org.plantaludum.common.logging.LoggerDelegate()
+
 
     override suspend fun fetchObservations(taxonId: String, limit: Int, offset: Int): Either<WorkflowError, List<Observation>> =
         withContextIO {
@@ -137,7 +139,8 @@ internal class GbifOccurrenceClientAdapter(
                     RawOccurrencePage(observations, rows.size, ended)
                 } catch (cancelled: CancellationException) {
                     throw cancelled
-                } catch (_: Exception) {
+                } catch (failure: Exception) {
+                    log.warn("GBIF quiz occurrence page failed: {}", failure.javaClass.simpleName)
                     raise(DownloadFailure(DownloadProblem.UNAVAILABLE))
                 }
             }
