@@ -1,0 +1,37 @@
+# PLANT-66 — Recherche et décisions (phase 0, 2026-12-14)
+
+Référence : [spec clarifiée](spec.md), [trace](clarify.md), tickets Linear PLANT-66 et PLANT-72 relus. Les chiffres de débit, fenêtres et rétention ci-dessous sont des choix d’exploitation initiaux, pas des promesses produit.
+
+## Déclencheur et frontière
+
+**Décision.** Capturer une intention par création dans `quiz`, la livrer au moins une fois à un contrat dédié dans `observation-api`. L’acquittement signifie « enregistré durablement », jamais « importé ». `observation` possède toute décision de couverture et les deux traitements.
+
+**Preuves.** API `e4199c4` : `CreateQuizUseCase.kt:87` appelle `QuizEventPort.handle` ; `QuizPersistenceAdapter.kt:335–342` traite `QuizCreatedEvent` par `jdbcAggregateOperations.insert` sous `withContextIO`, sans publication durable. L’insert et l’intention doivent partager une transaction JDBC explicite sur le même thread. `quiz/pom.xml` dépend déjà de `observation-api`. `ObservationModuleAdapterConfig`, `LocalObservationApi`, `ObservationApiConfig` montrent la paire délégation/enregistrement `ModuleApiRegistry` ; `ServerConfig` assemble les modules. Même séparation que `docs/modulith.md` et l’exemple `.context/modulith/Readme.md`. Le modèle ArchUnit de `common` interdit notamment les dépendances entre adapters et depuis l’application vers la config.
+
+**Écartés.** Un listener après commit ou `MediaFillScheduler` seul perdrait des créations entre commit et exécution. Appeler le module distant dans la transaction lie la confirmation aux erreurs de ce module. Scanner `quiz_species` depuis `observation` viole la frontière et inclut historique/seed. Pas de broker ni de file générique : PLANT-72 est une étude distincte. Le coût accepté est une petite écriture locale supplémentaire, avec la même disponibilité requise que la persistance du quiz.
+
+## Population et mesures
+
+**Précision de passation.** Au seuil par défaut, `M < 20` implique une candidature au lot (FR-002), sans garantir de nouvelle demande : FR-003 ne couvre que les candidates encore sous le seuil et hors garde FR-005 au gel. La garde et une réservation `UNCERTAIN` ne bloquent pas la voie rapide.
+
+**Décision.** `TaxonResolutionPort.speciesOf` → `TaxonApi.resolveObservationTaxa` ; garder `map[id] == id` seulement. La CTE de `TaxonPersistenceAdapter.kt:288–301` s’arrête au premier rang espèce ; un descendant a une autre clé, un genre une valeur nulle, un inconnu aucune entrée. Le référentiel chargé est Plantae (CoL `P`, `docs/ingestion.md:35–59`). Ne pas confondre « absent du référentiel local » avec « zéro résultat iNaturalist ».
+
+**Pourquoi deux mesures.** `ObservationPersistenceAdapter.countByTaxonId` inclut les lignes sans image, les lectures de candidats sont limitées. Il faut une agrégation dédiée sans limite ; ne pas changer ces méthodes. Les conditions normatives FR-002/008/009 sont indépendantes : à seuil 10, 12 observations/12 médias déclenchent seulement Search. Avec 99 observations illustrées et une identité média par occurrence, la fixture 99/30 n’est pas possible ; **30/30 hors garde** illustre le lot seul. « Jusqu’à 20 » = combler le manque local, confirmé par US3.1 et SC-005.
+
+**Réutilisation.** `License.allowsReuse` et `REUSABLE_IMAGE` acceptent l’historique `UNKNOWN`, alors que `ImportDwcaUseCase.ACCEPTED_LICENSES` exige une licence connue. Préserver cette différence ; ne pas élargir le DWCA. Le filtre `LICENSE` du POST du lot reste borné aux **trois licences configurées** (`CC0_1_0`, `CC_BY_4_0`, `CC_BY_NC_4_0`) : il **réduit la demande source**. L’acceptation effective reste la validation média/occurrence existante à l’import (`ACCEPTED_LICENSES`, SA comprises) : elle **décide l’écriture**, sans élargir la demande ni restreindre l’acceptation. `ObservationBulkLoader.merge` fait déjà COPY/staging, upsert `gbif_id`, remplacement des médias et commits par tranches ; ses totaux globaux et son `DISTINCT ON` par tranche ne résistent pas seuls à une reprise comptable. `saveAll`/`refreshAll` ne sont pas un upsert concurrent ni une fusion de page partielle. D’où les adaptations ciblées du [modèle](data-model.md).
+
+## Prédicat et limites GBIF
+
+**Décision.** `in` avec **`values`** de chaînes et `checklistKey` dans ce prédicat et à la racine. Preuves documentaires indépendantes :
+
+- [Guide GBIF](https://techdocs.gbif.org/en/data-use/api-downloads) : `in` recommandé pour des taxons multiples, double portée du checklist ; son exemple taxonomique écrit `value` contrairement à l’exemple générique.
+- Checkout `../gbif-api-kotlin-sdk` `7fddbbf`, version par défaut 0.3.0 comme `pom.xml:319–320`. Sous `src/commonMain/kotlin/org/plantaludum/gbif/sdk/occurrence/model/`, `InPredicate.kt:42–55` sérialise `propertyValues: List<String>` via `@SerialName("values")` et expose `checklistKey`, `PredicateDownloadRequest.kt:72` expose le checklist racine.
+- Côté GBIF, [Predicate.java](https://github.com/gbif/gbif-api/blob/master/src/main/java/org/gbif/api/model/predicate/Predicate.java) associe `in` à [InPredicate.java](https://github.com/gbif/gbif-api/blob/master/src/main/java/org/gbif/api/model/predicate/InPredicate.java) : `@JsonCreator` attend `@JsonProperty("values") Collection<String>` non nulle, non vide et `@JsonProperty(value = "checklistKey") UUID`. Pas d’exception pour `TAXON_KEY`. Ces deux derniers fichiers ont été relus sur `master`. Le GET auxiliaire de conversion `/v1/occurrence/download/request/predicate` a répondu 404 : il ne constitue pas une preuve d’exécution. Aucun POST ni téléchargement. [Corps de référence](contracts/gbif.md).
+
+**Écartés.** Ni `value` tableau, ni envoi des deux, ni deuxième POST de repli, ni OR de multiples `equals` plus volumineux. Pas de `P` dans la liste des espèces (union avec tout le règne), ni `KINGDOM_KEY` backbone. FR-003/Q4 bornent Plantae par les espèces du référentiel ; contrôler aussi l’appartenance au lot à l’import. Une **partition technique** en groupes disjoints n’est admise que si les limites l’imposent, sans omission ni doublon ni troncature ; une espèce seule indivisible reste en `OVERSIZE` interne, sans boucle automatique et sans effet sur la voie rapide.
+
+**Limites.** [OpenAPI occurrence](https://techdocs.gbif.org/openapi/occurrence), section *Occurrence Download Limits* consultée le 14 décembre : 101 000 items, 3 demandes incomplètes par compte, 1 si ≥ 1 000 incomplètes globalement, HTTP 420. [Introduction](https://techdocs.gbif.org/en/openapi/) : 100 000 paramètres, débit variable, 429. Appliquer la borne prudente de 100 000 paramètres totaux, **une** demande en cours par compte pour ces workers et respecter le refus distant (CLI/autres clients possibles). Pas de débit horaire garanti. Search : page ≤ 300, `offset + limit ≤ 100000`. Le garde local de 3 M de lignes est distinct de ces limites et de la cible. Voir [politique de reprise](data-model.md).
+
+## Client
+
+**Décision.** Pas de contrat client à générer. Mobile `d7565f4`, `shared/src/commonMain/kotlin/org/plantaludum/mobileapp/features/quiz-create/` : `presentation/CreateQuizViewModel.kt:80` appelle `repository.create`, `data/DefaultQuizCreateRepository.kt` appelle `apiClient.quizzes.createQuiz`. SDK API déclaré `0.9.0` dans `gradle/libs.versions.toml`. Référence validée en Specify : Maquette `0:1`, `469:6116` et `469:6166`. Les états de lecture, cache, crédits, images épinglées et confirmation restent tels quels. Ajouter un polling mobile, un champ ou un badge contredirait Q3.

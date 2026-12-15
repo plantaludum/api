@@ -1,0 +1,58 @@
+# PLANT-66 — validation après implémentation
+
+Guide de preuves à produire, pas un compte rendu de tests exécutés. Depuis `api/`, Java 21, Maven avec accès aux dépendances du projet, Docker pour Testcontainers. PostgreSQL jetable migré par Liquibase, fixtures CoL Plantae et DWCA synthétiques, faux GBIF (transport Ktor ou serveur local sans accès extérieur), compte fictif, horloge contrôlée et barrières de synchronisation. Ne jamais utiliser un compte réel ni les commandes de demande de téléchargement. Démarrer avec les deux workers activés dans la composition web de test ; piloter les échéances sans dormir 30 jours.
+
+## Exécution
+
+Pour chaque commande Maven, demander **un nouveau ticket** par `openchamber-heavy wait "PLANT-66 validation"` avec délai court, attendre l’admission, puis remplacer `TICKET` dans la ligne correspondante par la valeur reçue. Garder la commande au premier plan du shell de claim.
+
+```bash
+openchamber-heavy claim TICKET -- mvn -pl quiz -am test
+openchamber-heavy claim TICKET -- mvn -pl observation -am test
+openchamber-heavy claim TICKET -- mvn -pl server -am test
+openchamber-heavy claim TICKET -- mvn test
+```
+
+Attendu : `BUILD SUCCESS` pour chaque périmètre, vérifier dans les rapports Surefire les suites réellement lancées, notamment intégration PostgreSQL et `arch/DependencyRuleTests`. Un Docker absent avec tests ignorés ne valide pas les preuves. Écrire d’abord les scénarios qui échouent sur l’état initial, puis valider les parcours ciblés et enfin le réacteur transverse avant merge.
+
+## Création et contrat — US1, FR-001/005/007, SC-001/002
+
+- `quiz` : compléter `QuizPersistenceAdapterArrowContractTest`, ajouter `QuizEnrichmentTransactionIntegrationTest` avec les vrais agrégats JDBC. Suspendre avant commit : une seconde connexion et le livreur ne voient aucune intention. Injecter une faute après chaque insert et au commit : ni agrégat, ni enfant, ni intention ; l’erreur est traduite hors transaction. Commit nominal → une intention avec sélection distincte ; arrêter avant livraison puis redémarrer. Rejet de validation, sélection abandonnée, aperçu, consultation et seed CLI → zéro intention de cette feature.
+- `server` : `QuizEnrichmentFlowIntegrationTest`, composition réelle et utilisateur authentifié. Bloquer les réponses GBIF par une barrière et vérifier le **201** et le corps habituel avant libération ; refaire avec workers arrêtés, compte absent et transport défaillant. Vérifier consultation, visibilité, épingles, absence de champ d’import. Comparer opération `createQuiz`, réponses et schémas référencés de l’OpenAPI produite au témoin avant changement et à `sdk/specs/api-docs.json` ; conserver `QuizContractDriftTest`. Aucun diff SDK/mobile attendu.
+- Démarrer en profil CLI et vérifier zéro prise de bail. Dans `quiz` et `observation`, déclarer `.incoming("in.scheduling")` dans `DependencyRuleTests`, préserver confinement du registre à `adapter.out.module`/`config`, indépendance des adapters et des ports. Vérifier que le livreur ne dépend que du contrat publié et que les pilotes ne connaissent pas le JDBC.
+
+## Couverture et regroupement — US1/2, FR-002/003/004/005/009, SC-001/003/006
+
+Dans `observation`, `SpeciesCoverageTest` et `EnrichmentStoreIntegrationTest` : mesurer sur le store réel selon [le modèle](data-model.md). Pl@ntNet + iNaturalist, média interdit, `UNKNOWN` historique, observation sans photo, exact = espèce, variété, genre, famille, clé absente. Une observation contenant trois photos distinctes et une URL répétée vaut **1/3** ; deux occurrences distinctes partageant la même URL comptent **1 média chacune** (identité couple occurrence + URL, sauf connaissance contraire du store). Aucun descendant transmis comme sélection ne déclenche un lot pour son ancêtre.
+
+| Fixture | Résultat attendu |
+|---|---|
+| O=0, 99, 100, 101 ; M=O ; rapide retenue par barrière | Seuil 100 : lot 0 et 99 ; seuil 101 : aussi 100. Aucune prise du 101. |
+| O/M=12/12, seuil 100 | Rapide et lot ; la voie rapide ne se substitue pas au lot. |
+| O/M=12/12, seuil 10 | Rapide seule, gain maximal 8, aucun lot. |
+| O/M=10/20, seuil 100 | Lot seul, zéro GET rapide. |
+| O/M=30/30, seuil 100 | Lot seul, zéro GET rapide (exemple de lot seul cohérent). |
+| Seuil 15, O/M=12/12 puis 20/20 avant gel | Relecture au gel : espèce retirée. Si une demande est déjà partie, aucun changement de corps. |
+| Seuil 101, cible 25, O=30 | Éligible au lot malgré la cible plus basse. Cible atteinte après import ; ingestion non plafonnée. Zéro et valeurs négatives de chaque propriété refusés indépendamment, seuil sans plancher 20. |
+| Espèce seule > 100 000 paramètres ou > 3 M lignes | `OVERSIZE` interne observable ; aucun POST supplémentaire, aucune boucle, voie rapide inchangée, espèce jamais comptée importée. |
+
+Deux créations valides à 30 s d’intervalle avec espèces candidates `{A,B}` et `{B,C}` plus témoins couverts : après 60 s un POST pour `{A,B,C}`. À l’instant suivant, `{B,D}` → seulement D dans le prochain lot. Ajouter une espèce sous le seuil déjà couverte par une demande active ou récente : elle est absente du nouveau corps, n’est pas redemandée et reste rattachée à sa demande, sans omission des autres candidates à soumettre. Refaire avec deux connexions concurrentes, ACK perdu, réception dupliquée, bail expiré et réveil tardif du premier worker : un seul envoi, aucune écriture du jeton périmé. Vérifier les gardes par résultat à 30 j (succès, partiel, vide) et 1 h (échec certain) juste avant et à l’échéance, sans remise en file spontanée ; seule une nouvelle création redemande après échéance. Un succès d’aperçu `009` ne vaut pas succès du lot.
+
+## Recherche et indépendance — US3, FR-006/008/009, SC-004/005/006
+
+Avec 12/12 au seuil 100, placer l’espèce sous garde récente, puis refaire avec une réservation `UNCERTAIN` : elle demeure candidate FR-002 ; aucun nouveau POST, mais Search peut apporter jusqu’à huit nouveaux médias, sans influencer le maintien de la garde de lot.
+
+Compléter `GbifOccurrenceClientAdapterTest`, `PacedGbifOccurrenceClientTest`, ajouter `FillQuizMediaUseCaseTest`. Vérifier [les paramètres](contracts/gbif.md) et les bornes, puis :
+
+- M=0, 20 photos sur 20 observations → 20 malgré le plafond historique de 10 ; M=12 → 8 nouveaux médias au maximum ; M=19 + une observation à trois photos → 20 ; M=20 ou 25 → zéro GET rapide. Page entièrement filtrée, doublons sur plusieurs pages puis gain après la troisième ; vérifier offsets bruts, fin pauvre, limite technique et 429 sans relance.
+- Maintenir le POST ou le flux DWCA bloqué : observer les images rapides dans les lectures avant libération. Inverser les barrières : Search lent ou suspendu, lot finalisé et visible. Répondre ensuite avec une page obsolète, vérifier absence d’écrasement. Faire concourir les deux voies sur le même `gbif_id`, puis sur des espèces disjointes ; pas de doublon, verrou global ni attente réseau sous transaction. Conserver le fonctionnement du refresh et de l’aperçu existants.
+
+## Lot et reprise — US2, FR-003 à 006, SC-003/004
+
+- Étendre `GbifDownloadAdapterTest` et `GbifDownloadUseCaseTest` : comparer au [JSON de référence](contracts/gbif.md), inclure singleton, doublons, ordre, CLI racine inchangée. Simuler 420/429 avec délai, 400 isolable, compte refusé, dépassement global/espèce, **partition technique sans omission ni doublon, espèce seule indivisible en `OVERSIZE` sans POST supplémentaire ni boucle**, variation du précompte, état inconnu, lien différé, DOI tardif, ZIP incomplet, disque plein, taxon CoL 404 et archive backbone. Vérifier le nombre de POST par groupe, les échéances et la poursuite des autres membres.
+- `ProcessQuizDownloadIntegrationTest` : redémarrer avant POST, après acceptation distante avant sauvegarde de la clé, pendant `RUNNING`, après `SUCCEEDED`, puis après un bloc commité. En soumission incertaine simuler 0, 1, 2 rapprochements : seul l’unique vérifié autorise le rattachement ; à 0 ou 2, une absence dans l’historique ne vaut pas preuve d’absence, le renvoi ambigu reste bloqué par défaut, les réservations sont conservées, aucun second POST ni réarmement aveugle ; une levée par opérateur exige une preuve positive et une décision tracée. Même clé après perte du fichier, refus de reprise sur empreinte divergente. Vérifier purge `.part` et ZIP, conservation DOI et attribution.
+- Étendre `DwcaImportIntegrationTest` : archive avec plusieurs membres, répétition d’un GBIF ID à cheval sur deux blocs, source étrangère, variété, date invalide, son, vidéo, URL invalide, licence média interdite sur occurrence autorisée et crédits de repli. Injecter un échec au deuxième bloc d’une espèce et terminer les autres. Rejouer : mêmes IDs d’observation épinglés, crédits et provenance, aucune URL dupliquée par occurrence, compteurs identiques à un import sans interruption. Contrôler les candidates sans confondre candidate à soumettre et première image rendue.
+- Mesurer séparément : 990 locales + 15 nouvelles (seuil de test 1 001) → 1 005, atteint ; 32 exploitables nouvelles sur base vide → partiel, déficit 968 ; zéro ligne → vide ; toutes rejetées → vide avec source non nulle ; 32 connues seulement → partiel sans gain ; 8 déjà ajoutées par Search sur 32 exploitables → 24 ajouts du lot, 32 locales. Une cible déjà satisfaite par la voie rapide avec un import de lot vide reste **`EMPTY` pour le lot**, la couverture locale étant satisfaite séparément. Une licence d’occurrence admise avec média interdit reste rejetée ; une licence hors des trois filtres du POST n’est pas demandée, sans élargir ni restreindre la validation média/occurrence existante. Un import interrompu reste en reprise ou en échec, pas en succès. Vérifier compteurs par espèce et non somme d’archive.
+- Sur base jetable, migration depuis le schéma précédent puis retour arrière après drainage selon [data-model.md](data-model.md) ; vérifier intégrité des quiz, médias et historiques existants.
+
+Pour le cas `UNCERTAIN`, vérifier aussi l’intervention sur faux transport : historique vide seul ou ancienne tentative encore en vol → ni réarmement ni POST, même après expiration des fenêtres ordinaires ; preuve positive suffisante qu’aucune demande n’a été créée et émetteurs précédents neutralisés → seul l’opérateur peut autoriser le réarmement, avec preuve, décision et acteur tracés. L’association d’une clé unique vérifiée ne provoque jamais un POST supplémentaire.
