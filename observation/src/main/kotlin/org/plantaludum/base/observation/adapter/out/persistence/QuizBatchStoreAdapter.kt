@@ -127,7 +127,7 @@ internal class QuizBatchStoreAdapter(
             lockBatchCoordinator(jdbc)
             claim(
                 """
-                state = 'IMPORTING' OR (state = 'READY_TO_SAVE'
+                state IN ('IMPORTING', 'DIAGNOSING') OR (state = 'READY_TO_SAVE'
                   AND NOT EXISTS (SELECT FROM gbif_batch WHERE state = 'IMPORTING'))
                 """.trimIndent(),
                 import = true,
@@ -144,7 +144,7 @@ internal class QuizBatchStoreAdapter(
         )
         UPDATE gbif_batch AS b
         SET lease_token = :token, lease_until = clock_timestamp() + interval '60 seconds',
-            state = CASE WHEN :import THEN 'IMPORTING' ELSE b.state END
+            state = CASE WHEN :import AND b.state = 'READY_TO_SAVE' THEN 'IMPORTING' ELSE b.state END
         FROM item WHERE b.id = item.id
         RETURNING b.*
         """.trimIndent(),
@@ -370,7 +370,7 @@ internal class QuizBatchStoreAdapter(
                      min(import_next_attempt_at) AS resume
               FROM gbif_batch_species WHERE batch_id = :id AND finished_at IS NULL
             )
-            UPDATE gbif_batch SET state = CASE WHEN diagnostics.waiting > 0 THEN 'IMPORTING'
+            UPDATE gbif_batch SET state = CASE WHEN diagnostics.waiting > 0 THEN 'DIAGNOSING'
                 WHEN EXISTS (SELECT FROM species_enrichment WHERE batch_id = :id AND batch_outcome = 'FAILED') THEN 'ARCHIVE_HELD'
                 ELSE 'DONE' END,
               finished_at = CASE WHEN diagnostics.waiting = 0 THEN clock_timestamp() END,

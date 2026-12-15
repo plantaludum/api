@@ -9,6 +9,26 @@ Guide de preuves à produire, pas un compte rendu de tests exécutés. Depuis `a
 - Dans les deux documents, `POST /api/v1/quizzes` porte `createQuiz`, annonce `201` et `400`, et référence transitivement huit schémas. La projection JSON de l’opération complète et des références transitives est identique au SDK versionné (SHA-256 `1975561ad0e847cea84b1a2b7ca603ade05e0e4c3ae587e782d345674c52f389` après tri des clés et indentation de deux espaces). Aucun écart préexistant sur cette projection.
 - Après ajout des workers, `CreateQuizOpenApiContractTest` a reproduit la même projection et le même SHA-256. `OPENAPI_WITNESS=/chemin/local.json` permet de capturer le document du test sans modifier le SDK.
 
+## Preuves ciblées après correction
+
+Sur l’arbre de `1afea52`, Java 21.0.10, Maven 3.9.15, Docker `desktop-linux`,
+`postgres:17-alpine`, GBIF simulé, un ticket `openchamber-heavy` a exécuté :
+
+```bash
+mvn -o -fae -pl server -am \
+  -Dtest=QuizEnrichmentBatchIntegrationTest,QuizEnrichmentFlowIntegrationTest,CreateQuizOpenApiContractTest,QuizPersistenceAdapterArrowContractTest,ObservationPersistenceAdapterArrowContractTest,GbifDownloadAdapterTest,DependencyRuleTests,DwcaImportIntegrationTest,EnrichmentStoreIntegrationTest,QuizEnrichmentMigrationTest,SpeciesCoverageTest \
+  -Dsurefire.failIfNoSpecifiedTests=false clean test
+```
+
+Surefire : **140 tests, 0 échec, 0 erreur, 0 ignoré**. Les preuves comprennent le bail
+outbox sur deux connexions et l’ACK bloqué jusqu’après expiration, le backoff 5–300 s,
+l’admission distincte O/M, l’isolation du singleton `OVERSIZE`, la conservation de la
+réservation après un échec d’une archive à clé connue, et un deuxième bloc en échec
+sans annuler le premier bloc ni retarder l’autre membre. La reprise conserve l’ID et
+les crédits ; la photo déjà interdite ne revient pas. Les barrières web couvrent le
+lot qui aboutit pendant Search et la voie rapide qui atteint 20 pendant le POST.
+L’historique vide ne réarme pas la soumission incertaine.
+
 ## Exécution
 
 Pour chaque commande Maven, demander **un nouveau ticket** par `openchamber-heavy wait "PLANT-66 validation"` avec délai court, attendre l’admission, puis remplacer `TICKET` dans la ligne correspondante par la valeur reçue. Garder la commande au premier plan du shell de claim.

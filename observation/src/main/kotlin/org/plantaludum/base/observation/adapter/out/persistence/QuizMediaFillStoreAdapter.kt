@@ -124,7 +124,9 @@ internal class QuizMediaFillStoreAdapter(
     private fun appendMedia(species: String, record: Observation, maximum: Int): Int {
         val dataset = record.gbifRef.datasetKey ?: return 0
         if (record.speciesTaxonId?.value != species) return 0
-        val images = record.reusableImages().distinctBy { it.url.value }
+        val denied = jdbc.sql("SELECT url FROM quiz_enrichment_media_denial WHERE gbif_id = :gbifId")
+            .param("gbifId", record.gbifRef.gbifId).query { row, _ -> row.getString(1) }.list().toHashSet()
+        val images = record.reusableImages().distinctBy { it.url.value }.filterNot { it.url.value in denied }
         if (images.isEmpty()) return 0
         val datasetId = datasetId(dataset)
         val parentArgs = mapOf("gbifId" to record.gbifRef.gbifId, "species" to species, "dataset" to datasetId)
@@ -143,7 +145,6 @@ internal class QuizMediaFillStoreAdapter(
         val alreadyKnown = jdbc.sql(
             """
             SELECT url FROM observation_media WHERE observation_id = :id
-            UNION SELECT url FROM quiz_enrichment_media_denial WHERE observation_id = :id
             """.trimIndent(),
         )
             .param("id", id).query { row, _ -> row.getString(1) }.list().toHashSet()

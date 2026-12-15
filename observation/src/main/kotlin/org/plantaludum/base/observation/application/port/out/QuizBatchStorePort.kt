@@ -6,7 +6,9 @@ import java.time.Duration
 import java.time.Instant
 import java.util.UUID
 
-internal enum class BatchState { SUBMITTING, UNCERTAIN, POLLING, SUSPENDED, READY_TO_SAVE, IMPORTING, DONE, FAILED, ARCHIVE_HELD, QUOTA }
+internal enum class BatchState {
+    SUBMITTING, UNCERTAIN, POLLING, SUSPENDED, READY_TO_SAVE, IMPORTING, DIAGNOSING, DONE, FAILED, ARCHIVE_HELD, QUOTA,
+}
 
 internal sealed interface SpeciesEstimate {
     data class Count(val value: Long) : SpeciesEstimate

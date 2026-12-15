@@ -181,9 +181,9 @@ internal class ObservationPersistenceAdapter(
                         ) return@execute false
                         val blocked = jdbcClient.sql(
                             """
-                            SELECT url FROM quiz_enrichment_media_denial WHERE observation_id = :id
+                            SELECT url FROM quiz_enrichment_media_denial WHERE gbif_id = :id
                             """.trimIndent(),
-                        ).param("id", before.id.value).query { row, _ -> row.getString(1) }.list().toHashSet()
+                        ).param("id", before.gbifRef.gbifId).query { row, _ -> row.getString(1) }.list().toHashSet()
                         val media = after.media.filter { it.url.value !in blocked || !it.isReusableImage() }
                         if (media.none { it.isReusableImage() }) return@execute false
                         observationRepository.save(after.withMedia(media).toEntity(before.id.value))

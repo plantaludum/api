@@ -202,6 +202,7 @@ internal class ObservationBulkLoader(
                 ON CONFLICT (dataset_key) DO NOTHING
                 """.trimIndent()
             )
+            connection.commit()
             val lastLine = sql.long("SELECT coalesce(max(line), 0) FROM dwca_occurrence")
             var inserted = 0L
             var updated = 0L
@@ -230,6 +231,35 @@ internal class ObservationBulkLoader(
                 sql.execute("TRUNCATE dwca_written")
                 sql.execute(
                     """
+                    SELECT p.id FROM observation p
+                    WHERE p.gbif_id IN (SELECT o.gbif_id FROM dwca_occurrence o WHERE o.line BETWEEN ? AND ?)
+                    ORDER BY p.gbif_id FOR UPDATE
+                    """.trimIndent(),
+                    from, to,
+                )
+                sql.execute(
+                    """
+                    INSERT INTO quiz_enrichment_media_denial(gbif_id,url)
+                    SELECT o.gbif_id,m.url FROM dwca_occurrence o JOIN dwca_media m USING(gbif_id)
+                    WHERE o.line BETWEEN ? AND ? AND coalesce(m.license_type,o.license_type) = 'ALL_RIGHTS_RESERVED'
+                    UNION
+                    SELECT p.gbif_id,m.url FROM observation p JOIN observation_media m ON m.observation_id = p.id
+                    WHERE m.license_type = 'ALL_RIGHTS_RESERVED'
+                      AND p.gbif_id IN (SELECT o.gbif_id FROM dwca_occurrence o WHERE o.line BETWEEN ? AND ?)
+                    ON CONFLICT DO NOTHING
+                    """.trimIndent(),
+                    from, to, from, to,
+                )
+                sql.execute(
+                    """
+                    DELETE FROM observation_media m USING observation p, quiz_enrichment_media_denial denied
+                    WHERE p.id = m.observation_id AND denied.gbif_id = p.gbif_id AND denied.url = m.url
+                      AND p.gbif_id IN (SELECT o.gbif_id FROM dwca_occurrence o WHERE o.line BETWEEN ? AND ?)
+                    """.trimIndent(),
+                    from, to,
+                )
+                sql.execute(
+                    """
                     WITH source AS (
                         SELECT DISTINCT ON (o.gbif_id) o.*, d.id AS dataset_id,
                                coalesce(k1.taxon_key, k2.taxon_key) AS exact_taxon,
@@ -243,6 +273,9 @@ internal class ObservationBulkLoader(
                           AND EXISTS (
                               SELECT 1 FROM dwca_media m
                               WHERE m.gbif_id = o.gbif_id AND coalesce(m.license_type, o.license_type) IN ($licenses)
+                                AND NOT EXISTS (
+                                  SELECT FROM quiz_enrichment_media_denial denied WHERE denied.gbif_id = m.gbif_id AND denied.url = m.url
+                                )
                           )
                         ORDER BY o.gbif_id, o.line DESC
                     ), upserted AS (
@@ -283,7 +316,7 @@ internal class ObservationBulkLoader(
                     ) o ON true
                     WHERE coalesce(m.license_type, o.license_type) IN ($licenses)
                       AND NOT EXISTS (
-                          SELECT FROM quiz_enrichment_media_denial denied WHERE denied.observation_id = w.id AND denied.url = m.url
+                          SELECT FROM quiz_enrichment_media_denial denied WHERE denied.gbif_id = w.gbif_id AND denied.url = m.url
                       )
                     ORDER BY w.id, m.line
                     """.trimIndent()

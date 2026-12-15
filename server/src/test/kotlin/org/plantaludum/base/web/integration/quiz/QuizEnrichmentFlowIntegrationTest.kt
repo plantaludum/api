@@ -61,4 +61,24 @@ class QuizEnrichmentFlowIntegrationTest : BaseWebTest() {
         assertThat(jdbc.queryForObject("SELECT count(*) FROM quiz_enrichment_receipt WHERE quiz_id = ?", Long::class.java, id))
             .isEqualTo(1L)
     }
+
+    @Test
+    fun `a rejected creation leaves neither a quiz nor a durable intent`() {
+        val name = "PLANT-66 invalid fixture"
+        val subject = "quiz-enrichment-invalid"
+        val token = tokenFor(subject, roles = listOf("USER"))
+        val intents = """
+            SELECT quiz_id FROM (
+                SELECT quiz_id FROM quiz_enrichment_outbox UNION SELECT quiz_id FROM quiz_enrichment_receipt
+            ) durable ORDER BY quiz_id
+        """.trimIndent()
+        val before = jdbc.queryForList(intents, String::class.java)
+        post("/api/v1/quizzes", mapOf(
+            "name" to name,
+            "visibility" to "PRIVATE",
+            "species" to listOf(mapOf("taxonId" to "MISSING-A", "observationIds" to emptyList<Long>())),
+        ), token).then().statusCode(400)
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM quiz WHERE name = ?", Long::class.java, name)).isEqualTo(0L)
+        assertThat(jdbc.queryForList(intents, String::class.java)).isEqualTo(before)
+    }
 }

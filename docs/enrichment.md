@@ -432,3 +432,80 @@ de bail valide. Si une vérification ne passe pas, annuler. Ne réutiliser aucun
   et leurs empreintes intacts et ne pas réouvrir les membres aboutis. Effacer les baux et réinitialiser
   la prochaine échéance avec l’horloge PostgreSQL. Ni l’expiration de la garde ni un nouveau quiz
   ne libèrent `ARCHIVE_HELD`.
+
+Pour le cas **clé connue**, après drainage, utiliser cette transaction avec `psql` et les
+variables `batch_id`, `download_key`, `operator_actor` et `operator_proof`. Le diagnostic doit
+expliquer comment la reprise de cette même archive peut réussir (par exemple, volume réparé).
+Le résultat `transitioned` doit valoir 1 ; sinon, le lot ou sa clé ne correspondent pas aux
+préconditions et aucune transition n’est appliquée.
+
+```sql
+\set ON_ERROR_STOP on
+BEGIN;
+SELECT pg_advisory_xact_lock(661000);
+SELECT id FROM gbif_batch WHERE id = :'batch_id'::uuid FOR UPDATE;
+SELECT species_id FROM species_enrichment
+WHERE batch_id = :'batch_id'::uuid ORDER BY species_id FOR UPDATE;
+
+WITH resumed AS (
+  UPDATE gbif_batch
+  SET state = CASE WHEN state = 'SUSPENDED' THEN 'POLLING' ELSE 'READY_TO_SAVE' END,
+      lease_token = NULL, lease_until = NULL, attempts = 0, finished_at = NULL,
+      next_action_at = clock_timestamp(), last_progress_at = clock_timestamp(), error = NULL,
+      operator_decision = 'RESUME_KNOWN_KEY', operator_decided_at = clock_timestamp(),
+      operator_actor = :'operator_actor', operator_proof = :'operator_proof'
+  WHERE id = :'batch_id'::uuid AND download_key = :'download_key'
+    AND state IN ('SUSPENDED', 'ARCHIVE_HELD')
+    AND (lease_until IS NULL OR lease_until <= clock_timestamp())
+    AND length(btrim(:'operator_actor')) > 0 AND length(btrim(:'operator_proof')) > 0
+  RETURNING id
+), opened AS (
+  UPDATE gbif_batch_species m
+  SET outcome = NULL, reason = NULL, finished_at = NULL, import_attempts = 0,
+      import_next_attempt_at = NULL
+  FROM resumed r, species_enrichment s
+  WHERE m.batch_id = r.id AND m.species_id = s.species_id AND s.batch_id = r.id
+    AND m.reason IN ('IMPORT_FAILURE', 'ARCHIVE_MISMATCH', 'LIMIT')
+  RETURNING m.species_id
+)
+SELECT (SELECT count(*) FROM resumed) AS transitioned,
+       (SELECT count(*) FROM opened) AS reopened_members;
+COMMIT;
+```
+
+Cette procédure ne s’applique jamais à une soumission `UNCERTAIN` sans clé.
+
+Pour le réarmement d’une soumission sans clé, les trois étapes de contrôle et de verrouillage
+ci-dessus restent obligatoires. Après vérification humaine de la preuve positive et de la
+neutralisation, utiliser la même transaction avec le CTE suivant à la place du CTE `resumed`.
+Renseigner `neutralization_record` avec la référence du constat de neutralisation. Contrôler
+`transitioned=1` et le nombre de membres avant `COMMIT`. L’absence de résultat dans GBIF ne
+permet jamais d’exécuter cette transaction.
+
+```sql
+WITH closed AS (
+  UPDATE gbif_batch
+  SET state = 'FAILED', finished_at = clock_timestamp(), lease_token = NULL, lease_until = NULL,
+      error = 'OPERATOR_PROVEN_ABSENT', operator_decision = 'REARM_PROVEN_ABSENT',
+      operator_decided_at = clock_timestamp(), operator_actor = :'operator_actor',
+      operator_proof = concat(:'operator_proof', E'\n', :'neutralization_record')
+  WHERE id = :'batch_id'::uuid AND state = 'UNCERTAIN' AND download_key IS NULL
+    AND (lease_until IS NULL OR lease_until <= clock_timestamp())
+    AND length(btrim(:'operator_actor')) > 0 AND length(btrim(:'operator_proof')) > 0
+    AND length(btrim(:'neutralization_record')) > 0
+  RETURNING id
+), ended AS (
+  UPDATE gbif_batch_species m
+  SET outcome = 'FAILED', reason = 'OPERATOR_PROVEN_ABSENT', finished_at = clock_timestamp()
+  FROM closed c WHERE m.batch_id = c.id AND m.finished_at IS NULL
+  RETURNING m.batch_id, m.species_id
+), queued AS (
+  UPDATE species_enrichment s
+  SET batch_id = NULL, batch_waiting_since = clock_timestamp(), batch_estimate_after = NULL
+  FROM ended e WHERE s.batch_id = e.batch_id AND s.species_id = e.species_id
+  RETURNING s.species_id
+)
+SELECT (SELECT count(*) FROM closed) AS transitioned,
+       (SELECT count(*) FROM ended) AS closed_members,
+       (SELECT count(*) FROM queued) AS queued_members;
+```

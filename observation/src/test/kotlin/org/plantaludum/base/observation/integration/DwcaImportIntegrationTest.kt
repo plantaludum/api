@@ -152,8 +152,8 @@ class DwcaImportIntegrationTest {
     val store = QuizBatchStoreAdapter(JdbcClient.create(dataSource), JdbcTransactionManager(dataSource), 100, 1_000, 3_000_000)
     val dataset = "50c9509d-22c7-4a22-a47d-8c48425ef4a7"
     val zip = dir.resolve("quiz.zip")
-    val occurrences = (1L..502L).map { id ->
-      occurrence(id, if (id == 502L) "SP2" else "VAR1")
+    val occurrences = (1L..503L).map { id ->
+      occurrence(id, if (id >= 502L) "SP2" else "VAR1")
         .replace("7a3679ef-5582-4aaa-81f0-8c2545cafc81", dataset) + "\tPRESENT"
     }
     ZipOutputStream(Files.newOutputStream(zip)).use { output ->
@@ -163,6 +163,7 @@ class DwcaImportIntegrationTest {
       output.putNextEntry(ZipEntry("multimedia.txt"))
       val mediaRows = (2L..502L).map { media(it) } + listOf(
         media(1, license = CC_BY, creator = ""), media(1, n = 2, license = CC_BY),
+        media(503, license = "All rights reserved"),
       )
       output.write((listOf(MEDIA_HEADER) + mediaRows).joinToString("\n").toByteArray())
       output.closeEntry()
@@ -207,7 +208,9 @@ class DwcaImportIntegrationTest {
     assertThat(value("SELECT outcome FROM gbif_batch_species WHERE batch_id = ? AND species_id='SP2'", batch)).isEqualTo("PARTIAL")
     assertThat(count("SELECT count(*) FROM observation WHERE gbif_id = 501")).isEqualTo(0L)
     assertThat(value("SELECT license_rights_holder FROM observation_media WHERE observation_id = ?", pinned)).isEqualTo("Known credit")
-    assertThat(count("SELECT count(*) FROM quiz_enrichment_media_denial WHERE observation_id = ?", pinned)).isEqualTo(1L)
+    assertThat(count("SELECT count(*) FROM quiz_enrichment_media_denial WHERE gbif_id = 1")).isEqualTo(1L)
+    assertThat(count("SELECT count(*) FROM quiz_enrichment_media_denial WHERE gbif_id = 503")).isEqualTo(1L)
+    assertThat(count("SELECT count(*) FROM observation WHERE gbif_id = 503")).isEqualTo(0L)
     jdbc.update("UPDATE gbif_batch_species SET import_next_attempt_at = clock_timestamp() WHERE batch_id = ? AND species_id = 'SP1'", batch)
     jdbc.update("UPDATE gbif_batch SET next_action_at = clock_timestamp() WHERE id = ?", batch)
     val resumed = requireNotNull(store.claimImport())

@@ -43,7 +43,7 @@ internal class ProcessQuizDownloadUseCase(
                 BatchState.UNCERTAIN -> reconcile(lease)
                 BatchState.POLLING, BatchState.DONE -> poll(lease)
                 BatchState.SUSPENDED, BatchState.READY_TO_SAVE, BatchState.IMPORTING, BatchState.FAILED,
-                BatchState.ARCHIVE_HELD, BatchState.QUOTA ->
+                BatchState.ARCHIVE_HELD, BatchState.DIAGNOSING, BatchState.QUOTA ->
                     error("Invalid GBIF batch state for remote processing: ${lease.state}")
             }
         }

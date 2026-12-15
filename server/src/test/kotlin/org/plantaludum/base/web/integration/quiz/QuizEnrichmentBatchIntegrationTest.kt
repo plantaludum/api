@@ -272,6 +272,16 @@ class QuizEnrichmentBatchIntegrationTest : BaseWebTest() {
         jdbc.update("UPDATE species_enrichment SET batch_waiting_since = clock_timestamp() - interval '61 seconds' WHERE species_id = 'FAST1'")
         try {
             assertThat(downloadBlocked.await(8, TimeUnit.SECONDS)).isTrue()
+            val token = tokenFor("quiz-while-post-blocked", roles = listOf("USER"))
+            val payload = mapOf(
+                "name" to "Quiz pendant le téléchargement",
+                "visibility" to "PRIVATE",
+                "species" to listOf("FAST1", "MISSING1", "MISSING2", "MISSING3").map {
+                    mapOf("taxonId" to it, "observationIds" to emptyList<Long>())
+                },
+            )
+            post("/api/v1/quizzes", payload, token).then().statusCode(201)
+            assertThat(releaseDownload.count).isEqualTo(1L)
             val firstQuery = fastOffsets.poll(8, TimeUnit.SECONDS).orEmpty()
             val secondQuery = fastOffsets.poll(8, TimeUnit.SECONDS).orEmpty()
             assertThat(firstQuery.contains("offset=0") && secondQuery.contains("offset=1")).isTrue()

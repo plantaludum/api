@@ -75,7 +75,12 @@ internal class DwcaZipReader(private val maxExpandedBytes: Long = 50L * 1024 * 1
             if (entries.map { it.name }.toSet().size != entries.size || entries.none { it.name == OCCURRENCE_ENTRY }) {
                 return Either.Left(DownloadFailure(DownloadProblem.INVALID_ARCHIVE))
             }
+            val disk = Files.getFileStore(zip)
+            if (disk.usableSpace < entries.sumOf { it.size.coerceAtLeast(0) }) {
+                return Either.Left(DownloadFailure(DownloadProblem.UNAVAILABLE))
+            }
             var expanded = 0L
+            var nextSpaceCheck = SPACE_CHECK_STEP
             for (entry in entries) {
                 val crc = CRC32()
                 var rows = 0L
@@ -90,6 +95,10 @@ internal class DwcaZipReader(private val maxExpandedBytes: Long = 50L * 1024 * 1
                             if (n < 0) break
                             expanded += n
                             if (expanded > maxExpandedBytes) return Either.Left(DownloadFailure(DownloadProblem.OVERSIZE))
+                            if (expanded >= nextSpaceCheck) {
+                                if (disk.usableSpace < buffer.size) return Either.Left(DownloadFailure(DownloadProblem.UNAVAILABLE))
+                                nextSpaceCheck += SPACE_CHECK_STEP
+                            }
                             rowLimit@ for (i in 0 until n) {
                                 if (buffer[i] == 10.toByte()) {
                                     lineBytes = 0
@@ -174,6 +183,7 @@ internal class DwcaZipReader(private val maxExpandedBytes: Long = 50L * 1024 * 1
         const val OCCURRENCE_ENTRY = "occurrence.txt"
         const val MULTIMEDIA_ENTRY = "multimedia.txt"
         const val MAX_LINE_BYTES = 1024 * 1024
+        const val SPACE_CHECK_STEP = 64L * 1024 * 1024
         val QUIZ_OCCURRENCE_HEADERS = setOf("gbifID", "datasetKey", "eventDate", "occurrenceStatus", "license")
     }
 }
