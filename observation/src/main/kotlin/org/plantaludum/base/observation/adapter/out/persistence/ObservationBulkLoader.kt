@@ -85,7 +85,9 @@ internal class ObservationBulkLoader(
                     "CREATE TEMP TABLE dwca_media (line BIGINT, gbif_id BIGINT, url TEXT, license_type VARCHAR(30), rights_holder TEXT, created_date DATE)"
                 )
                 statement.execute("CREATE TEMP TABLE dwca_taxon (taxon_key VARCHAR(64) PRIMARY KEY, species_key VARCHAR(32))")
-                statement.execute("CREATE TEMP TABLE dwca_written (id BIGINT, gbif_id BIGINT, inserted BOOLEAN, species_taxon_id VARCHAR(32))")
+                statement.execute(
+                    "CREATE TEMP TABLE dwca_written (id BIGINT, gbif_id BIGINT, inserted BOOLEAN, species_taxon_id VARCHAR(32), source_license VARCHAR(30))",
+                )
             }
         }
 
@@ -231,6 +233,13 @@ internal class ObservationBulkLoader(
                 sql.execute("TRUNCATE dwca_written")
                 sql.execute(
                     """
+                    SELECT pg_advisory_xact_lock(-locked.gbif_id)
+                    FROM (SELECT DISTINCT gbif_id FROM dwca_occurrence WHERE line BETWEEN ? AND ? ORDER BY gbif_id) locked
+                    """.trimIndent(),
+                    from, to,
+                )
+                sql.execute(
+                    """
                     SELECT p.id FROM observation p
                     WHERE p.gbif_id IN (SELECT o.gbif_id FROM dwca_occurrence o WHERE o.line BETWEEN ? AND ?)
                     ORDER BY p.gbif_id FOR UPDATE
@@ -270,20 +279,19 @@ internal class ObservationBulkLoader(
                         LEFT JOIN gbif_observation_dataset d ON d.dataset_key = o.dataset_key
                         WHERE o.line BETWEEN ? AND ?
                           AND (k1.taxon_key IS NOT NULL OR k2.taxon_key IS NOT NULL)
-                          AND EXISTS (
-                              SELECT 1 FROM dwca_media m
-                              WHERE m.gbif_id = o.gbif_id AND coalesce(m.license_type, o.license_type) IN ($licenses)
-                                AND NOT EXISTS (
-                                  SELECT FROM quiz_enrichment_media_denial denied WHERE denied.gbif_id = m.gbif_id AND denied.url = m.url
-                                )
-                          )
                         ORDER BY o.gbif_id, o.line DESC
                     ), upserted AS (
                         INSERT INTO observation (taxon_id, species_taxon_id, gbif_id, dataset_id, event_date, event_time, recorded_by,
                                                  decimal_latitude, decimal_longitude, country_code, locality, institution_code, source_url)
                         SELECT exact_taxon, species, gbif_id, dataset_id, event_date, event_time, recorded_by,
                                decimal_latitude, decimal_longitude, country_code, locality, institution_code, source_url
-                        FROM source ORDER BY gbif_id
+                        FROM source s WHERE EXISTS (
+                            SELECT FROM dwca_media m WHERE m.gbif_id = s.gbif_id
+                              AND coalesce(m.license_type,s.license_type) IN ($licenses)
+                              AND NOT EXISTS (
+                                SELECT FROM quiz_enrichment_media_denial denied WHERE denied.gbif_id = m.gbif_id AND denied.url = m.url
+                              )
+                        ) ORDER BY gbif_id
                         ON CONFLICT (gbif_id) DO UPDATE SET
                             taxon_id = excluded.taxon_id,
                             species_taxon_id = excluded.species_taxon_id,
@@ -299,7 +307,8 @@ internal class ObservationBulkLoader(
                             source_url = excluded.source_url
                         RETURNING id, gbif_id, (xmax = 0) AS inserted, species_taxon_id
                     )
-                    INSERT INTO dwca_written SELECT id, gbif_id, inserted, species_taxon_id FROM upserted
+                    INSERT INTO dwca_written
+                    SELECT u.id, u.gbif_id, u.inserted, u.species_taxon_id, s.license_type FROM upserted u JOIN source s USING(gbif_id)
                     """.trimIndent(),
                     from, to,
                 )
@@ -308,13 +317,10 @@ internal class ObservationBulkLoader(
                 mediaWritten += sql.update(
                     """
                     INSERT INTO observation_media (observation_id, type, url, license_type, license_rights_holder, created_date)
-                    SELECT w.id, 'STILL_IMAGE', m.url, coalesce(m.license_type, o.license_type), m.rights_holder, m.created_date
+                    SELECT w.id, 'STILL_IMAGE', m.url, coalesce(m.license_type, w.source_license), m.rights_holder, m.created_date
                     FROM dwca_written w
                     JOIN dwca_media m ON m.gbif_id = w.gbif_id
-                    JOIN LATERAL (
-                        SELECT license_type FROM dwca_occurrence x WHERE x.gbif_id = w.gbif_id ORDER BY x.line DESC LIMIT 1
-                    ) o ON true
-                    WHERE coalesce(m.license_type, o.license_type) IN ($licenses)
+                    WHERE coalesce(m.license_type, w.source_license) IN ($licenses)
                       AND NOT EXISTS (
                           SELECT FROM quiz_enrichment_media_denial denied WHERE denied.gbif_id = w.gbif_id AND denied.url = m.url
                       )

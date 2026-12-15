@@ -40,6 +40,7 @@ internal interface QuizBatchStorePort {
     suspend fun freeze(estimates: Map<String, SpeciesEstimate>, fingerprint: (List<String>) -> String): BatchLease?
     suspend fun claimRemote(): BatchLease?
     suspend fun claimImport(): BatchLease?
+    suspend fun claimDiagnostics(): BatchLease?
     suspend fun renew(lease: BatchLease): Boolean
     suspend fun owned(lease: BatchLease): Boolean
     suspend fun attach(lease: BatchLease, key: String)

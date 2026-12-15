@@ -224,6 +224,9 @@ internal class QuizDwcaMerger(private val connection: Connection) {
 
     private fun mergeBlock(lease: BatchLease, species: String, last: Long, through: Long) {
         val block = mapOf("species" to species, "last" to last, "through" to through)
+        lockOccurrenceIds(jdbc, jdbc.sql(
+            "SELECT gbif_id FROM dwca_quiz_occurrence WHERE member = :species AND gbif_id > :last AND gbif_id <= :through",
+        ).params(block).query { row, _ -> row.getLong(1) }.list())
         jdbc.sql(
             """
             SELECT o.id FROM dwca_quiz_occurrence q JOIN observation o USING(gbif_id)
@@ -285,7 +288,7 @@ internal class QuizDwcaMerger(private val connection: Connection) {
                 AND coalesce(observation.species_taxon_id, observation.taxon_id) = excluded.species_taxon_id
               RETURNING id, gbif_id, (xmax = 0) AS inserted, species_taxon_id
             )
-            INSERT INTO dwca_written SELECT id, gbif_id, inserted, species_taxon_id FROM upserted
+            INSERT INTO dwca_written(id,gbif_id,inserted,species_taxon_id) SELECT id, gbif_id, inserted, species_taxon_id FROM upserted
             """.trimIndent(),
         ).params(block).update()
         jdbc.sql(

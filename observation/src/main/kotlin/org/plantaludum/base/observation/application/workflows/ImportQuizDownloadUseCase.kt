@@ -36,17 +36,23 @@ internal class ImportQuizDownloadUseCase(
         return true
     }
 
-    private suspend fun import(lease: BatchLease) {
-        for (species in store.pendingDiagnostics(lease)) {
-            when (val verified = gbif.diagnose(filter.copy(selection = GbifTaxonSelection.Species(listOf(species))))) {
-                is Either.Left -> store.postponeDiagnostic(
-                    lease, species, Duration.ofMinutes(5).coerceAtLeast(verified.value.retryAfter ?: Duration.ZERO),
-                )
-                is Either.Right -> store.finishDiagnostic(lease, species, verified.value)
+    suspend fun diagnoseNext(): Boolean {
+        val lease = store.claimDiagnostics() ?: return false
+        keepBatchLease(store, lease) {
+            for (species in store.pendingDiagnostics(lease)) {
+                when (val verified = gbif.diagnose(filter.copy(selection = GbifTaxonSelection.Species(listOf(species))))) {
+                    is Either.Left -> store.postponeDiagnostic(
+                        lease, species, Duration.ofMinutes(5).coerceAtLeast(verified.value.retryAfter ?: Duration.ZERO),
+                    )
+                    is Either.Right -> store.finishDiagnostic(lease, species, verified.value)
+                }
             }
+            store.finishOrAwaitDiagnostics(lease)
         }
-        if (store.finishOrAwaitDiagnostics(lease)) return
+        return true
+    }
 
+    private suspend fun import(lease: BatchLease) {
         val saved = workspace.find(lease)?.let { Either.Right(it) } ?: download(lease)
         val archive = when (saved) {
             is Either.Left -> return handleFailure(lease, saved.value)

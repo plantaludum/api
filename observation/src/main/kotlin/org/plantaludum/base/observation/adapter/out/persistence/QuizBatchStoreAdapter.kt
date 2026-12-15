@@ -127,12 +127,16 @@ internal class QuizBatchStoreAdapter(
             lockBatchCoordinator(jdbc)
             claim(
                 """
-                state IN ('IMPORTING', 'DIAGNOSING') OR (state = 'READY_TO_SAVE'
+                state = 'IMPORTING' OR (state = 'READY_TO_SAVE'
                   AND NOT EXISTS (SELECT FROM gbif_batch WHERE state = 'IMPORTING'))
                 """.trimIndent(),
                 import = true,
             )
         }
+    }
+
+    override suspend fun claimDiagnostics(): BatchLease? = withContextIO {
+        claim("state = 'DIAGNOSING'", import = false)
     }
 
     private fun claim(stateCondition: String, import: Boolean): BatchLease? = jdbc.sql(

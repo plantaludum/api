@@ -89,6 +89,7 @@ internal class QuizMediaFillStoreAdapter(
             }
             val missing = (SpeciesCoverage.FAST_MEDIA_TARGET - initial.media).coerceAtLeast(0).toInt()
             var inserted = 0
+            if (missing > 0) lockOccurrenceIds(jdbc, page.observations.map { it.gbifRef.gbifId })
             for (record in page.observations) {
                 if (inserted == missing) break
                 inserted += appendMedia(lease.species, record, missing - inserted)
@@ -213,4 +214,15 @@ internal class QuizMediaFillStoreAdapter(
         const val SEARCH_CAP = 100_000
         const val OWNED = "species_id = :species AND fast_lease_token = :token AND fast_lease_until > clock_timestamp()"
     }
+}
+
+internal fun lockOccurrenceIds(jdbc: JdbcClient, ids: List<Long>) {
+    if (ids.isEmpty()) return
+    jdbc.sql(
+        """
+        SELECT pg_advisory_xact_lock(-locked.gbif_id)
+        FROM (SELECT DISTINCT unnest(CAST(:ids AS bigint[])) AS gbif_id ORDER BY gbif_id) locked
+        """.trimIndent(),
+    ).param("ids", org.springframework.jdbc.support.SqlArrayValue("bigint", *ids.toTypedArray()))
+        .query { _, _ -> Unit }.list()
 }

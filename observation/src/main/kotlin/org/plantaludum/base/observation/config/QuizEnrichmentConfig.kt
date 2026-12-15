@@ -96,6 +96,7 @@ internal class ObservationQuizEnrichmentWorkersConfig {
         return QuizEnrichmentScheduler(listOf(
             QuizEnrichmentScheduler.Lane("batch", 5_000, remote),
             QuizEnrichmentScheduler.Lane("archive", 5_000, importer),
+            QuizEnrichmentScheduler.Lane("archive-diagnostic", 5_000, RunQuizEnrichment(importer::diagnoseNext)),
             QuizEnrichmentScheduler.Lane("fast", 1_000, FillQuizMediaUseCase(fastStore, occurrenceSearch, taxa)),
             QuizEnrichmentScheduler.Lane("archive-retention", 300_000, RunQuizEnrichment {
                 workspace.purge(store::mayPurgeArchive)

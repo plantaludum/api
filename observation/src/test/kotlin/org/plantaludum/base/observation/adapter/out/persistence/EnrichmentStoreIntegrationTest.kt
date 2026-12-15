@@ -3,7 +3,11 @@ package org.plantaludum.base.observation.adapter.out.persistence
 import assertk.assertThat
 import assertk.assertions.isEqualTo
 import assertk.assertions.isTrue
+import arrow.core.raise.either
+import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import liquibase.Contexts
 import liquibase.Liquibase
 import liquibase.database.DatabaseFactory
@@ -12,15 +16,25 @@ import liquibase.resource.ClassLoaderResourceAccessor
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.plantaludum.base.observation.application.port.out.SpeciesEstimate
+import org.plantaludum.base.observation.application.port.out.RawOccurrencePage
+import org.plantaludum.base.observation.domain.CachedObservation
 import org.plantaludum.base.observation.domain.EnrichmentOutcome
 import org.plantaludum.base.observation.domain.EnrichmentReason
 import org.plantaludum.base.observation.domain.SpeciesCoverage
+import org.plantaludum.base.observation.domain.GbifReference
+import org.plantaludum.base.observation.domain.License
+import org.plantaludum.base.observation.domain.LicenseType
+import org.plantaludum.base.observation.domain.Location
+import org.plantaludum.base.observation.domain.MediaItem
+import org.plantaludum.base.observation.domain.MediaType
+import org.plantaludum.common.types.ValidationErrors
 import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.jdbc.core.simple.JdbcClient
 import org.springframework.jdbc.datasource.DriverManagerDataSource
 import org.springframework.jdbc.support.JdbcTransactionManager
 import org.testcontainers.containers.PostgreSQLContainer
 import java.util.UUID
+import java.time.LocalDate
 
 class EnrichmentStoreIntegrationTest {
     companion object {
@@ -112,5 +126,43 @@ class EnrichmentStoreIntegrationTest {
         assertThat(jdbc.queryForObject("SELECT batch_id FROM species_enrichment WHERE species_id='SP'", UUID::class.java))
             .isEqualTo(id)
         assertThat(store.waiting()).isEqualTo(emptyList())
+    }
+
+    @Test
+    fun `a fast response cannot publish a denial committed by another writer while it waits for the occurrence`() = runBlocking {
+        assertThat(receiver.accept("quiz-denied", listOf("SP"), observationThreshold = 100).isRight()).isTrue()
+        val fastStore = QuizMediaFillStoreAdapter(client, manager)
+        val lease = requireNotNull(fastStore.claim())
+        val url = "https://example.test/denied.jpg"
+        val incoming = either<ValidationErrors, CachedObservation> {
+            CachedObservation.of(
+                id = 0, taxonId = "SP", speciesTaxonId = "SP",
+                gbifRef = GbifReference.of(44, "50c9509d-22c7-4a22-a47d-8c48425ef4a7"),
+                eventDate = LocalDate.of(2025, 1, 1), location = Location(),
+                media = listOf(MediaItem.of(0, "SP", MediaType.STILL_IMAGE, url, License(LicenseType.CC_BY))),
+            )
+        }.getOrNull()!!
+        dataSource.connection.use { writer ->
+            writer.autoCommit = false
+            writer.createStatement().use { it.execute("SELECT pg_advisory_xact_lock(-44::bigint)") }
+            writer.prepareStatement("INSERT INTO quiz_enrichment_media_denial(gbif_id,url) VALUES (44,?)").use {
+                it.setString(1, url)
+                it.executeUpdate()
+            }
+            val applying = async { fastStore.apply(lease, RawOccurrencePage(listOf(incoming), 1, true)) }
+            try {
+                withTimeout(3_000) {
+                    while (jdbc.queryForObject(
+                        "SELECT EXISTS(SELECT FROM pg_locks WHERE locktype = 'advisory' AND NOT granted)", Boolean::class.java,
+                    ) != true) delay(10)
+                }
+            } finally {
+                writer.commit()
+            }
+            applying.await()
+        }
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM observation WHERE gbif_id = 44", Long::class.java)).isEqualTo(0L)
+        assertThat(jdbc.queryForObject("SELECT fast_state FROM species_enrichment WHERE species_id = 'SP'", String::class.java))
+            .isEqualTo("EXHAUSTED")
     }
 }

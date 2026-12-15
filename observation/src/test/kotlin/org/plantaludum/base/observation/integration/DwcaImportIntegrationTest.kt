@@ -203,8 +203,8 @@ class DwcaImportIntegrationTest {
       jdbc.execute("DROP TRIGGER quiz_second_block_failure ON observation")
       jdbc.execute("DROP FUNCTION quiz_second_block_failure()")
     }
-    val checkpoint = "SELECT last_gbif_id || ':' || added_count || ':' || written_media FROM gbif_batch_species WHERE batch_id = ? AND species_id='SP1'"
-    assertThat(value(checkpoint, batch)).isEqualTo("500:499:500")
+    val checkpoint = "SELECT last_gbif_id || ':' || importable_count || ':' || added_count || ':' || written_media FROM gbif_batch_species WHERE batch_id = ? AND species_id='SP1'"
+    assertThat(value(checkpoint, batch)).isEqualTo("500:500:499:500")
     assertThat(value("SELECT outcome FROM gbif_batch_species WHERE batch_id = ? AND species_id='SP2'", batch)).isEqualTo("PARTIAL")
     assertThat(count("SELECT count(*) FROM observation WHERE gbif_id = 501")).isEqualTo(0L)
     assertThat(value("SELECT license_rights_holder FROM observation_media WHERE observation_id = ?", pinned)).isEqualTo("Known credit")
@@ -216,7 +216,7 @@ class DwcaImportIntegrationTest {
     val resumed = requireNotNull(store.claimImport())
     assertThat(first.token == resumed.token).isEqualTo(false)
     assertThat(useCase().importQuizBatch(resumed, dataset, unpacked, source).isRight()).isTrue()
-    assertThat(value(checkpoint, batch)).isEqualTo("501:500:501")
+    assertThat(value(checkpoint, batch)).isEqualTo("501:501:500:501")
     assertThat(count("SELECT id FROM observation WHERE gbif_id = 1")).isEqualTo(pinned)
     assertThat(value("SELECT state FROM gbif_batch WHERE id = ?", batch)).isEqualTo("DONE")
   }

@@ -145,9 +145,16 @@ internal class ObservationPersistenceAdapter(
     override suspend fun saveAll(observations: List<Observation>): Either<WorkflowError, List<Observation>> = withContextIO {
         either {
             ensureDisplayableMedia(observations).bind()
-            observations.map { observation ->
-                val saved = workflowBoundary { observationRepository.save(observation.toEntity()) }
-                saved.toDomain().bind()
+            observations.mapNotNull { observation ->
+                val saved = workflowBoundary {
+                    transaction.execute {
+                        lockOccurrenceIds(jdbcClient, listOf(observation.gbifRef.gbifId))
+                        val allowed = excludeDeniedMedia(observation)
+                        if (!allowed.hasUsableMedia()) return@execute null
+                        observationRepository.save(allowed.toEntity())
+                    }
+                }
+                saved?.toDomain()?.bind()
             }
         }
     }
@@ -179,14 +186,9 @@ internal class ObservationPersistenceAdapter(
                                 media = before.media.map { media -> media.toRecord().copy(id = media.id) }.toSet(),
                             )
                         ) return@execute false
-                        val blocked = jdbcClient.sql(
-                            """
-                            SELECT url FROM quiz_enrichment_media_denial WHERE gbif_id = :id
-                            """.trimIndent(),
-                        ).param("id", before.gbifRef.gbifId).query { row, _ -> row.getString(1) }.list().toHashSet()
-                        val media = after.media.filter { it.url.value !in blocked || !it.isReusableImage() }
-                        if (media.none { it.isReusableImage() }) return@execute false
-                        observationRepository.save(after.withMedia(media).toEntity(before.id.value))
+                        val allowed = excludeDeniedMedia(after)
+                        if (!allowed.hasUsableMedia()) return@execute false
+                        observationRepository.save(allowed.toEntity(before.id.value))
                         jdbcClient.sql("UPDATE species_enrichment SET batch_media_revision = batch_media_revision + 1 WHERE species_id = :species")
                             .param("species", species).update()
                         true
@@ -194,6 +196,12 @@ internal class ObservationPersistenceAdapter(
                 }
             }
         }
+
+    private fun excludeDeniedMedia(observation: Observation): Observation {
+        val blocked = jdbcClient.sql("SELECT url FROM quiz_enrichment_media_denial WHERE gbif_id = :id")
+            .param("id", observation.gbifRef.gbifId).query { row, _ -> row.getString(1) }.list().toHashSet()
+        return observation.withMedia(observation.media.filter { it.url.value !in blocked || !it.isReusableImage() })
+    }
 
     /**
      * Last line of the media-only rule: an observation is stored only with at least one image
