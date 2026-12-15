@@ -22,12 +22,16 @@ import org.plantaludum.common.types.ValidationErrors
 import org.plantaludum.common.workflow.WorkflowError
 import org.plantaludum.common.workflow.WorkflowValidationError
 import org.springframework.jdbc.core.simple.JdbcClient
+import org.springframework.transaction.PlatformTransactionManager
+import org.springframework.transaction.support.TransactionTemplate
 
 internal class ObservationPersistenceAdapter(
     private val observationRepository: ObservationRepository,
     private val jdbcClient: JdbcClient,
+    transactionManager: PlatformTransactionManager,
     private val datasets: GbifDatasetDictionary = GbifDatasetDictionary(jdbcClient),
 ) : FindObservationPort, FindMediaPort, ObservationEventPort {
+    private val transaction = TransactionTemplate(transactionManager)
 
     override suspend fun findByGbifId(gbifId: Long): Either<WorkflowError, Observation?> = withContextIO {
         either {
@@ -157,6 +161,39 @@ internal class ObservationPersistenceAdapter(
             }
         }
     }
+
+    override suspend fun refreshIfUnchanged(before: Observation, after: Observation): Either<WorkflowError, Boolean> =
+        withContextIO {
+            either {
+                ensureDisplayableMedia(listOf(after)).bind()
+                workflowBoundary {
+                    transaction.execute {
+                        val species = before.speciesTaxonId?.value ?: before.taxonId.value
+                        jdbcClient.sql("SELECT species_id FROM species_enrichment WHERE species_id = :species FOR UPDATE")
+                            .param("species", species).query(String::class.java).optional()
+                        val parent = jdbcClient.sql("SELECT id FROM observation WHERE id = :id FOR UPDATE")
+                            .param("id", before.id.value).query(Long::class.javaObjectType).optional()
+                        if (parent.isEmpty) return@execute false
+                        val current = observationRepository.findById(before.id.value).orElseThrow()
+                        if (current != before.toEntity(before.id.value).copy(
+                                media = before.media.map { media -> media.toRecord().copy(id = media.id) }.toSet(),
+                            )
+                        ) return@execute false
+                        val blocked = jdbcClient.sql(
+                            """
+                            SELECT url FROM quiz_enrichment_media_denial WHERE observation_id = :id
+                            """.trimIndent(),
+                        ).param("id", before.id.value).query { row, _ -> row.getString(1) }.list().toHashSet()
+                        val media = after.media.filter { it.url.value !in blocked || !it.isReusableImage() }
+                        if (media.none { it.isReusableImage() }) return@execute false
+                        observationRepository.save(after.withMedia(media).toEntity(before.id.value))
+                        jdbcClient.sql("UPDATE species_enrichment SET batch_media_revision = batch_media_revision + 1 WHERE species_id = :species")
+                            .param("species", species).update()
+                        true
+                    } == true
+                }
+            }
+        }
 
     /**
      * Last line of the media-only rule: an observation is stored only with at least one image

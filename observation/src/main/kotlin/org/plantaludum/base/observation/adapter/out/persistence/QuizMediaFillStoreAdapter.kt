@@ -49,7 +49,16 @@ internal class QuizMediaFillStoreAdapter(
     }
 
     override suspend fun renew(lease: FastFillLease): Boolean = withContextIO {
-        jdbc.sql("UPDATE species_enrichment SET fast_lease_until = clock_timestamp() + interval '60 seconds' WHERE $OWNED")
+        jdbc.sql(
+            """
+            WITH locked AS MATERIALIZED (
+              SELECT species_id, fast_lease_until FROM species_enrichment
+              WHERE species_id = :species AND fast_lease_token = :token FOR UPDATE
+            )
+            UPDATE species_enrichment SET fast_lease_until = clock_timestamp() + interval '60 seconds'
+            WHERE species_id IN (SELECT species_id FROM locked WHERE fast_lease_until > clock_timestamp())
+            """.trimIndent(),
+        )
             .params(lease.params()).update() == 1
     }
 
@@ -131,7 +140,12 @@ internal class QuizMediaFillStoreAdapter(
               AND dataset_id = :dataset AND coalesce(species_taxon_id,taxon_id) = :species FOR UPDATE
             """.trimIndent(),
         ).params(parentArgs).query(Long::class.javaObjectType).optional().orElse(null) ?: return 0
-        val alreadyKnown = jdbc.sql("SELECT url FROM observation_media WHERE observation_id = :id")
+        val alreadyKnown = jdbc.sql(
+            """
+            SELECT url FROM observation_media WHERE observation_id = :id
+            UNION SELECT url FROM quiz_enrichment_media_denial WHERE observation_id = :id
+            """.trimIndent(),
+        )
             .param("id", id).query { row, _ -> row.getString(1) }.list().toHashSet()
         val additions = images.asSequence().filterNot { it.url.value in alreadyKnown }.take(maximum)
         return additions.sumOf { insertImage(id, it) }

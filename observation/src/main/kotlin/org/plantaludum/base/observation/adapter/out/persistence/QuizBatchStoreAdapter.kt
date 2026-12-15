@@ -23,6 +23,7 @@ internal class QuizBatchStoreAdapter(
     private val threshold: Int,
     private val target: Int,
     private val maxRecords: Long,
+    private val accountSlot: String = "quiz-download",
 ) : QuizBatchStorePort {
     private val transaction = TransactionTemplate(transactionManager)
 
@@ -87,11 +88,11 @@ internal class QuizBatchStoreAdapter(
                     INSERT INTO gbif_batch (id, species_ids, filter_sha256, observation_threshold, observation_target,
                         account_slot, state, lease_token, lease_until)
                     VALUES (:id, :keys, :fingerprint, :threshold, :target,
-                        'quiz-download', 'SUBMITTING', :token, clock_timestamp() + interval '60 seconds')
+                        :account, 'SUBMITTING', :token, clock_timestamp() + interval '60 seconds')
                     RETURNING *
                     """.trimIndent(),
                 ).params(mapOf("id" to id, "keys" to sorted.sqlArray(), "fingerprint" to fingerprint(sorted),
-                    "threshold" to threshold, "target" to target, "token" to token))
+                    "threshold" to threshold, "target" to target, "token" to token, "account" to accountSlot))
                     .query { row, _ -> row.lease() }.single()
                 jdbc.sql(
                     """
@@ -117,7 +118,7 @@ internal class QuizBatchStoreAdapter(
                 WHERE state = 'SUBMITTING' AND lease_until <= clock_timestamp()
                 """.trimIndent(),
             ).update()
-            claim("state IN ('UNCERTAIN','POLLING') OR (state = 'DONE' AND doi IS NULL)", import = false)
+            claim("account_slot = :account AND (state IN ('UNCERTAIN','POLLING') OR (state = 'DONE' AND doi IS NULL))", import = false)
         }
     }
 
@@ -147,10 +148,11 @@ internal class QuizBatchStoreAdapter(
         FROM item WHERE b.id = item.id
         RETURNING b.*
         """.trimIndent(),
-    ).param("token", UUID.randomUUID()).param("import", import).query { row, _ -> row.lease() }.optional().orElse(null)
+    ).param("token", UUID.randomUUID()).param("import", import).param("account", accountSlot)
+        .query { row, _ -> row.lease() }.optional().orElse(null)
 
     override suspend fun renew(lease: BatchLease): Boolean = withContextIO {
-        jdbc.sql("UPDATE gbif_batch SET lease_until = clock_timestamp() + interval '60 seconds' WHERE $owned")
+        jdbc.sql("$lockOwned UPDATE gbif_batch SET lease_until = clock_timestamp() + interval '60 seconds' WHERE $locked")
             .params(lease.parameters()).update() == 1
     }
 
@@ -165,10 +167,11 @@ internal class QuizBatchStoreAdapter(
                 lockBatchCoordinator(jdbc)
                 jdbc.sql(
                     """
+                    $lockOwned
                     UPDATE gbif_batch SET state = 'POLLING', download_key = :key, attempts = 0,
                       last_progress_at = clock_timestamp(), next_action_at = clock_timestamp(),
                       account_granted_until = NULL, lease_token = NULL, lease_until = NULL, error = NULL
-                    WHERE $owned AND NOT EXISTS (
+                    WHERE $locked AND NOT EXISTS (
                       SELECT FROM gbif_batch other WHERE other.id <> :id AND other.account_slot = gbif_batch.account_slot
                         AND (other.state IN ('SUBMITTING', 'POLLING', 'SUSPENDED') OR other.download_key = :key)
                     )
@@ -184,6 +187,7 @@ internal class QuizBatchStoreAdapter(
         withContextIO {
             jdbc.sql(
                 """
+                $lockOwned
                 UPDATE gbif_batch SET state = :state, next_action_at = clock_timestamp() + :seconds * interval '1 second',
                   error = :error, attempts = :attempts,
                   last_progress_at = CASE WHEN CAST(:status AS varchar) IS NOT NULL AND remote_status IS DISTINCT FROM :status
@@ -191,7 +195,7 @@ internal class QuizBatchStoreAdapter(
                   remote_status = coalesce(:status, remote_status), download_link = coalesce(:link, download_link),
                   total_records = coalesce(:records, total_records), size_bytes = coalesce(:size, size_bytes),
                   doi = coalesce(:doi, doi), lease_token = NULL, lease_until = NULL
-                WHERE $owned
+                WHERE $locked
                 """.trimIndent(),
             ).params(lease.parameters() + mapOf(
                 "state" to state.name, "seconds" to delay.toSeconds(), "error" to error, "attempts" to attempts,
@@ -204,7 +208,7 @@ internal class QuizBatchStoreAdapter(
     override suspend fun grantAccountSlot(lease: BatchLease, delay: Duration) {
         withContextIO {
             jdbc.sql(
-                "UPDATE gbif_batch SET account_granted_until = clock_timestamp() + :seconds * interval '1 second' WHERE $owned",
+                "$lockOwned UPDATE gbif_batch SET account_granted_until = clock_timestamp() + :seconds * interval '1 second' WHERE $locked",
             ).params(lease.parameters() + ("seconds" to delay.toSeconds())).update()
         }
     }
@@ -255,8 +259,37 @@ internal class QuizBatchStoreAdapter(
 
     override suspend fun registerArchive(lease: BatchLease, sha256: String): Boolean = withContextIO {
         jdbc.sql(
-            "UPDATE gbif_batch SET zip_sha256 = :sha256 WHERE $owned AND (zip_sha256 IS NULL OR zip_sha256 = :sha256)",
+            "$lockOwned UPDATE gbif_batch SET zip_sha256 = :sha256 WHERE $locked AND (zip_sha256 IS NULL OR zip_sha256 = :sha256)",
         ).params(lease.parameters() + ("sha256" to sha256)).update() == 1
+    }
+
+    override suspend fun holdArchive(
+        lease: BatchLease, reason: EnrichmentReason, outcome: EnrichmentOutcome, status: GbifDownloadStatus?,
+    ) = finish(lease) {
+        val params = lease.parameters() + mapOf(
+            "reason" to reason.name, "outcome" to outcome.name, "status" to status?.status?.take(128),
+            "records" to status?.totalRecords, "size" to status?.sizeBytes, "doi" to status?.doi,
+        )
+        jdbc.sql(
+            """
+            UPDATE gbif_batch_species SET reason = :reason WHERE batch_id = :id AND finished_at IS NULL
+            """.trimIndent(),
+        ).params(params).update()
+        jdbc.sql(
+            """
+            UPDATE species_enrichment SET batch_outcome = :outcome, batch_reason = :reason
+            WHERE batch_id = :id
+            """.trimIndent(),
+        ).params(params).update()
+        jdbc.sql(
+            """
+            UPDATE gbif_batch SET state = 'ARCHIVE_HELD', finished_at = clock_timestamp(), error = :reason,
+              remote_status = coalesce(:status, remote_status), total_records = coalesce(:records, total_records),
+              size_bytes = coalesce(:size, size_bytes), doi = coalesce(:doi, doi), lease_token = NULL, lease_until = NULL
+            WHERE $owned
+            """.trimIndent(),
+        ).params(params).update().also(::requireOne)
+        Unit
     }
 
     override suspend fun importCompleted(id: UUID): Boolean = withContextIO {
@@ -269,21 +302,100 @@ internal class QuizBatchStoreAdapter(
             """
             SELECT CASE WHEN lease_until > clock_timestamp() THEN false
               WHEN state = 'DONE' THEN true
-              WHEN state = 'FAILED' THEN coalesce(finished_at <= clock_timestamp() - interval '7 days', false)
+              WHEN state IN ('FAILED','ARCHIVE_HELD') THEN coalesce(finished_at <= clock_timestamp() - interval '7 days', false)
               ELSE false END
             FROM gbif_batch WHERE id = :id
             """.trimIndent(),
         ).param("id", id).query(Boolean::class.javaObjectType).optional().orElse(olderThanDay)
     }
 
-    private suspend fun finish(lease: BatchLease, apply: () -> Unit) = withContextIO {
+    override suspend fun pendingDiagnostics(lease: BatchLease): List<String> = withContextIO {
+        jdbc.sql(
+            """
+            SELECT s.species_id FROM gbif_batch_species s
+            WHERE s.batch_id = :id AND s.finished_at IS NULL AND s.reason = 'TAXON_UNVERIFIED'
+              AND s.import_next_attempt_at <= clock_timestamp()
+              AND EXISTS(SELECT FROM gbif_batch WHERE $owned)
+            ORDER BY s.species_id
+            """.trimIndent(),
+        ).params(lease.parameters()).query { row, _ -> row.getString(1) }.list()
+    }
+
+    override suspend fun postponeDiagnostic(lease: BatchLease, species: String, delay: Duration) =
+        finish(lease, species) {
+            jdbc.sql(
+                """
+                UPDATE gbif_batch_species SET import_next_attempt_at = clock_timestamp() + :seconds * interval '1 second'
+                WHERE batch_id = :id AND species_id = :species AND reason = 'TAXON_UNVERIFIED'
+                  AND finished_at IS NULL AND EXISTS (SELECT FROM gbif_batch WHERE $owned)
+                """.trimIndent(),
+            ).params(lease.parameters() + mapOf("species" to species, "seconds" to delay.toSeconds())).update()
+            Unit
+        }
+
+    override suspend fun finishDiagnostic(lease: BatchLease, species: String, taxonExists: Boolean) =
+        finish(lease, species) {
+            val coverage = speciesCoverage(jdbc, listOf(species)).getValue(species)
+            val expiry = if (taxonExists) 30 * 24 else 1
+            val outcome = if (taxonExists) EnrichmentOutcome.EMPTY else EnrichmentOutcome.FAILED
+            val reason = if (taxonExists) EnrichmentReason.NO_SOURCE else EnrichmentReason.TAXON_NOT_FOUND
+            val params = lease.parameters() + mapOf(
+                "species" to species, "outcome" to outcome.name, "reason" to reason.name, "hours" to expiry,
+                "count" to coverage.observations, "deficit" to coverage.deficit(lease.target),
+            )
+            jdbc.sql(
+                """
+                UPDATE gbif_batch_species SET outcome = :outcome, reason = :reason, finished_at = clock_timestamp(),
+                  final_observations = :count, deficit = :deficit
+                WHERE batch_id = :id AND species_id = :species AND finished_at IS NULL AND reason = 'TAXON_UNVERIFIED'
+                """.trimIndent(),
+            ).params(params).update().also(::requireOne)
+            jdbc.sql(
+                """
+                UPDATE species_enrichment SET batch_id = NULL, batch_outcome = :outcome, batch_reason = :reason,
+                  batch_finished_at = clock_timestamp(), batch_eligible_at = clock_timestamp() + :hours * interval '1 hour'
+                WHERE species_id = :species AND batch_id = :id AND EXISTS (SELECT FROM gbif_batch WHERE $owned)
+                """.trimIndent(),
+            ).params(params).update().also(::requireOne)
+            Unit
+        }
+
+    override suspend fun finishOrAwaitDiagnostics(lease: BatchLease): Boolean = withContextIO {
+        jdbc.sql(
+            """
+            $lockOwned,
+            diagnostics AS (
+              SELECT count(*) FILTER (WHERE reason = 'TAXON_UNVERIFIED') AS waiting,
+                     count(*) FILTER (WHERE reason IS DISTINCT FROM 'TAXON_UNVERIFIED') AS regular,
+                     min(import_next_attempt_at) AS resume
+              FROM gbif_batch_species WHERE batch_id = :id AND finished_at IS NULL
+            )
+            UPDATE gbif_batch SET state = CASE WHEN diagnostics.waiting > 0 THEN 'IMPORTING'
+                WHEN EXISTS (SELECT FROM species_enrichment WHERE batch_id = :id AND batch_outcome = 'FAILED') THEN 'ARCHIVE_HELD'
+                ELSE 'DONE' END,
+              finished_at = CASE WHEN diagnostics.waiting = 0 THEN clock_timestamp() END,
+              next_action_at = coalesce(diagnostics.resume, clock_timestamp()), lease_token = NULL, lease_until = NULL
+            FROM diagnostics WHERE $locked AND diagnostics.regular = 0
+            """.trimIndent(),
+        ).params(lease.parameters()).update() == 1
+    }
+
+    private suspend fun finish(lease: BatchLease, species: String? = null, apply: () -> Unit) = withContextIO {
         transaction.executeWithoutResult {
             lockBatchCoordinator(jdbc)
-            val locked = jdbc.sql("SELECT id FROM gbif_batch WHERE $owned FOR UPDATE")
+            val acquired = jdbc.sql("$lockOwned SELECT id FROM locked WHERE lease_until > clock_timestamp()")
                 .params(lease.parameters()).query(UUID::class.java).optional().isPresent
-            if (!locked) return@executeWithoutResult
-            jdbc.sql("SELECT species_id FROM species_enrichment WHERE batch_id = :id ORDER BY species_id FOR UPDATE")
-                .param("id", lease.id).query(String::class.java).list()
+            if (!acquired) return@executeWithoutResult
+            jdbc.sql(
+                """
+                SELECT species_id FROM species_enrichment
+                WHERE batch_id = :id AND (CAST(:species AS varchar) IS NULL OR species_id = :species)
+                ORDER BY species_id FOR UPDATE
+                """.trimIndent(),
+            ).param("id", lease.id).param("species", species).query(String::class.java).list()
+            val stillOwned = jdbc.sql("SELECT EXISTS (SELECT FROM gbif_batch WHERE $owned)")
+                .params(lease.parameters()).query(Boolean::class.javaObjectType).single()
+            if (!stillOwned) return@executeWithoutResult
             apply()
         }
     }
@@ -291,13 +403,13 @@ internal class QuizBatchStoreAdapter(
     private fun accountUnavailable(): Boolean = jdbc.sql(
         """
         SELECT EXISTS (
-          SELECT FROM gbif_batch WHERE account_slot = 'quiz-download'
+          SELECT FROM gbif_batch WHERE account_slot = :account
             AND (state IN ('SUBMITTING','POLLING','SUSPENDED')
               OR state = 'QUOTA' AND next_action_at > clock_timestamp()
               OR state = 'UNCERTAIN' AND (account_granted_until IS NULL OR account_granted_until <= clock_timestamp()))
         )
         """.trimIndent(),
-    ).query(Boolean::class.javaObjectType).single()
+    ).param("account", accountSlot).query(Boolean::class.javaObjectType).single()
 
     private fun windowDue(): Boolean = jdbc.sql(
         """
@@ -353,6 +465,12 @@ internal class QuizBatchStoreAdapter(
 
     private companion object {
         const val owned = "id = :id AND lease_token = :token AND lease_until > clock_timestamp()"
+        const val lockOwned = """
+          WITH locked AS MATERIALIZED (
+            SELECT id, lease_until FROM gbif_batch WHERE id = :id AND lease_token = :token FOR UPDATE
+          )
+        """
+        const val locked = "id IN (SELECT id FROM locked WHERE lease_until > clock_timestamp())"
         const val MAX_SPECIES = 99_990
     }
 }

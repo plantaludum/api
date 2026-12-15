@@ -34,6 +34,7 @@ import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
 import org.springframework.data.jdbc.repository.config.EnableJdbcRepositories
 import org.springframework.jdbc.core.simple.JdbcClient
+import org.springframework.transaction.PlatformTransactionManager
 import org.springframework.test.context.DynamicPropertyRegistry
 import org.springframework.test.context.DynamicPropertySource
 import org.testcontainers.containers.PostgreSQLContainer
@@ -50,8 +51,9 @@ import java.time.LocalTime
 @EnableJdbcRepositories(basePackages = ["org.plantaludum.base.observation.adapter.out.persistence"])
 internal class TestPersistenceConfig {
   @Bean
-  fun observationPersistenceAdapter(observationRepository: ObservationRepository, jdbcClient: JdbcClient): ObservationPersistenceAdapter =
-    ObservationPersistenceAdapter(observationRepository, jdbcClient)
+  fun observationPersistenceAdapter(
+    observationRepository: ObservationRepository, jdbcClient: JdbcClient, manager: PlatformTransactionManager,
+  ): ObservationPersistenceAdapter = ObservationPersistenceAdapter(observationRepository, jdbcClient, manager)
 
   @Bean
   fun mediaRefreshStateAdapter(
@@ -173,6 +175,23 @@ class ObservationPersistenceAdapterArrowContractTest {
       assertThat(result.isRight()).isTrue()
       assertThat((result as Either.Right).value).isNull()
     }
+  }
+
+  @Test
+  fun `a legacy fill based on a stale read cannot replace newer media`() = runBlocking {
+    val gbifId = 9190L
+    val before = requireNotNull(observationPersistenceAdapter.saveAll(listOf(observationFixture(gbifId, "503"))).getOrNull()).single()
+    val laterUrl = "https://example.test/added-by-a-concurrent-writer.jpg"
+    jdbcClient.sql(
+      """
+      INSERT INTO observation_media(observation_id, type, url, license_type, license_rights_holder)
+      VALUES (:id,'STILL_IMAGE',:url,'CC_BY','Later writer')
+      """.trimIndent(),
+    ).param("id", before.id.value).param("url", laterUrl).update()
+    val stale = before.withMedia(before.reusableImages())
+    assertThat(observationPersistenceAdapter.refreshIfUnchanged(before, stale).getOrNull()).isEqualTo(false)
+    val stored = requireNotNull(observationPersistenceAdapter.findByGbifId(gbifId).getOrNull())
+    assertThat(stored.media.first { it.url.value == laterUrl }.license.rightsHolder).isEqualTo("Later writer")
   }
 
   @Test

@@ -18,4 +18,6 @@ internal interface ObservationEventPort {
      * `quiz_species_observation` references them.
      */
     suspend fun refreshAll(observations: List<Observation>): Either<WorkflowError, List<Observation>>
+
+    suspend fun refreshIfUnchanged(before: Observation, after: Observation): Either<WorkflowError, Boolean>
 }

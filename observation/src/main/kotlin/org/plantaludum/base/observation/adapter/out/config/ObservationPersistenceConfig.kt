@@ -8,6 +8,7 @@ import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
 import org.springframework.data.jdbc.repository.config.EnableJdbcRepositories
 import org.springframework.jdbc.core.simple.JdbcClient
+import org.springframework.transaction.PlatformTransactionManager
 
 @Configuration
 @EnableJdbcRepositories("org.plantaludum.base.observation")
@@ -17,7 +18,8 @@ internal class ObservationPersistenceConfig {
   fun observationPersistenceAdapter(
     observationRepository: ObservationRepository,
     jdbcClient: JdbcClient,
-  ): ObservationPersistenceAdapter = ObservationPersistenceAdapter(observationRepository, jdbcClient)
+    transactionManager: PlatformTransactionManager,
+  ): ObservationPersistenceAdapter = ObservationPersistenceAdapter(observationRepository, jdbcClient, transactionManager)
 
   @Bean
   internal fun mediaRefreshStateAdapter(

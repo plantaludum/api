@@ -73,7 +73,7 @@ class DwcaImportIntegrationTest {
 
   @BeforeEach
   fun emptyTables() {
-    jdbc.execute("TRUNCATE observation, observation_media")
+    jdbc.execute("TRUNCATE observation, observation_media, quiz_enrichment_media_denial")
   }
 
   private fun occurrence(
@@ -161,10 +161,30 @@ class DwcaImportIntegrationTest {
       output.write((listOf("$OCCURRENCE_HEADER\toccurrenceStatus") + occurrences + occurrences.first()).joinToString("\n").toByteArray())
       output.closeEntry()
       output.putNextEntry(ZipEntry("multimedia.txt"))
-      output.write((listOf(MEDIA_HEADER) + (1L..502L).map { media(it) }).joinToString("\n").toByteArray())
+      val mediaRows = (2L..502L).map { media(it) } + listOf(
+        media(1, license = CC_BY, creator = ""), media(1, n = 2, license = CC_BY),
+      )
+      output.write((listOf(MEDIA_HEADER) + mediaRows).joinToString("\n").toByteArray())
       output.closeEntry()
     }
     val unpacked = requireNotNull(source.unpack(zip, 3_000_000).getOrNull())
+    jdbc.update("INSERT INTO gbif_observation_dataset(dataset_key) VALUES (?) ON CONFLICT DO NOTHING", dataset)
+    jdbc.update(
+      """
+      INSERT INTO observation(taxon_id,species_taxon_id,gbif_id,event_date,dataset_id)
+      SELECT 'VAR1','SP1',1,'2024-05-01',id FROM gbif_observation_dataset WHERE dataset_key = ?
+      """.trimIndent(),
+      dataset,
+    )
+    val pinned = count("SELECT id FROM observation WHERE gbif_id = 1")
+    jdbc.update(
+      """
+      INSERT INTO observation_media(observation_id,type,url,license_type,license_rights_holder)
+      VALUES (?,'STILL_IMAGE','https://bs.plantnet.org/1-1.jpg','CC_BY','Known credit'),
+             (?,'STILL_IMAGE','https://bs.plantnet.org/1-2.jpg','ALL_RIGHTS_RESERVED',null)
+      """.trimIndent(),
+      pinned, pinned,
+    )
     jdbc.update("INSERT INTO gbif_batch (id,species_ids,filter_sha256,observation_threshold,observation_target,account_slot,state,download_key) VALUES (?,ARRAY['SP1','SP2'],repeat('a',64),100,1000,'fixture','READY_TO_SAVE','resume-fixture')", batch)
     jdbc.update("INSERT INTO species_enrichment(species_id,batch_id) VALUES ('SP1',?),('SP2',?)", batch, batch)
     jdbc.update("INSERT INTO gbif_batch_species(batch_id,species_id,initial_observations) VALUES (?,'SP1',0),(?,'SP2',0)", batch, batch)
@@ -183,16 +203,17 @@ class DwcaImportIntegrationTest {
       jdbc.execute("DROP FUNCTION quiz_second_block_failure()")
     }
     val checkpoint = "SELECT last_gbif_id || ':' || added_count || ':' || written_media FROM gbif_batch_species WHERE batch_id = ? AND species_id='SP1'"
-    assertThat(value(checkpoint, batch)).isEqualTo("500:500:500")
+    assertThat(value(checkpoint, batch)).isEqualTo("500:499:500")
     assertThat(value("SELECT outcome FROM gbif_batch_species WHERE batch_id = ? AND species_id='SP2'", batch)).isEqualTo("PARTIAL")
     assertThat(count("SELECT count(*) FROM observation WHERE gbif_id = 501")).isEqualTo(0L)
-    val pinned = count("SELECT id FROM observation WHERE gbif_id = 1")
+    assertThat(value("SELECT license_rights_holder FROM observation_media WHERE observation_id = ?", pinned)).isEqualTo("Known credit")
+    assertThat(count("SELECT count(*) FROM quiz_enrichment_media_denial WHERE observation_id = ?", pinned)).isEqualTo(1L)
     jdbc.update("UPDATE gbif_batch_species SET import_next_attempt_at = clock_timestamp() WHERE batch_id = ? AND species_id = 'SP1'", batch)
     jdbc.update("UPDATE gbif_batch SET next_action_at = clock_timestamp() WHERE id = ?", batch)
     val resumed = requireNotNull(store.claimImport())
     assertThat(first.token == resumed.token).isEqualTo(false)
     assertThat(useCase().importQuizBatch(resumed, dataset, unpacked, source).isRight()).isTrue()
-    assertThat(value(checkpoint, batch)).isEqualTo("501:501:501")
+    assertThat(value(checkpoint, batch)).isEqualTo("501:500:501")
     assertThat(count("SELECT id FROM observation WHERE gbif_id = 1")).isEqualTo(pinned)
     assertThat(value("SELECT state FROM gbif_batch WHERE id = ?", batch)).isEqualTo("DONE")
   }

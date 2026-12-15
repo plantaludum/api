@@ -118,6 +118,9 @@ internal class FakeObservationStore(
     }
     return Either.Right(observations)
   }
+
+  override suspend fun refreshIfUnchanged(before: Observation, after: Observation): Either<WorkflowError, Boolean> =
+    refreshAll(listOf(after)).map { true }
 }
 
 private fun MediaItem.matches(reuse: MediaReusePolicy) =

@@ -163,10 +163,16 @@ internal class RefreshTaxonMediaUseCase(
         notRefreshed++
         continue
       }
-      taxonResolutionPort.attachSpecies(listOf(refreshed), taxonId).flatMap { observationEventPort.refreshAll(it) }.leftOrNull()?.let { error ->
+      val stored = taxonResolutionPort.attachSpecies(listOf(refreshed), taxonId)
+        .flatMap { observationEventPort.refreshIfUnchanged(old, it.single()) }
+      stored.leftOrNull()?.let { error ->
         log.warn("Refreshing observation ${old.gbifRef.gbifId} failed for taxonId=$taxonId: ${error.message}")
         record(taxonId, now, RefreshOutcome.FAILED, 0, 0)
         return failure(taxonId, cachedCount, error.message)
+      }
+      if (stored.getOrNull() != true) {
+        notRefreshed++
+        continue
       }
       if (applyMedia) {
         licensesUpdated += licenceChanges

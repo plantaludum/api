@@ -35,7 +35,9 @@ internal class QuizDwcaMerger(private val connection: Connection) {
         val attributable = jdbc.sql("SELECT EXISTS (SELECT FROM dwca_quiz_rows WHERE member IS NOT NULL)")
             .query(Boolean::class.javaObjectType).single()
         val hasRecords = jdbc.sql("SELECT EXISTS (SELECT FROM dwca_quiz_rows)").query(Boolean::class.javaObjectType).single()
-        if (hasRecords && !attributable) return Either.Left(ServerError("QUIZ_ARCHIVE_TAXONOMY_MISMATCH"))
+        if ((hasRecords && !attributable) || (!hasRecords && malformedRows > 0)) {
+            return Either.Left(ServerError("QUIZ_ARCHIVE_TAXONOMY_MISMATCH"))
+        }
 
         assertLease(lease)
         jdbc.sql("UPDATE gbif_batch SET unattributed_count = :count WHERE $OWNED")
@@ -46,6 +48,7 @@ internal class QuizDwcaMerger(private val connection: Connection) {
             """
             SELECT species_id FROM gbif_batch_species
             WHERE batch_id = :batch AND finished_at IS NULL
+              AND reason IS DISTINCT FROM 'TAXON_UNVERIFIED'
               AND (import_next_attempt_at IS NULL OR import_next_attempt_at <= clock_timestamp())
             ORDER BY species_id
             """.trimIndent(),
@@ -63,17 +66,20 @@ internal class QuizDwcaMerger(private val connection: Connection) {
         assertLease(lease)
         val open = jdbc.sql("SELECT EXISTS (SELECT FROM gbif_batch_species WHERE batch_id = :batch AND finished_at IS NULL)")
             .param("batch", lease.id).query(Boolean::class.javaObjectType).single()
+        val held = jdbc.sql("SELECT EXISTS (SELECT FROM species_enrichment WHERE batch_id = :batch AND batch_outcome = 'FAILED')")
+            .param("batch", lease.id).query(Boolean::class.javaObjectType).single()
+        val state = if (open) "IMPORTING" else if (held) "ARCHIVE_HELD" else "DONE"
         jdbc.sql(
             """
             UPDATE gbif_batch SET state = :state, lease_token = NULL, lease_until = NULL,
-              finished_at = CASE WHEN CAST(:state AS varchar) = 'DONE' THEN clock_timestamp() END,
+              finished_at = CASE WHEN CAST(:state AS varchar) <> 'IMPORTING' THEN clock_timestamp() END,
               next_action_at = coalesce(
                 (SELECT min(import_next_attempt_at) FROM gbif_batch_species WHERE batch_id = :batch AND finished_at IS NULL),
                 clock_timestamp()
               )
             WHERE $OWNED
             """.trimIndent(),
-        ).params(lease.params() + ("state" to if (open) "IMPORTING" else "DONE")).update().also(::requireLease)
+        ).params(lease.params() + ("state" to state)).update().also(::requireLease)
         connection.commit()
         return Either.Right(Unit)
     }
@@ -125,7 +131,25 @@ internal class QuizDwcaMerger(private val connection: Connection) {
             """.trimIndent(),
         ).param("licenses", licenses).update()
         jdbc.sql("CREATE INDEX ON dwca_quiz_media(gbif_id)").update()
-        jdbc.sql("DELETE FROM dwca_quiz_occurrence o WHERE NOT EXISTS (SELECT FROM dwca_quiz_media m WHERE m.gbif_id = o.gbif_id)").update()
+        jdbc.sql(
+            """
+            CREATE TEMP TABLE dwca_quiz_denied AS
+            SELECT m.gbif_id, m.url FROM dwca_media m JOIN dwca_quiz_occurrence o USING(gbif_id)
+            GROUP BY m.gbif_id, m.url
+            HAVING bool_or(m.license_type = 'ALL_RIGHTS_RESERVED')
+              OR count(DISTINCT (coalesce(m.license_type,o.license_type),m.rights_holder)) > 1
+            """.trimIndent(),
+        ).update()
+        jdbc.sql("CREATE INDEX ON dwca_quiz_denied(gbif_id)").update()
+        jdbc.sql(
+            """
+            DELETE FROM dwca_quiz_occurrence o WHERE NOT EXISTS (SELECT FROM dwca_quiz_media m WHERE m.gbif_id = o.gbif_id)
+              AND NOT EXISTS (SELECT FROM dwca_quiz_denied m WHERE m.gbif_id = o.gbif_id)
+            """.trimIndent(),
+        ).update()
+        jdbc.sql(
+            "CREATE TEMP TABLE dwca_quiz_credit (observation_id bigint, url text, rights_holder text) ON COMMIT DELETE ROWS",
+        ).update()
         jdbc.sql(
             "INSERT INTO gbif_observation_dataset(dataset_key) VALUES (:dataset) ON CONFLICT (dataset_key) DO NOTHING",
         ).param("dataset", dataset).update()
@@ -137,7 +161,12 @@ internal class QuizDwcaMerger(private val connection: Connection) {
         val fingerprint = fingerprint(species)
         val source = jdbc.sql("SELECT count(DISTINCT gbif_id) FROM dwca_quiz_rows WHERE member = :species")
             .param("species", species).query(Long::class.javaObjectType).single()
-        val importable = jdbc.sql("SELECT count(*) FROM dwca_quiz_occurrence WHERE member = :species")
+        val importable = jdbc.sql(
+            """
+            SELECT count(*) FROM dwca_quiz_occurrence o WHERE member = :species
+              AND EXISTS (SELECT FROM dwca_quiz_media m WHERE m.gbif_id = o.gbif_id)
+            """.trimIndent(),
+        )
             .param("species", species).query(Long::class.javaObjectType).single()
         lockSpecies(lease, species)
         val assignment = jdbc.sql(
@@ -168,6 +197,17 @@ internal class QuizDwcaMerger(private val connection: Connection) {
                 """.trimIndent(),
             ).params(params + ("last" to last)).query(Long::class.javaObjectType).single()
             if (through == 0L) {
+                if (source == 0L) {
+                    jdbc.sql(
+                        """
+                        UPDATE gbif_batch_species SET reason = 'TAXON_UNVERIFIED', import_next_attempt_at = clock_timestamp()
+                        WHERE batch_id = :batch AND species_id = :species
+                        """.trimIndent(),
+                    ).params(params).update().also(::requireLease)
+                    checkLease(lease)
+                    connection.commit()
+                    return
+                }
                 val added = jdbc.sql("SELECT added_count FROM gbif_batch_species WHERE batch_id = :batch AND species_id = :species")
                     .params(params).query(Long::class.javaObjectType).single()
                 val coverage = speciesCoverage(jdbc, listOf(species)).getValue(species)
@@ -180,6 +220,40 @@ internal class QuizDwcaMerger(private val connection: Connection) {
     }
 
     private fun mergeBlock(lease: BatchLease, species: String, last: Long, through: Long) {
+        val block = mapOf("species" to species, "last" to last, "through" to through)
+        jdbc.sql(
+            """
+            SELECT o.id FROM dwca_quiz_occurrence q JOIN observation o USING(gbif_id)
+            JOIN gbif_observation_dataset d ON d.id = o.dataset_id AND d.dataset_key = q.dataset_key
+            WHERE q.member = :species AND coalesce(o.species_taxon_id,o.taxon_id) = :species
+              AND q.gbif_id > :last AND q.gbif_id <= :through
+            ORDER BY o.gbif_id FOR UPDATE OF o
+            """.trimIndent(),
+        ).params(block).query(Long::class.javaObjectType).list()
+        jdbc.sql(
+            """
+            INSERT INTO quiz_enrichment_media_denial(observation_id,url)
+            SELECT o.id, denied.url FROM dwca_quiz_occurrence q JOIN observation o USING(gbif_id)
+            JOIN gbif_observation_dataset d ON d.id = o.dataset_id AND d.dataset_key = q.dataset_key
+            JOIN LATERAL (
+              SELECT url FROM observation_media WHERE observation_id = o.id AND license_type = 'ALL_RIGHTS_RESERVED'
+              UNION SELECT url FROM dwca_quiz_denied WHERE gbif_id = q.gbif_id
+            ) denied ON true
+            WHERE q.member = :species AND coalesce(o.species_taxon_id,o.taxon_id) = :species
+              AND q.gbif_id > :last AND q.gbif_id <= :through
+            ON CONFLICT DO NOTHING
+            """.trimIndent(),
+        ).params(block).update()
+        jdbc.sql(
+            """
+            DELETE FROM observation_media m USING dwca_quiz_occurrence q, observation o, gbif_observation_dataset d,
+              quiz_enrichment_media_denial denied
+            WHERE q.gbif_id = o.gbif_id AND o.id = m.observation_id AND d.id = o.dataset_id
+              AND d.dataset_key = q.dataset_key AND coalesce(o.species_taxon_id,o.taxon_id) = :species
+              AND q.member = :species AND q.gbif_id > :last AND q.gbif_id <= :through
+              AND denied.observation_id = o.id AND denied.url = m.url
+            """.trimIndent(),
+        ).params(block).update()
         jdbc.sql("TRUNCATE dwca_written").update()
         jdbc.sql(
             """
@@ -190,6 +264,12 @@ internal class QuizDwcaMerger(private val connection: Connection) {
                      q.decimal_longitude, q.country_code, q.locality, q.institution_code, q.source_url
               FROM dwca_quiz_occurrence q JOIN gbif_observation_dataset d ON d.dataset_key = q.dataset_key
               WHERE q.member = :species AND q.gbif_id > :last AND q.gbif_id <= :through
+                AND EXISTS (
+                  SELECT FROM dwca_quiz_media m WHERE m.gbif_id = q.gbif_id AND NOT EXISTS (
+                    SELECT FROM observation old JOIN quiz_enrichment_media_denial denied ON denied.observation_id = old.id
+                    WHERE old.gbif_id = q.gbif_id AND denied.url = m.url
+                  )
+                )
               ORDER BY q.gbif_id
               ON CONFLICT (gbif_id) DO UPDATE SET
                 taxon_id = excluded.taxon_id, species_taxon_id = excluded.species_taxon_id,
@@ -205,13 +285,31 @@ internal class QuizDwcaMerger(private val connection: Connection) {
             )
             INSERT INTO dwca_written SELECT id, gbif_id, inserted, species_taxon_id FROM upserted
             """.trimIndent(),
-        ).params(mapOf("species" to species, "last" to last, "through" to through)).update()
+        ).params(block).update()
+        jdbc.sql(
+            """
+            INSERT INTO quiz_enrichment_media_denial(observation_id,url)
+            SELECT w.id, denied.url FROM dwca_written w JOIN dwca_quiz_denied denied USING(gbif_id)
+            ON CONFLICT DO NOTHING
+            """.trimIndent(),
+        ).update()
+        jdbc.sql(
+            """
+            INSERT INTO dwca_quiz_credit
+            SELECT m.observation_id,m.url,min(m.license_rights_holder) FROM observation_media m
+            JOIN dwca_written w ON w.id = m.observation_id
+            GROUP BY m.observation_id,m.url HAVING count(DISTINCT m.license_rights_holder) = 1
+            """.trimIndent(),
+        ).update()
         jdbc.sql("DELETE FROM observation_media m USING dwca_written w WHERE m.observation_id = w.id").update()
         val media = jdbc.sql(
             """
             INSERT INTO observation_media(observation_id, type, url, license_type, license_rights_holder, created_date)
-            SELECT w.id, 'STILL_IMAGE', m.url, m.license_type, m.rights_holder, m.created_date
-            FROM dwca_written w JOIN dwca_quiz_media m USING(gbif_id) ORDER BY w.id, m.line
+            SELECT w.id, 'STILL_IMAGE', m.url, m.license_type, coalesce(m.rights_holder,c.rights_holder), m.created_date
+            FROM dwca_written w JOIN dwca_quiz_media m USING(gbif_id)
+            LEFT JOIN dwca_quiz_credit c ON c.observation_id = w.id AND c.url = m.url
+            WHERE NOT EXISTS (SELECT FROM quiz_enrichment_media_denial denied WHERE denied.observation_id = w.id AND denied.url = m.url)
+            ORDER BY w.id, m.line
             """.trimIndent(),
         ).update()
         checkLease(lease)
@@ -237,12 +335,16 @@ internal class QuizDwcaMerger(private val connection: Connection) {
               UNION ALL
               SELECT m.gbif_id, 1, m.url, (to_jsonb(m) - 'line')::text
               FROM dwca_quiz_media m JOIN dwca_quiz_occurrence o USING(gbif_id) WHERE o.member = ?
+              UNION ALL
+              SELECT m.gbif_id, 2, m.url, to_jsonb(m)::text FROM dwca_quiz_denied m
+              JOIN dwca_quiz_occurrence o USING(gbif_id) WHERE o.member = ?
             ) projection ORDER BY gbif_id,kind,url
             """.trimIndent(),
         ).use { query ->
             query.fetchSize = 500
             query.setString(1, species)
             query.setString(2, species)
+            query.setString(3, species)
             query.executeQuery().use { rows ->
                 while (rows.next()) {
                     digest.update(rows.getString(1).toByteArray())
@@ -293,7 +395,9 @@ internal class QuizDwcaMerger(private val connection: Connection) {
         ).params(params).update().also(::requireLease)
         jdbc.sql(
             """
-            UPDATE species_enrichment SET batch_id = NULL, batch_outcome = :outcome, batch_reason = :reason,
+            UPDATE species_enrichment SET batch_id = CASE
+                WHEN CAST(:reason AS varchar) IN ('ARCHIVE_MISMATCH','IMPORT_FAILURE') THEN :batch ELSE NULL END,
+              batch_outcome = :outcome, batch_reason = :reason,
               batch_finished_at = clock_timestamp(), batch_eligible_at = clock_timestamp() +
                 CASE WHEN CAST(:outcome AS varchar) = 'FAILED' THEN interval '1 hour' ELSE interval '30 days' END
             WHERE species_id = :species AND batch_id = :batch
@@ -313,7 +417,15 @@ internal class QuizDwcaMerger(private val connection: Connection) {
     }
 
     private fun assertLease(lease: BatchLease) {
-        val locked = jdbc.sql("SELECT id FROM gbif_batch WHERE $OWNED FOR UPDATE")
+        val locked = jdbc.sql(
+            """
+            WITH locked AS MATERIALIZED (
+              SELECT id, lease_until FROM gbif_batch
+              WHERE id = :batch AND lease_token = :token AND state = 'IMPORTING' FOR UPDATE
+            )
+            SELECT id FROM locked WHERE lease_until > clock_timestamp()
+            """.trimIndent(),
+        )
             .params(lease.params()).query(UUID::class.java).optional().isPresent
         check(locked) { "GBIF quiz batch lease lost" }
     }

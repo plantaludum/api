@@ -42,7 +42,7 @@ class QuizEnrichmentMigrationTest {
                 }
             }
 
-            val newTables = listOf("quiz_enrichment_receipt", "species_enrichment", "gbif_batch", "gbif_batch_species")
+            val newTables = listOf("quiz_enrichment_receipt", "species_enrichment", "gbif_batch", "gbif_batch_species", "quiz_enrichment_media_denial")
             migrate { it.update(Contexts()) }
             newTables.forEach { table ->
                 assertThat(value("SELECT to_regclass('$table')::text")).isEqualTo(table)

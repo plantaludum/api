@@ -21,6 +21,8 @@ import java.net.InetSocketAddress
 import java.io.ByteArrayOutputStream
 import java.nio.file.Files
 import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.zip.ZipEntry
@@ -33,6 +35,12 @@ class QuizEnrichmentBatchIntegrationTest : BaseWebTest() {
         private val requests = LinkedBlockingQueue<String>()
         private val historyReads = AtomicInteger()
         private val fastOffsets = LinkedBlockingQueue<String>()
+        private val downloadBlocked = CountDownLatch(1)
+        private val releaseDownload = CountDownLatch(1)
+        private val searchBlocked = CountDownLatch(1)
+        private val releaseSearch = CountDownLatch(1)
+        private val batchSearches = AtomicInteger()
+        private val transportWorkers = Executors.newVirtualThreadPerTaskExecutor()
         private val archive = ByteArrayOutputStream().let { bytes ->
             ZipOutputStream(bytes).use { zip ->
                 zip.putNextEntry(ZipEntry("occurrence.txt"))
@@ -60,11 +68,24 @@ class QuizEnrichmentBatchIntegrationTest : BaseWebTest() {
             bytes.toByteArray()
         }
         private val fakeGbif = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
+            executor = transportWorkers
             createContext("/v1/occurrence/search") { exchange ->
                 val query = exchange.requestURI.rawQuery
                 val fast = "taxonKey=FAST1" in query && "limit=0" !in query
+                val stale = "taxonKey=BATCH4" in query && "limit=0" !in query && batchSearches.getAndIncrement() == 0
+                if (stale) {
+                    searchBlocked.countDown()
+                    releaseSearch.await(20, TimeUnit.SECONDS)
+                }
                 if (fast) fastOffsets.add(query)
                 val response = when {
+                    stale -> """
+                        {"offset":0,"limit":100,"endOfRecords":true,"count":1,"results":[{
+                          "key":48566001,"datasetKey":"50c9509d-22c7-4a22-a47d-8c48425ef4a7",
+                          "occurrenceStatus":"PRESENT","basisOfRecord":"HUMAN_OBSERVATION","eventDate":"2025-01-01",
+                          "media":[{"type":"StillImage","identifier":"https://example.test/stale.jpg","license":"CC BY 4.0"}]
+                        }]}
+                    """.trimIndent()
                     fast && "offset=0" in query -> """{"offset":0,"limit":100,"endOfRecords":false,"count":2,"results":[{"key":48566100,"occurrenceStatus":"ABSENT"}]}"""
                     fast -> """
                         {"offset":1,"limit":100,"endOfRecords":true,"count":2,"results":[{
@@ -86,12 +107,17 @@ class QuizEnrichmentBatchIntegrationTest : BaseWebTest() {
             createContext("/v1/occurrence/download/request") { exchange ->
                 val request = exchange.requestBody.bufferedReader().use { it.readText() }
                 requests.add(request)
+                if (request.contains("FAST1")) {
+                    downloadBlocked.countDown()
+                    releaseDownload.await(20, TimeUnit.SECONDS)
+                }
                 if (request.contains("BATCH4")) {
                     val response = "fixture-archive".toByteArray()
                     exchange.sendResponseHeaders(201, response.size.toLong())
                     exchange.responseBody.use { it.write(response) }
                 } else {
-                    exchange.sendResponseHeaders(500, -1)
+                    exchange.responseHeaders.add("Retry-After", "0")
+                    exchange.sendResponseHeaders(503, -1)
                     exchange.close()
                 }
             }
@@ -103,6 +129,16 @@ class QuizEnrichmentBatchIntegrationTest : BaseWebTest() {
             createContext("/fixture.zip") { exchange ->
                 exchange.sendResponseHeaders(200, archive.size.toLong())
                 exchange.responseBody.use { it.write(archive) }
+            }
+            createContext("/v2/taxon/") { exchange ->
+                if (exchange.requestURI.path.endsWith("/BATCH7")) {
+                    val response = """{"key":"BATCH7"}""".toByteArray()
+                    exchange.sendResponseHeaders(200, response.size.toLong())
+                    exchange.responseBody.use { it.write(response) }
+                } else {
+                    exchange.sendResponseHeaders(404, -1)
+                    exchange.close()
+                }
             }
             createContext("/v1/occurrence/download/user/fixture") { exchange ->
                 historyReads.incrementAndGet()
@@ -128,7 +164,10 @@ class QuizEnrichmentBatchIntegrationTest : BaseWebTest() {
 
     @AfterAll
     fun closeTransport() {
+        releaseSearch.countDown()
+        releaseDownload.countDown()
         fakeGbif.stop(0)
+        transportWorkers.shutdownNow()
         archiveDirectory.toFile().deleteRecursively()
     }
 
@@ -168,7 +207,7 @@ class QuizEnrichmentBatchIntegrationTest : BaseWebTest() {
     @Test
     @Order(2)
     fun `archive import counts distinct source and usable occurrences for each member`() {
-        val keys = listOf("BATCH4", "BATCH5")
+        val keys = listOf("BATCH4", "BATCH5", "BATCH6", "BATCH7")
         for (key in keys) {
             jdbc.update(
                 "INSERT INTO taxon (id, scientific_name_full, scientific_name_canonical, rank, status) VALUES (?, ?, ?, 'species', 'accepted')",
@@ -179,20 +218,30 @@ class QuizEnrichmentBatchIntegrationTest : BaseWebTest() {
             val api = ModuleApiRegistry.require(QuizEnrichmentApi::class)
             assertThat(api.accept(EnrichQuizSpeciesCommand("batch-fixture-archive", keys)).isRight()).isTrue()
         }
-        jdbc.update("UPDATE species_enrichment SET batch_waiting_since = clock_timestamp() - interval '61 seconds' WHERE species_id IN (?, ?)", *keys.toTypedArray())
-        assertThat(requests.poll(12, TimeUnit.SECONDS).orEmpty().contains(""""values":["BATCH4","BATCH5"]""")).isTrue()
-        assertThat(await(16_000) {
-            jdbc.queryForList("SELECT state FROM gbif_batch WHERE download_key = 'fixture-archive'", String::class.java)
-                .singleOrNull() == "DONE"
+        jdbc.update("UPDATE species_enrichment SET batch_waiting_since = clock_timestamp() - interval '61 seconds' WHERE species_id IN (?, ?, ?, ?)", *keys.toTypedArray())
+        assertThat(requests.poll(12, TimeUnit.SECONDS).orEmpty().contains(""""values":["BATCH4","BATCH5","BATCH6","BATCH7"]""")).isTrue()
+        try {
+            assertThat(searchBlocked.await(8, TimeUnit.SECONDS)).isTrue()
+            assertThat(await(16_000) {
+                jdbc.queryForList("SELECT state FROM gbif_batch WHERE download_key = 'fixture-archive'", String::class.java)
+                    .singleOrNull() == "DONE"
+            }).isTrue()
+        } finally {
+            releaseSearch.countDown()
+        }
+        assertThat(await {
+            jdbc.queryForObject("SELECT fast_state FROM species_enrichment WHERE species_id='BATCH4'", String::class.java) == "EXHAUSTED"
         }).isTrue()
         val counts = jdbc.queryForList(
             """
             SELECT species_id || ':' || outcome || ':' || source_count || ':' || importable_count || ':' || added_count || ':' || deficit
-            FROM gbif_batch_species WHERE species_id IN (?, ?) ORDER BY species_id
+            FROM gbif_batch_species WHERE species_id IN (?, ?, ?, ?) ORDER BY species_id
             """.trimIndent(),
             String::class.java, *keys.toTypedArray(),
         )
-        assertThat(counts).isEqualTo(listOf("BATCH4:PARTIAL:1:1:1:999", "BATCH5:EMPTY:1:0:0:1000"))
+        assertThat(counts).isEqualTo(listOf(
+            "BATCH4:PARTIAL:1:1:1:999", "BATCH5:EMPTY:1:0:0:1000", "BATCH6:FAILED:0:0:0:1000", "BATCH7:EMPTY:0:0:0:1000",
+        ))
         assertThat(jdbc.queryForList(
             """
             SELECT o.recorded_by || ':' || m.license_rights_holder || ':' || m.url
@@ -220,13 +269,19 @@ class QuizEnrichmentBatchIntegrationTest : BaseWebTest() {
             val api = ModuleApiRegistry.require(QuizEnrichmentApi::class)
             assertThat(api.accept(EnrichQuizSpeciesCommand("fast-fixture", listOf("FAST1"))).isRight()).isTrue()
         }
-        val firstQuery = fastOffsets.poll(8, TimeUnit.SECONDS).orEmpty()
-        val secondQuery = fastOffsets.poll(8, TimeUnit.SECONDS).orEmpty()
-        assertThat(firstQuery.contains("offset=0") && secondQuery.contains("offset=1")).isTrue()
-        assertThat("datasetKey" in firstQuery).isEqualTo(false)
-        assertThat(await {
-            jdbc.queryForObject("SELECT fast_state FROM species_enrichment WHERE species_id='FAST1'", String::class.java) == "REACHED"
-        }).isTrue()
+        jdbc.update("UPDATE species_enrichment SET batch_waiting_since = clock_timestamp() - interval '61 seconds' WHERE species_id = 'FAST1'")
+        try {
+            assertThat(downloadBlocked.await(8, TimeUnit.SECONDS)).isTrue()
+            val firstQuery = fastOffsets.poll(8, TimeUnit.SECONDS).orEmpty()
+            val secondQuery = fastOffsets.poll(8, TimeUnit.SECONDS).orEmpty()
+            assertThat(firstQuery.contains("offset=0") && secondQuery.contains("offset=1")).isTrue()
+            assertThat("datasetKey" in firstQuery).isEqualTo(false)
+            assertThat(await {
+                jdbc.queryForObject("SELECT fast_state FROM species_enrichment WHERE species_id='FAST1'", String::class.java) == "REACHED"
+            }).isTrue()
+        } finally {
+            releaseDownload.countDown()
+        }
         assertThat(jdbc.queryForList(
             """
             SELECT m.url FROM observation o JOIN observation_media m ON m.observation_id = o.id

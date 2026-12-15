@@ -6,7 +6,7 @@ import java.time.Duration
 import java.time.Instant
 import java.util.UUID
 
-internal enum class BatchState { SUBMITTING, UNCERTAIN, POLLING, SUSPENDED, READY_TO_SAVE, IMPORTING, DONE, FAILED, QUOTA }
+internal enum class BatchState { SUBMITTING, UNCERTAIN, POLLING, SUSPENDED, READY_TO_SAVE, IMPORTING, DONE, FAILED, ARCHIVE_HELD, QUOTA }
 
 internal sealed interface SpeciesEstimate {
     data class Count(val value: Long) : SpeciesEstimate
@@ -51,7 +51,12 @@ internal interface QuizBatchStorePort {
         lease: BatchLease, reason: EnrichmentReason, outcome: EnrichmentOutcome = EnrichmentOutcome.FAILED,
         status: GbifDownloadStatus? = null,
     )
+    suspend fun holdArchive(lease: BatchLease, reason: EnrichmentReason, outcome: EnrichmentOutcome, status: GbifDownloadStatus? = null)
     suspend fun registerArchive(lease: BatchLease, sha256: String): Boolean
     suspend fun importCompleted(id: UUID): Boolean
     suspend fun mayPurgeArchive(id: UUID, olderThanDay: Boolean): Boolean
+    suspend fun pendingDiagnostics(lease: BatchLease): List<String>
+    suspend fun postponeDiagnostic(lease: BatchLease, species: String, delay: Duration)
+    suspend fun finishDiagnostic(lease: BatchLease, species: String, taxonExists: Boolean)
+    suspend fun finishOrAwaitDiagnostics(lease: BatchLease): Boolean
 }

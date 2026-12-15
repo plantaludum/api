@@ -360,6 +360,39 @@ class QuizPersistenceAdapterArrowContractTest {
   }
 
   @Test
+  fun `outbox cannot acknowledge after expiry while waiting for an unchanged row lock`() = runBlocking {
+    val outbox = applicationContext.getBean(QuizEnrichmentOutboxPort::class.java)
+    val quiz = persist("Late acknowledgment", "GLOBAL", "author")
+    val lease = requireNotNull(outbox.claim())
+    val jdbc = namedParameterJdbcTemplate.jdbcTemplate
+    jdbc.update("UPDATE quiz_enrichment_outbox SET lease_until = clock_timestamp() + interval '1 second' WHERE quiz_id = ?", quiz)
+    DriverManager.getConnection(postgres.jdbcUrl, postgres.username, postgres.password).use { other ->
+      other.autoCommit = false
+      other.prepareStatement("SELECT FROM quiz_enrichment_outbox WHERE quiz_id = ? FOR UPDATE").use {
+        it.setString(1, quiz)
+        it.execute()
+      }
+      val acknowledgment = async { outbox.acknowledge(lease) }
+      try {
+        withTimeout(3_000) {
+          while (jdbc.queryForObject(
+              "SELECT NOT (lease_until > clock_timestamp()) FROM quiz_enrichment_outbox WHERE quiz_id = ?",
+              Boolean::class.java,
+              quiz,
+          ) != true) delay(10)
+        }
+        assertThat(acknowledgment.isCompleted).isFalse()
+      } finally {
+        other.rollback()
+      }
+      assertThat(acknowledgment.await()).isFalse()
+    }
+    val retried = requireNotNull(outbox.claim())
+    assertThat(retried.quizId).isEqualTo(quiz)
+    assertThat(outbox.acknowledge(retried)).isTrue()
+  }
+
+  @Test
   fun `an EDITORIAL quiz is rehydrated as EditorialQuiz`() {
     runBlocking {
       val id = persist(

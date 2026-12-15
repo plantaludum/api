@@ -24,7 +24,7 @@ import java.util.zip.ZipFile
  * by line, without extracting the zip. GBIF writes these files tab-separated with a header line
  * and no quoting (values never contain a tab or a newline), so columns are found by header name.
  */
-internal class DwcaZipReader : DwcaSourcePort, QuizDwcaSourcePort {
+internal class DwcaZipReader(private val maxExpandedBytes: Long = 50L * 1024 * 1024 * 1024) : DwcaSourcePort, QuizDwcaSourcePort {
 
     override fun readOccurrences(zipPath: String, onLine: (DwcaLine<DwcaOccurrenceRow>) -> Boolean): Either<WorkflowError, Unit> =
         read(zipPath, OCCURRENCE_ENTRY, required = true, onLine, ::occurrence)
@@ -89,7 +89,7 @@ internal class DwcaZipReader : DwcaSourcePort, QuizDwcaSourcePort {
                             val n = input.read(buffer)
                             if (n < 0) break
                             expanded += n
-                            if (expanded > MAX_EXPANDED) return Either.Left(DownloadFailure(DownloadProblem.OVERSIZE))
+                            if (expanded > maxExpandedBytes) return Either.Left(DownloadFailure(DownloadProblem.OVERSIZE))
                             rowLimit@ for (i in 0 until n) {
                                 if (buffer[i] == 10.toByte()) {
                                     lineBytes = 0
@@ -109,8 +109,13 @@ internal class DwcaZipReader : DwcaSourcePort, QuizDwcaSourcePort {
                 if (occurrence && lineBytes != 0 && rows > maxRows) return Either.Left(DownloadFailure(DownloadProblem.OVERSIZE))
                 if (crc.value != entry.crc) return Either.Left(DownloadFailure(DownloadProblem.INVALID_ARCHIVE))
             }
+            val occurrenceFile = zip.resolveSibling(OCCURRENCE_ENTRY)
+            val headers = Files.newBufferedReader(occurrenceFile).use { it.readLine()?.split('\t')?.toSet().orEmpty() }
+            if (!headers.containsAll(QUIZ_OCCURRENCE_HEADERS) || ("taxonKey" !in headers && "acceptedTaxonKey" !in headers)) {
+                return Either.Left(DownloadFailure(DownloadProblem.INVALID_ARCHIVE))
+            }
             Either.Right(
-                UnpackedQuizArchive(zip.resolveSibling(OCCURRENCE_ENTRY), zip.resolveSibling(MULTIMEDIA_ENTRY).takeIf(Files::exists)),
+                UnpackedQuizArchive(occurrenceFile, zip.resolveSibling(MULTIMEDIA_ENTRY).takeIf(Files::exists)),
             )
         }
     } catch (_: IOException) {
@@ -169,6 +174,6 @@ internal class DwcaZipReader : DwcaSourcePort, QuizDwcaSourcePort {
         const val OCCURRENCE_ENTRY = "occurrence.txt"
         const val MULTIMEDIA_ENTRY = "multimedia.txt"
         const val MAX_LINE_BYTES = 1024 * 1024
-        const val MAX_EXPANDED = 50L * 1024 * 1024 * 1024
+        val QUIZ_OCCURRENCE_HEADERS = setOf("gbifID", "datasetKey", "eventDate", "occurrenceStatus", "license")
     }
 }

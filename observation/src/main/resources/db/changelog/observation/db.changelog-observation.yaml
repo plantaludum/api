@@ -418,7 +418,7 @@ databaseChangeLog:
                 observation_target integer NOT NULL CHECK (observation_target > 0),
                 account_slot varchar(64) NOT NULL,
                 state varchar(20) NOT NULL CHECK (state IN
-                  ('SUBMITTING', 'UNCERTAIN', 'POLLING', 'SUSPENDED', 'READY_TO_SAVE', 'IMPORTING', 'DONE', 'FAILED', 'QUOTA')),
+                  ('SUBMITTING', 'UNCERTAIN', 'POLLING', 'SUSPENDED', 'READY_TO_SAVE', 'IMPORTING', 'DONE', 'FAILED', 'ARCHIVE_HELD', 'QUOTA')),
                 lease_token uuid,
                 lease_until timestamptz,
                 next_action_at timestamptz NOT NULL DEFAULT clock_timestamp(),
@@ -437,9 +437,10 @@ databaseChangeLog:
                 error varchar(512),
                 operator_actor text,
                 operator_proof text,
+                operator_decision varchar(32) CHECK (operator_decision IN ('REARM_PROVEN_ABSENT', 'RESUME_KNOWN_KEY')),
                 operator_decided_at timestamptz,
                 CHECK ((lease_token IS NULL) = (lease_until IS NULL)),
-                CHECK (state NOT IN ('POLLING', 'READY_TO_SAVE', 'IMPORTING', 'DONE') OR download_key IS NOT NULL)
+                CHECK (state NOT IN ('POLLING', 'READY_TO_SAVE', 'IMPORTING', 'DONE', 'ARCHIVE_HELD') OR download_key IS NOT NULL)
               );
               CREATE UNIQUE INDEX gbif_batch_account_active ON gbif_batch(account_slot)
                 WHERE state IN ('SUBMITTING', 'POLLING');
@@ -500,9 +501,15 @@ databaseChangeLog:
                 CHECK ((outcome IS NULL) = (finished_at IS NULL))
               );
               CREATE UNIQUE INDEX gbif_batch_species_active ON gbif_batch_species(species_id) WHERE finished_at IS NULL;
+              CREATE TABLE quiz_enrichment_media_denial (
+                observation_id bigint NOT NULL REFERENCES observation(id) ON DELETE CASCADE,
+                url text NOT NULL,
+                PRIMARY KEY (observation_id, url)
+              );
       rollback:
         - sql:
             sql: |
+              DROP TABLE quiz_enrichment_media_denial;
               DROP TABLE gbif_batch_species;
               DROP TABLE species_enrichment;
               DROP TABLE gbif_batch;

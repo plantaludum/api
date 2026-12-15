@@ -21,6 +21,7 @@ internal data class DownloadHistory(val matchingKeys: Set<String>, val active: B
 
 internal interface QuizDownloadPort {
     val accountAvailable: Boolean
+    val accountFingerprint: String
     fun fingerprint(filter: GbifOccurrenceFilter): String
     suspend fun estimate(filter: GbifOccurrenceFilter): Either<DownloadFailure, Long>
     suspend fun diagnose(filter: GbifOccurrenceFilter): Either<DownloadFailure, Boolean>

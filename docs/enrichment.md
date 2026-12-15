@@ -347,6 +347,12 @@ de lecture. Le lot et la voie rapide ont chacun leur état ; leur déclenchement
    `observation.quiz-enrichment.archive-directory`. Tous les réplicas qui partagent les baux
    peuvent reprendre la même clé GBIF ; un volume partagé permet de réutiliser le ZIP si présent.
 
+Les limites `max-archive-records`, `max-compressed-bytes` et `max-expanded-bytes` de ce préfixe
+valent par défaut 3 000 000 lignes d’occurrences, 5 Gio et 50 Gio. Le worker conserve les
+archives en échec ou en attente d’intervention au plus sept jours après leur mise en échec ;
+les répertoires sans lot correspondant sont éligibles à la purge après 24 h. Les baux actifs
+protègent les archives utilisées par un worker.
+
 Pour revenir en arrière, arrêter les producteurs puis les workers, drainer les travaux ou exporter
 intentions, reçus, réservations, clés, compteurs et DOI. Réconcilier toute soumission incertaine
 avant de retirer les tables. Le rollback Liquibase supprime les membres avant les lots et les états
@@ -364,7 +370,7 @@ GROUP BY fast_state, batch_outcome, batch_reason;
 
 SELECT id, state, download_key, remote_status, lease_until, next_action_at, error
 FROM gbif_batch
-WHERE state IN ('UNCERTAIN', 'SUSPENDED', 'FAILED')
+WHERE state IN ('UNCERTAIN', 'SUSPENDED', 'FAILED', 'ARCHIVE_HELD')
    OR lease_until <= clock_timestamp()
    OR (state = 'DONE' AND doi IS NULL);
 
@@ -400,3 +406,29 @@ Pour une archive perdue ou un import interrompu, reprendre **par la clé déjà 
 vérification de l’empreinte persistée, jamais par un nouveau POST. Citer l’archive via
 `https://doi.org/{doi}` ; le ZIP peut être supprimé sans effacer le lien entre le lot, les espèces,
 la clé et le DOI.
+
+### Transitions opérateur hors API
+
+Arrêter et drainer les workers avant l’intervention, utiliser une connexion d’exploitation
+autorisée et verrouiller la coordination (`pg_advisory_xact_lock(661000)`) puis le lot et les
+espèces par ordre de clé dans **une** transaction. Vérifier la clé et l’état attendus et l’absence
+de bail valide. Si une vérification ne passe pas, annuler. Ne réutiliser aucun jeton de bail.
+
+- **`UNCERTAIN`, clé vérifiée** : conserver les membres réservés et remettre le lot en `POLLING`
+  avec cette clé, uniquement si elle est unique et que le compte émetteur d’origine est vérifié.
+  La colonne `account_slot` est l’empreinte SHA-256 du nom configuré au gel ; un autre compte
+  ne peut ni rapprocher ni décider du quota de l’ancien. Si le rapprochement ne peut pas aboutir,
+  garder `UNCERTAIN`.
+- **`UNCERTAIN`, non-création positivement prouvée et anciens émetteurs neutralisés** : consigner
+  `operator_decision='REARM_PROVEN_ABSENT'`, `operator_actor`, `operator_proof` (référence de la preuve
+  et de la neutralisation) et `operator_decided_at`. Terminer les seuls membres encore réservés
+  avec un motif de refus. Libérer leur `species_enrichment.batch_id` et définir
+  `batch_waiting_since=clock_timestamp()` ; terminer le lot sans clé. Conserver les lignes
+  du lot d’origine pour l’audit. Cette branche est interdite sur la seule foi d’un historique vide.
+- **`SUSPENDED` ou `ARCHIVE_HELD`, clé connue** : consigner `RESUME_KNOWN_KEY` et le diagnostic
+  dans les champs opérateur. Rétablir `POLLING` si la vérification distante est suspendue ou
+  `READY_TO_SAVE` si l’archive doit être relue. Conserver clé, empreinte ZIP, compteurs et curseurs.
+  Réouvrir uniquement les membres d’échec local encore rattachés au lot ; laisser leurs curseurs
+  et leurs empreintes intacts et ne pas réouvrir les membres aboutis. Effacer les baux et réinitialiser
+  la prochaine échéance avec l’horloge PostgreSQL. Ni l’expiration de la garde ni un nouveau quiz
+  ne libèrent `ARCHIVE_HELD`.

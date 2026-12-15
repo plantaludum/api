@@ -42,7 +42,8 @@ internal class ProcessQuizDownloadUseCase(
                 BatchState.SUBMITTING -> submit(lease)
                 BatchState.UNCERTAIN -> reconcile(lease)
                 BatchState.POLLING, BatchState.DONE -> poll(lease)
-                BatchState.SUSPENDED, BatchState.READY_TO_SAVE, BatchState.IMPORTING, BatchState.FAILED, BatchState.QUOTA ->
+                BatchState.SUSPENDED, BatchState.READY_TO_SAVE, BatchState.IMPORTING, BatchState.FAILED,
+                BatchState.ARCHIVE_HELD, BatchState.QUOTA ->
                     error("Invalid GBIF batch state for remote processing: ${lease.state}")
             }
         }
@@ -114,7 +115,7 @@ internal class ProcessQuizDownloadUseCase(
             lease.state == BatchState.DONE -> store.defer(lease, BatchState.DONE, HISTORY_INTERVAL, attempts = 0, status = status)
             status.status in REMOTE_FAILURES -> store.fail(lease, EnrichmentReason.REMOTE_FAILURE, status = status)
             status.status == "SUCCEEDED" && (status.totalRecords ?: 0) > maxRecords ->
-                store.fail(lease, EnrichmentReason.LIMIT, EnrichmentOutcome.OVERSIZE, status)
+                store.holdArchive(lease, EnrichmentReason.LIMIT, EnrichmentOutcome.OVERSIZE, status)
             status.status == "SUCCEEDED" && !status.downloadLink.isNullOrBlank() ->
                 store.defer(lease, BatchState.READY_TO_SAVE, Duration.ZERO, attempts = 0, status = status)
             status.status == lease.remoteStatus && overdue(lease) -> {

@@ -210,6 +210,23 @@ internal class ObservationBulkLoader(
             var from = 1L
             while (from <= lastLine) {
                 val to = from + batchSize - 1
+                sql.execute(
+                    """
+                    WITH affected AS (
+                      SELECT DISTINCT CASE WHEN k1.taxon_key IS NOT NULL THEN k1.species_key ELSE k2.species_key END AS id
+                      FROM dwca_occurrence o
+                      LEFT JOIN dwca_taxon k1 ON k1.taxon_key = o.taxon_key
+                      LEFT JOIN dwca_taxon k2 ON k2.taxon_key = o.accepted_taxon_key
+                      WHERE o.line BETWEEN ? AND ?
+                    ), locked AS MATERIALIZED (
+                      SELECT s.species_id FROM species_enrichment s JOIN affected a ON a.id = s.species_id
+                      ORDER BY s.species_id FOR UPDATE OF s
+                    )
+                    UPDATE species_enrichment s SET batch_media_revision = batch_media_revision + 1
+                    FROM locked WHERE locked.species_id = s.species_id
+                    """.trimIndent(),
+                    from, to,
+                )
                 sql.execute("TRUNCATE dwca_written")
                 sql.execute(
                     """
@@ -233,7 +250,7 @@ internal class ObservationBulkLoader(
                                                  decimal_latitude, decimal_longitude, country_code, locality, institution_code, source_url)
                         SELECT exact_taxon, species, gbif_id, dataset_id, event_date, event_time, recorded_by,
                                decimal_latitude, decimal_longitude, country_code, locality, institution_code, source_url
-                        FROM source
+                        FROM source ORDER BY gbif_id
                         ON CONFLICT (gbif_id) DO UPDATE SET
                             taxon_id = excluded.taxon_id,
                             species_taxon_id = excluded.species_taxon_id,
@@ -265,6 +282,9 @@ internal class ObservationBulkLoader(
                         SELECT license_type FROM dwca_occurrence x WHERE x.gbif_id = w.gbif_id ORDER BY x.line DESC LIMIT 1
                     ) o ON true
                     WHERE coalesce(m.license_type, o.license_type) IN ($licenses)
+                      AND NOT EXISTS (
+                          SELECT FROM quiz_enrichment_media_denial denied WHERE denied.observation_id = w.id AND denied.url = m.url
+                      )
                     ORDER BY w.id, m.line
                     """.trimIndent()
                 )
@@ -296,7 +316,7 @@ internal class ObservationBulkLoader(
             connection.createStatement().use { statement ->
                 statement.execute(
                     "DROP TABLE IF EXISTS dwca_occurrence, dwca_media, dwca_taxon, dwca_written, " +
-                        "dwca_quiz_rows, dwca_quiz_occurrence, dwca_quiz_media",
+                        "dwca_quiz_rows, dwca_quiz_occurrence, dwca_quiz_media, dwca_quiz_denied, dwca_quiz_credit",
                 )
             }
             connection.commit()

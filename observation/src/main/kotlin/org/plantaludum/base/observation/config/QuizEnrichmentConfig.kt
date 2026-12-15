@@ -65,9 +65,9 @@ internal class ObservationQuizEnrichmentWorkersConfig {
         jdbc: JdbcClient,
         manager: PlatformTransactionManager,
         properties: QuizEnrichmentProperties,
-        ingest: ObservationIngestProperties,
+        gbif: QuizDownloadPort,
     ): QuizBatchStorePort = QuizBatchStoreAdapter(
-        jdbc, manager, properties.observationThreshold, properties.observationTarget, ingest.maxRecords,
+        jdbc, manager, properties.observationThreshold, properties.observationTarget, properties.maxArchiveRecords, gbif.accountFingerprint,
     )
 
     @Bean(destroyMethod = "close")
@@ -75,7 +75,6 @@ internal class ObservationQuizEnrichmentWorkersConfig {
         store: QuizBatchStorePort,
         gbif: QuizDownloadPort,
         client: GbifClientProperties,
-        ingest: ObservationIngestProperties,
         clock: Clock,
         properties: QuizEnrichmentProperties,
         dwca: DwcaZipReader,
@@ -87,12 +86,12 @@ internal class ObservationQuizEnrichmentWorkersConfig {
         val filter = GbifOccurrenceFilter(
             "50c9509d-22c7-4a22-a47d-8c48425ef4a7", "P", client.checklistKey, listOf("CC0_1_0", "CC_BY_4_0", "CC_BY_NC_4_0"),
         )
-        val prepare = PrepareQuizDownloadUseCase(store, gbif, filter, taxa, ingest.maxRecords)
-        val remote = ProcessQuizDownloadUseCase(store, prepare, gbif, filter, clock, ingest.maxRecords)
+        val prepare = PrepareQuizDownloadUseCase(store, gbif, filter, taxa, properties.maxArchiveRecords)
+        val remote = ProcessQuizDownloadUseCase(store, prepare, gbif, filter, clock, properties.maxArchiveRecords)
         val workspace = QuizArchiveWorkspace(Path.of(properties.archiveDirectory).toAbsolutePath())
         val importer = ImportQuizDownloadUseCase(
             store, gbif, workspace,
-            dwca, ImportDwcaUseCase(dwca, bulkLoad, taxa), filter.datasetKey, ingest.maxRecords,
+            dwca, ImportDwcaUseCase(dwca, bulkLoad, taxa), filter, properties.maxArchiveRecords,
         )
         return QuizEnrichmentScheduler(listOf(
             QuizEnrichmentScheduler.Lane("batch", 5_000, remote),

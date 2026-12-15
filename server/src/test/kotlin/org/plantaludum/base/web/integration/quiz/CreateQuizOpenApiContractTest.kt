@@ -26,6 +26,8 @@ class CreateQuizOpenApiContractTest : BaseWebTest() {
         assertThat(operation.path("operationId").asString()).isEqualTo("createQuiz")
         return buildMap {
             put("createQuiz", operation)
+            val security = if (operation.has("security")) operation.path("security") else document.path("security")
+            put("security", security)
             fun follow(node: JsonNode) {
                 val ref = node.path("\$ref").asString("")
                 if (ref.startsWith("#/components/") && !containsKey(ref)) {
@@ -37,6 +39,14 @@ class CreateQuizOpenApiContractTest : BaseWebTest() {
                 node.forEach(::follow)
             }
             follow(operation)
+            for (requirement in security) {
+                for (scheme in requirement.propertyNames()) {
+                    val target = document.path("components").path("securitySchemes").path(scheme)
+                    check(!target.isMissingNode) { "Dangling OpenAPI security scheme: $scheme" }
+                    put("security:$scheme", target)
+                    follow(target)
+                }
+            }
         }
     }
 }

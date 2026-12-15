@@ -41,18 +41,19 @@ internal class QuizEnrichmentOutboxAdapter(
 
     override suspend fun renew(lease: QuizEnrichmentLease): Boolean = withContextIO {
         jdbc.update(
-            "UPDATE quiz_enrichment_outbox SET lease_until = clock_timestamp() + interval '60 seconds' WHERE $owned",
+            "$lockOwned UPDATE quiz_enrichment_outbox SET lease_until = clock_timestamp() + interval '60 seconds' WHERE $owned",
             lease.parameters(),
         ) == 1
     }
 
     override suspend fun acknowledge(lease: QuizEnrichmentLease): Boolean = withContextIO {
-        jdbc.update("DELETE FROM quiz_enrichment_outbox WHERE $owned", lease.parameters()) == 1
+        jdbc.update("$lockOwned DELETE FROM quiz_enrichment_outbox WHERE $owned", lease.parameters()) == 1
     }
 
     override suspend fun retry(lease: QuizEnrichmentLease): Int? = withContextIO {
         jdbc.query(
             """
+            $lockOwned
             UPDATE quiz_enrichment_outbox
             SET attempts = least(attempts, 2147483646) + 1,
                 next_attempt_at = clock_timestamp() + least(300, 5 * (1 << least(attempts, 6))) * interval '1 second',
@@ -65,7 +66,7 @@ internal class QuizEnrichmentOutboxAdapter(
 
     override suspend fun release(lease: QuizEnrichmentLease): Unit = withContextIO {
         jdbc.update(
-            "UPDATE quiz_enrichment_outbox SET lease_token = NULL, lease_until = NULL WHERE $owned",
+            "$lockOwned UPDATE quiz_enrichment_outbox SET lease_token = NULL, lease_until = NULL WHERE $owned",
             lease.parameters(),
         )
     }
@@ -73,6 +74,12 @@ internal class QuizEnrichmentOutboxAdapter(
     private fun QuizEnrichmentLease.parameters() = mapOf("quizId" to quizId, "token" to token)
 
     private companion object {
-        const val owned = "quiz_id = :quizId AND lease_token = :token AND lease_until > clock_timestamp()"
+        const val lockOwned = """
+          WITH locked AS MATERIALIZED (
+            SELECT quiz_id, lease_until FROM quiz_enrichment_outbox
+            WHERE quiz_id = :quizId AND lease_token = :token FOR UPDATE
+          )
+        """
+        const val owned = "quiz_id IN (SELECT quiz_id FROM locked WHERE lease_until > clock_timestamp())"
     }
 }

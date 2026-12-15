@@ -74,10 +74,13 @@ internal class GbifDownloadAdapter(
     private val username: String,
     private val password: String,
     private val downloadClient: HttpClient = gbifClient.httpClient,
+    private val maxCompressedBytes: Long = 5L * 1024 * 1024 * 1024,
+    private val maxExpandedBytes: Long = 50L * 1024 * 1024 * 1024,
 ) : GbifDownloadPort, QuizDownloadPort {
 
     private val api = baseUrl.trimEnd('/') + "/v1"
     override val accountAvailable get() = username.isNotBlank() && password.isNotBlank()
+    override val accountFingerprint: String = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(username.toByteArray()))
 
     override fun fingerprint(filter: GbifOccurrenceFilter): String =
         HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(predicate(filter).toByteArray()))
@@ -194,8 +197,9 @@ internal class GbifDownloadAdapter(
             }
             val partial = target.resolveSibling(target.fileName.toString() + ".part")
             Files.createDirectories(target.toAbsolutePath().parent, PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rwx------")))
-            if (expectedSize != null && expectedSize > MAX_COMPRESSED) raise(DownloadFailure(DownloadProblem.OVERSIZE))
-            if (expectedSize != null && Files.getFileStore(partial.parent).usableSpace < expectedSize) {
+            if (expectedSize != null && expectedSize > maxCompressedBytes) raise(DownloadFailure(DownloadProblem.OVERSIZE))
+            val disk = Files.getFileStore(partial.parent)
+            if (disk.usableSpace < (expectedSize ?: READ_BUFFER.toLong())) {
                 raise(DownloadFailure(DownloadProblem.UNAVAILABLE))
             }
             val digest = MessageDigest.getInstance("SHA-256")
@@ -204,13 +208,18 @@ internal class GbifDownloadAdapter(
                     if (!response.status.isSuccess()) raise(httpFailure(response.status.value, response.headers[HttpHeaders.RetryAfter]))
                     DigestInputStream(response.bodyAsChannel().toInputStream(), digest).use { input ->
                         Files.newOutputStream(partial).use { output ->
-                            val buffer = ByteArray(64 * 1024)
+                            val buffer = ByteArray(READ_BUFFER)
                             var written = 0L
+                            var nextSpaceCheck = SPACE_CHECK_STEP
                             while (true) {
                                 val count = input.read(buffer)
                                 if (count < 0) break
                                 written += count
-                                if (written > MAX_COMPRESSED) raise(DownloadFailure(DownloadProblem.OVERSIZE))
+                                if (written > maxCompressedBytes) raise(DownloadFailure(DownloadProblem.OVERSIZE))
+                                if (written >= nextSpaceCheck) {
+                                    if (disk.usableSpace < READ_BUFFER) raise(DownloadFailure(DownloadProblem.UNAVAILABLE))
+                                    nextSpaceCheck += SPACE_CHECK_STEP
+                                }
                                 output.write(buffer, 0, count)
                             }
                             if (expectedSize != null && written != expectedSize) raise(DownloadFailure(DownloadProblem.INVALID_ARCHIVE))
@@ -222,7 +231,7 @@ internal class GbifDownloadAdapter(
                         if (zip.getEntry("occurrence.txt") == null) raise(DownloadFailure(DownloadProblem.INVALID_ARCHIVE))
                         var expanded = 0L
                         zip.entries().asSequence().forEach { entry ->
-                            if (entry.size < 0 || entry.size > MAX_EXPANDED - expanded) raise(DownloadFailure(DownloadProblem.OVERSIZE))
+                            if (entry.size < 0 || entry.size > maxExpandedBytes - expanded) raise(DownloadFailure(DownloadProblem.OVERSIZE))
                             expanded += entry.size
                         }
                     }
@@ -394,8 +403,8 @@ internal class GbifDownloadAdapter(
 
     private companion object {
         const val STILL_IMAGE = "StillImage"
-        const val MAX_COMPRESSED = 5L * 1024 * 1024 * 1024
-        const val MAX_EXPANDED = 50L * 1024 * 1024 * 1024
+        const val READ_BUFFER = 64 * 1024
+        const val SPACE_CHECK_STEP = 64L * 1024 * 1024
         val DOWNLOAD_KEY = Regex("[A-Za-z0-9][A-Za-z0-9-]{0,127}")
         val TERMINAL_STATUSES = setOf("SUCCEEDED", "FAILED", "KILLED", "CANCELLED", "FILE_ERASED")
     }

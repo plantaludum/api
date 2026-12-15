@@ -6,6 +6,8 @@ import org.plantaludum.base.observation.application.port.out.BatchLease
 import org.plantaludum.base.observation.application.port.out.BatchState
 import org.plantaludum.base.observation.application.port.out.DownloadFailure
 import org.plantaludum.base.observation.application.port.out.DownloadProblem
+import org.plantaludum.base.observation.application.port.out.GbifOccurrenceFilter
+import org.plantaludum.base.observation.application.port.out.GbifTaxonSelection
 import org.plantaludum.base.observation.application.port.out.QuizArchiveWorkspacePort
 import org.plantaludum.base.observation.application.port.out.QuizBatchStorePort
 import org.plantaludum.base.observation.application.port.out.QuizDownloadPort
@@ -23,7 +25,7 @@ internal class ImportQuizDownloadUseCase(
     private val workspace: QuizArchiveWorkspacePort,
     private val dwca: QuizDwcaSourcePort,
     private val importer: ImportDwcaUseCase,
-    private val datasetKey: String,
+    private val filter: GbifOccurrenceFilter,
     private val maxRecords: Long,
 ) : RunQuizEnrichment {
     private val log by LoggerDelegate()
@@ -35,22 +37,34 @@ internal class ImportQuizDownloadUseCase(
     }
 
     private suspend fun import(lease: BatchLease) {
+        for (species in store.pendingDiagnostics(lease)) {
+            when (val verified = gbif.diagnose(filter.copy(selection = GbifTaxonSelection.Species(listOf(species))))) {
+                is Either.Left -> store.postponeDiagnostic(
+                    lease, species, Duration.ofMinutes(5).coerceAtLeast(verified.value.retryAfter ?: Duration.ZERO),
+                )
+                is Either.Right -> store.finishDiagnostic(lease, species, verified.value)
+            }
+        }
+        if (store.finishOrAwaitDiagnostics(lease)) return
+
         val saved = workspace.find(lease)?.let { Either.Right(it) } ?: download(lease)
         val archive = when (saved) {
             is Either.Left -> return handleFailure(lease, saved.value)
             is Either.Right -> saved.value
         }
         if (lease.zipSha256 != null && lease.zipSha256 != archive.sha256) {
-            store.fail(lease, EnrichmentReason.ARCHIVE_MISMATCH)
+            store.holdArchive(lease, EnrichmentReason.ARCHIVE_MISMATCH, EnrichmentOutcome.FAILED)
             return
         }
         if (!store.registerArchive(lease, archive.sha256)) return
 
         when (val unpacked = withContextIO { dwca.unpack(archive.path, maxRecords) }) {
             is Either.Left -> handleFailure(lease, unpacked.value)
-            is Either.Right -> when (val result = importer.importQuizBatch(lease, datasetKey, unpacked.value, dwca)) {
+            is Either.Right -> when (val result = importer.importQuizBatch(lease, filter.datasetKey, unpacked.value, dwca)) {
                 is Either.Left -> {
-                    if (result.value.message == "QUIZ_ARCHIVE_TAXONOMY_MISMATCH") store.fail(lease, EnrichmentReason.ARCHIVE_MISMATCH)
+                    if (result.value.message == "QUIZ_ARCHIVE_TAXONOMY_MISMATCH") {
+                        store.holdArchive(lease, EnrichmentReason.ARCHIVE_MISMATCH, EnrichmentOutcome.FAILED)
+                    }
                     else retry(lease, "IMPORT_UNAVAILABLE", null)
                 }
                 is Either.Right -> if (store.importCompleted(lease.id)) workspace.remove(archive)
@@ -73,7 +87,7 @@ internal class ImportQuizDownloadUseCase(
 
     private suspend fun handleFailure(lease: BatchLease, error: DownloadFailure) {
         when (error.problem) {
-            DownloadProblem.OVERSIZE -> store.fail(lease, EnrichmentReason.LIMIT, EnrichmentOutcome.OVERSIZE)
+            DownloadProblem.OVERSIZE -> store.holdArchive(lease, EnrichmentReason.LIMIT, EnrichmentOutcome.OVERSIZE)
             DownloadProblem.INVALID_ARCHIVE -> retry(lease, "INVALID_ARCHIVE", error.retryAfter)
             DownloadProblem.MISSING_ACCOUNT, DownloadProblem.QUOTA, DownloadProblem.REFUSED, DownloadProblem.UNCERTAIN,
             DownloadProblem.UNAVAILABLE -> retry(lease, "ARCHIVE_UNAVAILABLE", error.retryAfter)
@@ -82,7 +96,7 @@ internal class ImportQuizDownloadUseCase(
 
     private suspend fun retry(lease: BatchLease, error: String, retryAfter: Duration?) {
         if (lease.attempts >= 3) {
-            store.fail(lease, EnrichmentReason.IMPORT_FAILURE)
+            store.holdArchive(lease, EnrichmentReason.IMPORT_FAILURE, EnrichmentOutcome.FAILED)
             log.warn("GBIF quiz batch {} import failed after retries: {}", lease.id, error)
             return
         }
