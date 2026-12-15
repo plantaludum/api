@@ -144,7 +144,7 @@ class EnrichmentStoreIntegrationTest {
         }.getOrNull()!!
         dataSource.connection.use { writer ->
             writer.autoCommit = false
-            writer.createStatement().use { it.execute("SELECT pg_advisory_xact_lock(-44::bigint)") }
+            writer.createStatement().use { it.execute("SELECT pg_advisory_xact_lock(-1 - (44 % 256))") }
             writer.prepareStatement("INSERT INTO quiz_enrichment_media_denial(gbif_id,url) VALUES (44,?)").use {
                 it.setString(1, url)
                 it.executeUpdate()

@@ -116,6 +116,7 @@ internal class QuizDwcaMerger(private val connection: Connection) {
             WITH coherent AS (
               SELECT gbif_id FROM dwca_quiz_rows GROUP BY gbif_id
               HAVING count(DISTINCT (dataset_key, resolved_species)) = 1 AND NOT bool_or(conflicting_taxa)
+                AND count(DISTINCT coalesce(license_type, '')) = 1
             )
             SELECT DISTINCT ON (r.gbif_id) r.*
             FROM dwca_quiz_rows r JOIN coherent USING(gbif_id)
@@ -252,12 +253,12 @@ internal class QuizDwcaMerger(private val connection: Connection) {
         ).params(block).update()
         jdbc.sql(
             """
-            DELETE FROM observation_media m USING dwca_quiz_occurrence q, observation o, gbif_observation_dataset d,
-              quiz_enrichment_media_denial denied
-            WHERE q.gbif_id = o.gbif_id AND o.id = m.observation_id AND d.id = o.dataset_id
-              AND d.dataset_key = q.dataset_key AND coalesce(o.species_taxon_id,o.taxon_id) = :species
-              AND q.member = :species AND q.gbif_id > :last AND q.gbif_id <= :through
-              AND denied.gbif_id = o.gbif_id AND denied.url = m.url
+            DELETE FROM observation_media m USING observation o, quiz_enrichment_media_denial denied
+            WHERE o.id = m.observation_id AND denied.gbif_id = o.gbif_id AND denied.url = m.url
+              AND o.gbif_id IN (
+                SELECT q.gbif_id FROM dwca_quiz_occurrence q
+                WHERE q.member = :species AND q.gbif_id > :last AND q.gbif_id <= :through
+              )
             """.trimIndent(),
         ).params(block).update()
         jdbc.sql("TRUNCATE dwca_written").update()

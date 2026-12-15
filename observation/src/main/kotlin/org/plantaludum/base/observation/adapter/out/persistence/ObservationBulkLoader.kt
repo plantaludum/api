@@ -233,8 +233,8 @@ internal class ObservationBulkLoader(
                 sql.execute("TRUNCATE dwca_written")
                 sql.execute(
                     """
-                    SELECT pg_advisory_xact_lock(-locked.gbif_id)
-                    FROM (SELECT DISTINCT gbif_id FROM dwca_occurrence WHERE line BETWEEN ? AND ? ORDER BY gbif_id) locked
+                    SELECT pg_advisory_xact_lock(locked.bucket)
+                    FROM (SELECT DISTINCT -1 - (gbif_id % 256) AS bucket FROM dwca_occurrence WHERE line BETWEEN ? AND ? ORDER BY bucket) locked
                     """.trimIndent(),
                     from, to,
                 )

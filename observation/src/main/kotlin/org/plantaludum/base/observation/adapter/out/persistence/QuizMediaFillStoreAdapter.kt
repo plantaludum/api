@@ -220,8 +220,8 @@ internal fun lockOccurrenceIds(jdbc: JdbcClient, ids: List<Long>) {
     if (ids.isEmpty()) return
     jdbc.sql(
         """
-        SELECT pg_advisory_xact_lock(-locked.gbif_id)
-        FROM (SELECT DISTINCT unnest(CAST(:ids AS bigint[])) AS gbif_id ORDER BY gbif_id) locked
+        SELECT pg_advisory_xact_lock(locked.bucket)
+        FROM (SELECT DISTINCT -1 - (unnest(CAST(:ids AS bigint[])) % 256) AS bucket ORDER BY bucket) locked
         """.trimIndent(),
     ).param("ids", org.springframework.jdbc.support.SqlArrayValue("bigint", *ids.toTypedArray()))
         .query { _, _ -> Unit }.list()
