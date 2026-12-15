@@ -174,9 +174,10 @@ class DwcaImportIntegrationTest {
       jdbc.update("INSERT INTO species_enrichment(species_id,batch_id) VALUES (?,?)", it, batch)
       jdbc.update("INSERT INTO gbif_batch_species(batch_id,species_id,initial_observations) VALUES (?,?,0)", batch, it)
     }
-    val lease = requireNotNull(store.claimImport())
     val unpacked = requireNotNull(source.unpack(zip, 3_000_000).getOrNull())
-    runBlocking { assertThat(useCase().importQuizBatch(lease, iNaturalist, unpacked, source).isRight()).isTrue() }
+    runBlocking {
+      val lease = requireNotNull(store.claimImport())
+      assertThat(useCase().importQuizBatch(lease, iNaturalist, unpacked, source).isRight()).isTrue() }
     return batch
   }
 
