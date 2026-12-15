@@ -517,4 +517,7 @@ SELECT (SELECT count(*) FROM closed) AS transitioned,
 - Un média sans titulaire de droits dans l’archive et sans crédit déjà connu est conservé avec un titulaire absent ; la lecture affiche alors le crédit de repli existant.
 - Une interdiction de média enregistrée est définitive ; la lever demande une intervention SQL d’exploitation hors de cette procédure.
 - Le rapprochement d’un POST ambigu ne considère que les demandes créées dans les 60 s qui suivent le gel ; un décalage d’horloge laisse le lot `UNCERTAIN`, ce qui est volontaire.
+- Le registre `quiz_enrichment_media_denial` est permanent : un média republié sous une licence acceptée reste écarté tant que sa ligne existe ; la lever exige un `DELETE` d'exploitation ciblé sur `(gbif_id, url)`.
+- Un lot `SUSPENDED` (5 lectures consécutives en échec ou 24 h sans progrès) garde sa clé et bloque le gel d'un nouveau lot du compte ; surveiller son âge et le reprendre par la procédure opérateur après vérification de la clé.
+- Avant d'activer `QUIZ_ENRICHMENT_ENABLED`, valider contre GBIF avec le compte technique, sur une seule espèce, le prédicat, le champ `created`, l'historique et le lien de téléchargement.
 

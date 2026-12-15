@@ -12,7 +12,7 @@ Guide de preuves à produire, pas un compte rendu de tests exécutés. Depuis `a
 ## Preuves ciblées après correction
 
 Sur l’arbre de `1afea52`, Java 21.0.10, Maven 3.9.15, Docker `desktop-linux`,
-`postgres:17-alpine`, GBIF simulé, un ticket `openchamber-heavy` a exécuté :
+`postgres:17-alpine`, GBIF simulé, exécuté :
 
 ```bash
 mvn -o -fae -pl server -am \
@@ -31,20 +31,18 @@ L’historique vide ne réarme pas la soumission incertaine.
 
 ## Exécution
 
-Pour chaque commande Maven, demander **un nouveau ticket** par `openchamber-heavy wait "PLANT-66 validation"` avec délai court, attendre l’admission, puis remplacer `TICKET` dans la ligne correspondante par la valeur reçue. Garder la commande au premier plan du shell de claim.
-
 ```bash
-openchamber-heavy claim TICKET -- mvn -pl quiz -am test
-openchamber-heavy claim TICKET -- mvn -pl observation -am test
-openchamber-heavy claim TICKET -- mvn -pl server -am test
-openchamber-heavy claim TICKET -- mvn test
+mvn -pl quiz -am test
+mvn -pl observation -am test
+mvn -pl server -am test
+mvn test
 ```
 
 Attendu : `BUILD SUCCESS` pour chaque périmètre, vérifier dans les rapports Surefire les suites réellement lancées, notamment intégration PostgreSQL et `arch/DependencyRuleTests`. Un Docker absent avec tests ignorés ne valide pas les preuves. Écrire d’abord les scénarios qui échouent sur l’état initial, puis valider les parcours ciblés et enfin le réacteur transverse avant merge.
 
 ## Création et contrat — US1, FR-001/005/007, SC-001/002
 
-- `quiz` : compléter `QuizPersistenceAdapterArrowContractTest`, ajouter `QuizEnrichmentTransactionIntegrationTest` avec les vrais agrégats JDBC. Suspendre avant commit : une seconde connexion et le livreur ne voient aucune intention. Injecter une faute après chaque insert et au commit : ni agrégat, ni enfant, ni intention ; l’erreur est traduite hors transaction. Commit nominal → une intention avec sélection distincte ; arrêter avant livraison puis redémarrer. Rejet de validation, sélection abandonnée, aperçu, consultation et seed CLI → zéro intention de cette feature.
+- `quiz` : compléter `QuizPersistenceAdapterArrowContractTest`, couvrir avec `QuizPersistenceAdapterArrowContractTest` et `EnrichmentStoreIntegrationTest` les vrais agrégats JDBC. Suspendre avant commit : une seconde connexion et le livreur ne voient aucune intention. Injecter une faute après chaque insert et au commit : ni agrégat, ni enfant, ni intention ; l’erreur est traduite hors transaction. Commit nominal → une intention avec sélection distincte ; arrêter avant livraison puis redémarrer. Rejet de validation, sélection abandonnée, aperçu, consultation et seed CLI → zéro intention de cette feature.
 - `server` : `QuizEnrichmentFlowIntegrationTest`, composition réelle et utilisateur authentifié. Bloquer les réponses GBIF par une barrière et vérifier le **201** et le corps habituel avant libération ; refaire avec workers arrêtés, compte absent et transport défaillant. Vérifier consultation, visibilité, épingles, absence de champ d’import. Comparer opération `createQuiz`, réponses et schémas référencés de l’OpenAPI produite au témoin avant changement et à `sdk/specs/api-docs.json` ; conserver `QuizContractDriftTest`. Aucun diff SDK/mobile attendu.
 - Démarrer en profil CLI et vérifier zéro prise de bail. Dans `quiz` et `observation`, déclarer `.incoming("in.scheduling")` dans `DependencyRuleTests`, préserver confinement du registre à `adapter.out.module`/`config`, indépendance des adapters et des ports. Vérifier que le livreur ne dépend que du contrat publié et que les pilotes ne connaissent pas le JDBC.
 
@@ -77,7 +75,7 @@ Compléter `GbifOccurrenceClientAdapterTest`, `PacedGbifOccurrenceClientTest`, a
 ## Lot et reprise — US2, FR-003 à 006, SC-003/004
 
 - Étendre `GbifDownloadAdapterTest` et `GbifDownloadUseCaseTest` : comparer au [JSON de référence](contracts/gbif.md), inclure singleton, doublons, ordre, CLI racine inchangée. Simuler 420/429 avec délai, 400 isolable, compte refusé, dépassement global/espèce, **partition technique sans omission ni doublon, espèce seule indivisible en `OVERSIZE` sans POST supplémentaire ni boucle**, variation du précompte, état inconnu, lien différé, DOI tardif, ZIP incomplet, disque plein, taxon CoL 404 et archive backbone. Vérifier le nombre de POST par groupe, les échéances et la poursuite des autres membres.
-- `ProcessQuizDownloadIntegrationTest` : redémarrer avant POST, après acceptation distante avant sauvegarde de la clé, pendant `RUNNING`, après `SUCCEEDED`, puis après un bloc commité. En soumission incertaine simuler 0, 1, 2 rapprochements : seul l’unique vérifié autorise le rattachement ; à 0 ou 2, une absence dans l’historique ne vaut pas preuve d’absence, le renvoi ambigu reste bloqué par défaut, les réservations sont conservées, aucun second POST ni réarmement aveugle ; une levée par opérateur exige une preuve positive et une décision tracée. Même clé après perte du fichier, refus de reprise sur empreinte divergente. Vérifier purge `.part` et ZIP, conservation DOI et attribution.
+- `EnrichmentStoreIntegrationTest` et `ProcessQuizDownloadUseCaseTest` : redémarrer avant POST, après acceptation distante avant sauvegarde de la clé, pendant `RUNNING`, après `SUCCEEDED`, puis après un bloc commité. En soumission incertaine simuler 0, 1, 2 rapprochements : seul l’unique vérifié autorise le rattachement ; à 0 ou 2, une absence dans l’historique ne vaut pas preuve d’absence, le renvoi ambigu reste bloqué par défaut, les réservations sont conservées, aucun second POST ni réarmement aveugle ; une levée par opérateur exige une preuve positive et une décision tracée. Même clé après perte du fichier, refus de reprise sur empreinte divergente. Vérifier purge `.part` et ZIP, conservation DOI et attribution.
 - Étendre `DwcaImportIntegrationTest` : archive avec plusieurs membres, répétition d’un GBIF ID à cheval sur deux blocs, source étrangère, variété, date invalide, son, vidéo, URL invalide, licence média interdite sur occurrence autorisée et crédits de repli. Injecter un échec au deuxième bloc d’une espèce et terminer les autres. Rejouer : mêmes IDs d’observation épinglés, crédits et provenance, aucune URL dupliquée par occurrence, compteurs identiques à un import sans interruption. Contrôler les candidates sans confondre candidate à soumettre et première image rendue.
 - Mesurer séparément : 990 locales + 15 nouvelles (seuil de test 1 001) → 1 005, atteint ; 32 exploitables nouvelles sur base vide → partiel, déficit 968 ; zéro ligne → vide ; toutes rejetées → vide avec source non nulle ; 32 connues seulement → partiel sans gain ; 8 déjà ajoutées par Search sur 32 exploitables → 24 ajouts du lot, 32 locales. Une cible déjà satisfaite par la voie rapide avec un import de lot vide reste **`EMPTY` pour le lot**, la couverture locale étant satisfaite séparément. Une licence d’occurrence admise avec média interdit reste rejetée ; une licence hors des trois filtres du POST n’est pas demandée, sans élargir ni restreindre la validation média/occurrence existante. Un import interrompu reste en reprise ou en échec, pas en succès. Vérifier compteurs par espèce et non somme d’archive.
 - Sur base jetable, migration depuis le schéma précédent puis retour arrière après drainage selon [data-model.md](data-model.md) ; vérifier intégrité des quiz, médias et historiques existants.
@@ -86,7 +84,7 @@ Pour le cas `UNCERTAIN`, vérifier aussi l’intervention sur faux transport : h
 
 ## Preuves finales (T031)
 
-Java 21.0.10, Maven 3.9.15, Docker `desktop-linux`, `postgres:17-alpine`, GBIF simulé (transport Ktor et serveur local), compte fictif, un ticket `openchamber-heavy` par exécution. Surefire : 0 échec, 0 erreur, 0 ignoré.
+Java 21.0.10, Maven 3.9.15, Docker `desktop-linux`, `postgres:17-alpine`, GBIF simulé (transport Ktor et serveur local), compte fictif. Surefire : 0 échec, 0 erreur, 0 ignoré.
 
 | Commande | SHA | Résultat |
 |---|---|---|
@@ -99,3 +97,7 @@ Le réacteur complet à `d05a18f` couvre les suites `quiz`, `observation` et `se
 Les tests dédiés aux trois défauts de la revue finale sont `DwcaImportIntegrationTest` (licences contradictoires, interdiction entre espèces, bloc CLI de 12 000 occurrences), `EnrichmentStoreIntegrationTest` (course lecture/interdiction sur deux connexions) et `QuizEnrichmentBatchIntegrationTest`.
 
 Revue indépendante : une revue neuve de `e4199c4..1f77d3d` n’a trouvé aucun défaut critique de code ; ses trois conditions (exécution à HEAD, export de la table des interdictions avec rollback testé, réconciliation des tâches) sont traitées à `d05a18f`.
+
+## Analyse finale (`/speckit.analyze`)
+
+Contrôle croisé de `spec.md`, `plan.md`, `tasks.md`, `data-model.md` et `contracts/gbif.md` : 9 FR et 6 SC tous référencés par au moins une tâche et une preuve ; 32 tâches sur 32 cochées ; aucun écart de contrat ouvert. Les écarts de noms de fichiers et les décisions d'activation sont consignés dans `tasks.md` (flow-back) et `docs/enrichment.md`.
