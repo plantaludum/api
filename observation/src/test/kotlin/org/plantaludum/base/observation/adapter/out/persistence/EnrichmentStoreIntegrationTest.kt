@@ -425,9 +425,9 @@ class EnrichmentStoreIntegrationTest {
         val batch = operatorBatch("UNCERTAIN", null, "UNK")
         val values = mapOf("batch_id" to batch.toString(), "operator_actor" to "ops@example.test", "operator_proof" to "GBIF support ticket 1",
             "neutralization_record" to "")
-        runbook(prelude + rearm, values)
+        runbook(prelude + rearm + "\nCOMMIT;", values)
         assertThat(jdbc.queryForObject("SELECT state FROM gbif_batch WHERE id = ?", String::class.java, batch)).isEqualTo("UNCERTAIN")
-        runbook(prelude + rearm, values + ("neutralization_record" to "old replicas stopped, credentials rotated"))
+        runbook(prelude + rearm + "\nCOMMIT;", values + ("neutralization_record" to "old replicas stopped, credentials rotated"))
         assertThat(jdbc.queryForObject("SELECT state || ':' || error || ':' || operator_decision FROM gbif_batch WHERE id = ?", String::class.java, batch))
             .isEqualTo("FAILED:OPERATOR_PROVEN_ABSENT:REARM_PROVEN_ABSENT")
         assertThat(jdbc.queryForObject("SELECT batch_id IS NULL AND batch_waiting_since IS NOT NULL FROM species_enrichment WHERE species_id = 'UNK'", Boolean::class.java)).isEqualTo(true)
