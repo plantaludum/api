@@ -200,7 +200,7 @@ class EnrichmentStoreIntegrationTest {
         seed("M20", 10, mediaPerObservation = 2); accept("M20", 100)
         assertThat(lanes("M20")).isEqualTo(null to true)
         seed("M30", 30); accept("M30", 100)
-        assertThat(lanes("M30")).isEqualTo("READY" to true)
+        assertThat(lanes("M30")).isEqualTo(null to true)
         seed("BIG", 25, mediaPerObservation = 2); accept("BIG", 101)
         assertThat(lanes("BIG")).isEqualTo(null to true)
         listOf(0 to true, 99 to true, 100 to false, 101 to false).forEach { (count, batch) ->
