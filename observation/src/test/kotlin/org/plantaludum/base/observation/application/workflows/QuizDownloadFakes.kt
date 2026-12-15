@@ -4,6 +4,7 @@ import arrow.core.Either
 import org.plantaludum.base.observation.application.port.out.BatchLease
 import org.plantaludum.base.observation.application.port.out.BatchState
 import org.plantaludum.base.observation.application.port.out.DownloadFailure
+import org.plantaludum.base.observation.application.port.out.DownloadProblem
 import org.plantaludum.base.observation.application.port.out.DownloadHistory
 import org.plantaludum.base.observation.application.port.out.GbifDownloadStatus
 import org.plantaludum.base.observation.application.port.out.GbifOccurrenceFilter
@@ -48,6 +49,7 @@ internal sealed interface StoreCall {
 internal class RecordingBatchStore(
     var waitingKeys: List<String> = emptyList(),
     var remote: BatchLease? = null,
+    var toImport: BatchLease? = null,
 ) : QuizBatchStorePort {
     val calls = mutableListOf<StoreCall>()
     var frozen: Map<String, SpeciesEstimate>? = null
@@ -58,7 +60,7 @@ internal class RecordingBatchStore(
         return null
     }
     override suspend fun claimRemote() = remote.also { remote = null }
-    override suspend fun claimImport(): BatchLease? = null
+    override suspend fun claimImport(): BatchLease? = toImport.also { toImport = null }
     override suspend fun claimDiagnostics(): BatchLease? = null
     override suspend fun renew(lease: BatchLease) = true
     override suspend fun owned(lease: BatchLease) = true
@@ -107,8 +109,16 @@ internal class ScriptedGbif(
         submits++
         return submitResult
     }
-    override suspend fun poll(key: String) = pollResult
+    override suspend fun poll(key: String): Either<DownloadFailure, GbifDownloadStatus> {
+        polled = key
+        return pollResult
+    }
     override suspend fun history(filter: GbifOccurrenceFilter, since: Instant, until: Instant) = historyResult
-    override suspend fun download(url: String, target: Path, expectedSize: Long?): Either<DownloadFailure, SavedQuizArchive> =
-        error("download is not part of these tests")
+    var polled: String? = null
+    var downloadResult: Either<DownloadFailure, SavedQuizArchive> = Either.Left(DownloadFailure(DownloadProblem.UNAVAILABLE))
+    val downloads = mutableListOf<Pair<String, Long?>>()
+    override suspend fun download(url: String, target: Path, expectedSize: Long?): Either<DownloadFailure, SavedQuizArchive> {
+        downloads += url to expectedSize
+        return downloadResult
+    }
 }
