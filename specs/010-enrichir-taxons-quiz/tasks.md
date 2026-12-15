@@ -57,7 +57,7 @@
 ## Phase 6 — Exploitation et clôture de la validation
 
 - [X] T030 Documenter configuration et isolation, suivi SQL en lecture seule (âge, baux, déficits, refus, clés incertaines, DOI manquants), journaux structurés par clé/espèce/phase/issue/volumes sans payload quiz ni secret, stockage privé, rétention, citation DOI. Décrire le traitement opérateur fail-closed de `UNCERTAIN` : par défaut maintenir le blocage du renvoi ambigu faute de preuve positive suffisante, sans considérer une absence dans les résultats ou l’historique GBIF comme preuve d’absence ; associer la clé si preuve positive, sinon intervention documentée et tracée (preuve, décision, acteur) ; sans preuve suffisante conserver réservations et membres incertains, aucun réarmement aveugle ; reprise même clé, migration additive et rollback après arrêt/drainage/export/réconciliation ; ne jamais supprimer les observations/épingles historiques — `docs/enrichment.md`, `docs/ingestion.md`, `docs/modulith.md`.
-- [ ] T031 Exécuter les suites du [quickstart](quickstart.md) via un ticket `openchamber-heavy` par commande (`mvn -pl quiz -am test`, `mvn -pl observation -am test`, `mvn -pl server -am test`, `mvn test`). Vérifier exécution effective dans Surefire des tests PostgreSQL, ArchUnit, CLI, aperçu/refresh, quiz création/détail/jeu et import ; comparer OpenAPI runtime au témoin et au SDK, conserver `QuizContractDriftTest` ; vérifier l’absence de diff SDK/mobile. Aucun test Gradle, simulateur ou publication SDK requis en l’absence de changement client. Aucune écriture réseau ni téléchargement GBIF réel pour ces preuves — `specs/010-enrichir-taxons-quiz/quickstart.md`, `quiz/src/test/kotlin/org/plantaludum/base/quiz/contract/QuizContractDriftTest.kt`.
+- [X] T031 Exécuter les suites du [quickstart](quickstart.md) via un ticket `openchamber-heavy` par commande (`mvn -pl quiz -am test`, `mvn -pl observation -am test`, `mvn -pl server -am test`, `mvn test`). Vérifier exécution effective dans Surefire des tests PostgreSQL, ArchUnit, CLI, aperçu/refresh, quiz création/détail/jeu et import ; comparer OpenAPI runtime au témoin et au SDK, conserver `QuizContractDriftTest` ; vérifier l’absence de diff SDK/mobile. Aucun test Gradle, simulateur ou publication SDK requis en l’absence de changement client. Aucune écriture réseau ni téléchargement GBIF réel pour ces preuves — `specs/010-enrichir-taxons-quiz/quickstart.md`, `quiz/src/test/kotlin/org/plantaludum/base/quiz/contract/QuizContractDriftTest.kt`.
 - [ ] T032 Revoir le diff contre constitution et exigences, consigner preuves, réconcilier tout écart de contrat ou de comportement dans la spec, le plan et les tâches, puis relancer `/speckit.analyze`. Clore seulement après tests, revue et flow-back — `specs/010-enrichir-taxons-quiz/spec.md`, `specs/010-enrichir-taxons-quiz/plan.md`, `specs/010-enrichir-taxons-quiz/tasks.md`, `specs/010-enrichir-taxons-quiz/quickstart.md`.
 
 ## Dépendances et stratégie
@@ -90,7 +90,7 @@ Sur l’hôte de préparation : sélectionner Java 21 par `JAVA_HOME=$(/usr/libe
 
 ## Écarts constatés à l’implémentation (flow-back)
 
-Tâches cochées : T001–T006, T008, T011–T014, T022, T023, T030. Les tâches ci-dessous restent **ouvertes** : le code existe et ses chemins principaux sont couverts, mais une partie des preuves exigées par leur énoncé manque.
+Tâches cochées : T001–T006, T008, T011–T014, T022, T023, T030, T031. Les tâches ci-dessous restent **ouvertes** : le code existe et ses chemins principaux sont couverts, mais une partie des preuves exigées par leur énoncé manque.
 
 | Tâche | Réalisé | Preuve manquante |
 |---|---|---|
@@ -103,6 +103,5 @@ Tâches cochées : T001–T006, T008, T011–T014, T022, T023, T030. Les tâches
 | T021 | Suivi, backoff, `ARCHIVE_HELD`, empreinte ZIP, plafonds configurables | Tests unitaires de backoff avec jitter, DOI tardif, ZIP incomplet, disque plein |
 | T024 | Boucles `adapter.in.scheduling` distinctes et purge des archives | Test de purge (24 h orphelins, 7 j échecs) |
 | T025–T029 | Page brute, cursor, `max(0,20−M)`, deux barrières web (lot pendant Search bloqué, Search pendant POST bloqué) | `FillQuizMediaUseCaseTest` et cas M=0/12/19/20/25, 429 sans relance, offsets bruts |
-| T031 | Suites exécutées (voir `quickstart.md`) | Réacteur complet à consigner |
 | T032 | Revue indépendante en trois passes, correctifs appliqués | Revue finale du dernier état et nouveau `/speckit.analyze` |
 

@@ -83,3 +83,16 @@ Compléter `GbifOccurrenceClientAdapterTest`, `PacedGbifOccurrenceClientTest`, a
 - Sur base jetable, migration depuis le schéma précédent puis retour arrière après drainage selon [data-model.md](data-model.md) ; vérifier intégrité des quiz, médias et historiques existants.
 
 Pour le cas `UNCERTAIN`, vérifier aussi l’intervention sur faux transport : historique vide seul ou ancienne tentative encore en vol → ni réarmement ni POST, même après expiration des fenêtres ordinaires ; preuve positive suffisante qu’aucune demande n’a été créée et émetteurs précédents neutralisés → seul l’opérateur peut autoriser le réarmement, avec preuve, décision et acteur tracés. L’association d’une clé unique vérifiée ne provoque jamais un POST supplémentaire.
+
+## Preuves finales (T031)
+
+Java 21.0.10, Maven 3.9.15, Docker `desktop-linux`, `postgres:17-alpine`, GBIF simulé, un ticket `openchamber-heavy` par commande. Surefire, 0 échec, 0 erreur, 0 ignoré :
+
+| Commande | SHA | Résultat |
+|---|---|---|
+| `mvn -o -pl observation -am test` | `4a618bd` | 232 tests |
+| `mvn -o -pl server -am test` | `63ad028` | 146 tests (tests ArchUnit, quiz, aperçu, import et enrichissement) |
+| `mvn -o test` (réacteur complet, 13 modules) | `1e3e861` | 748 tests |
+
+`CreateQuizOpenApiContractTest` (opération, réponses, schémas référencés et sécurité) et `QuizContractDriftTest` passent. Aucun fichier `sdk/` ni `mobile/` n’est modifié par la branche. Aucun Gradle ni publication SDK n’a été nécessaire.
+
