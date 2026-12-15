@@ -168,6 +168,7 @@ class QuizEnrichmentBatchIntegrationTest : BaseWebTest() {
             registry.add("observation.ingest.gbif.username") { "fixture" }
             registry.add("observation.ingest.gbif.password") { "fixture" }
             registry.add("observation.quiz-enrichment.enabled") { "true" }
+            registry.add("observation.gbif.request-timeout-millis") { "60000" }
             registry.add("observation.quiz-enrichment.archive-directory") { archiveDirectory.toString() }
         }
     }
