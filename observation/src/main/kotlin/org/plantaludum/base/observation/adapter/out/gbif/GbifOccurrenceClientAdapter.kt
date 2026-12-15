@@ -2,8 +2,19 @@ package org.plantaludum.base.observation.adapter.out.gbif
 
 import arrow.core.Either
 import arrow.core.raise.either
+import io.ktor.client.request.get
+import io.ktor.client.request.parameter
+import io.ktor.client.statement.bodyAsText
+import io.ktor.http.HttpHeaders
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.jsonObject
 import kotlinx.coroutines.CancellationException
 import org.plantaludum.base.observation.application.port.out.GbifOccurrenceClientPort
+import org.plantaludum.base.observation.application.port.out.DownloadFailure
+import org.plantaludum.base.observation.application.port.out.DownloadProblem
+import org.plantaludum.base.observation.application.port.out.RawOccurrencePage
 import org.plantaludum.base.observation.domain.CachedObservation
 import org.plantaludum.base.observation.domain.GbifReference
 import org.plantaludum.base.observation.domain.License
@@ -24,6 +35,11 @@ import org.plantaludum.gbif.sdk.occurrence.api.SearchingOccurrencesApi
 import org.plantaludum.gbif.sdk.occurrence.model.MediaObject
 import org.plantaludum.gbif.sdk.occurrence.model.Occurrence
 import java.time.LocalDate
+import java.time.Duration
+import java.time.Instant
+import java.time.ZonedDateTime
+import java.time.format.DateTimeFormatter
+import java.util.UUID
 
 /**
  * The real GBIF ACL: translates the GBIF Occurrence API's DTOs
@@ -35,6 +51,7 @@ import java.time.LocalDate
 internal class GbifOccurrenceClientAdapter(
     private val gbifClient: GbifClient,
     private val checklistKey: String,
+    private val baseUrl: String = GbifClient.PROD_BASE_URL,
 ) : GbifOccurrenceClientPort {
 
     override suspend fun fetchObservations(taxonId: String, limit: Int, offset: Int): Either<WorkflowError, List<Observation>> =
@@ -83,11 +100,63 @@ internal class GbifOccurrenceClientAdapter(
             }
         }
 
-    private fun Occurrence.toObservation(requestedTaxonId: String): Observation? {
+    override suspend fun fetchQuizPage(taxonId: String, limit: Int, offset: Int): Either<DownloadFailure, RawOccurrencePage> =
+        withContextIO {
+            either {
+                try {
+                    val url = baseUrl.trimEnd('/').removeSuffix("/v1") + "/v1/occurrence/search"
+                    val response = gbifClient.httpClient.get(url) {
+                        parameter("taxonKey", taxonId)
+                        parameter("checklistKey", checklistKey)
+                        parameter("mediaType", "StillImage")
+                        parameter("occurrenceStatus", "PRESENT")
+                        parameter("basisOfRecord", "HUMAN_OBSERVATION")
+                        REUSABLE_LICENSES.forEach { parameter("license", it.name) }
+                        parameter("limit", limit)
+                        parameter("offset", offset)
+                    }
+                    val code = response.status.value
+                    if (code != 200) raise(
+                        DownloadFailure(
+                            if (code == 429 || code == 420) DownloadProblem.QUOTA else DownloadProblem.UNAVAILABLE,
+                            code, retryAfterHeader(response.headers[HttpHeaders.RetryAfter]),
+                        ),
+                    )
+                    val body = gbifClient.json.parseToJsonElement(response.bodyAsText()).jsonObject
+                    val rows = body["results"] as? JsonArray ?: raise(DownloadFailure(DownloadProblem.UNAVAILABLE))
+                    val ended = (body["endOfRecords"] as? JsonPrimitive)?.booleanOrNull
+                        ?: raise(DownloadFailure(DownloadProblem.UNAVAILABLE))
+                    if (rows.size > limit) raise(DownloadFailure(DownloadProblem.UNAVAILABLE))
+                    val observations = rows.mapNotNull { item ->
+                        runCatching { gbifClient.json.decodeFromJsonElement(Occurrence.serializer(), item) }.getOrNull()
+                            ?.takeIf { it.occurrenceStatus == Occurrence.OccurrenceStatus.PRESENT &&
+                                it.basisOfRecord == Occurrence.BasisOfRecord.HUMAN_OBSERVATION }
+                            ?.takeIf { record -> record.datasetKey?.let { runCatching { UUID.fromString(it) }.isSuccess } == true }
+                            ?.toObservation(taxonId, strict = true)
+                    }
+                    RawOccurrencePage(observations, rows.size, ended)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    raise(DownloadFailure(DownloadProblem.UNAVAILABLE))
+                }
+            }
+        }
+
+    private fun Occurrence.toObservation(requestedTaxonId: String, strict: Boolean = false): Observation? {
         val gbifId = key ?: return null
         val taxonId = exactTaxonId() ?: requestedTaxonId
-        val images = media.orEmpty().mapNotNull { it.toMediaItem(taxonId, license) }
+        val images = if (strict) {
+            media.orEmpty().mapNotNull { it.toMediaItem(taxonId, license, strict = true) }
+                .groupBy { it.url.value }.values.mapNotNull { candidates ->
+                    val rights = candidates.distinctBy { it.license.type to it.license.rightsHolder }
+                    rights.singleOrNull()?.takeIf { it.isReusableImage() && it.license.type != LicenseType.UNKNOWN }
+                }
+        } else {
+            media.orEmpty().mapNotNull { it.toMediaItem(taxonId, license) }
+        }
         if (images.isEmpty()) return null
+        val date = eventDate?.from?.toLocalDateOrNull() ?: if (strict) return null else LocalDate.now()
 
         return either<ValidationErrors, Observation> {
             CachedObservation.of(
@@ -99,7 +168,7 @@ internal class GbifOccurrenceClientAdapter(
                     institutionCode = institutionCode.trimmedOrNull(),
                     sourceUrl = OccurrenceText.sourceUrl(references, occurrenceID),
                 ),
-                eventDate = eventDate?.from?.toLocalDateOrNull() ?: LocalDate.now(),
+                eventDate = date,
                 eventTime = OccurrenceText.localTime(eventTime, eventDate?.from),
                 recordedBy = recordedBy,
                 location = Location(
@@ -113,8 +182,9 @@ internal class GbifOccurrenceClientAdapter(
         }.getOrNull()
     }
 
-    private fun MediaObject.toMediaItem(taxonId: String, occurrenceLicense: Occurrence.License?): MediaItem? {
+    private fun MediaObject.toMediaItem(taxonId: String, occurrenceLicense: Occurrence.License?, strict: Boolean = false): MediaItem? {
         val mediaUrl = identifier ?: return null
+        if (strict && (type != MediaObject.Type.STILL_IMAGE || !OccurrenceText.isWebUrl(mediaUrl))) return null
         val mediaType = when (type) {
             MediaObject.Type.STILL_IMAGE, null -> MediaType.STILL_IMAGE
             MediaObject.Type.MOVING_IMAGE -> MediaType.MOVING_IMAGE
@@ -125,7 +195,11 @@ internal class GbifOccurrenceClientAdapter(
         // GBIF exposes the media licence as a verbatim string, almost always a Creative Commons URL
         // (e.g. http://creativecommons.org/licenses/by-nc/4.0/). It is the real, per-image licence,
         // so prefer it; fall back to the occurrence-level licence only when the media declares none.
-        val resolvedLicense = LicenseType.parse(license) ?: occurrenceLicense.toLicenseType()
+        val resolvedLicense = LicenseType.parse(license) ?: if (strict && !license.isNullOrBlank()) {
+            LicenseType.UNKNOWN
+        } else {
+            occurrenceLicense.toLicenseType()
+        }
 
         return either<ValidationErrors, MediaItem> {
             MediaItem.of(
@@ -166,4 +240,11 @@ internal class GbifOccurrenceClientAdapter(
             SearchingOccurrencesApi.LicenseSearchOccurrence.CC_BY_NC_4_0,
         )
     }
+}
+
+internal fun retryAfterHeader(value: String?): Duration? {
+    if (value == null) return null
+    return value.toLongOrNull()?.takeIf { it >= 0 }?.let(Duration::ofSeconds)
+        ?: runCatching { Duration.between(Instant.now(), ZonedDateTime.parse(value, DateTimeFormatter.RFC_1123_DATE_TIME).toInstant()) }
+            .getOrNull()?.coerceAtLeast(Duration.ZERO)
 }

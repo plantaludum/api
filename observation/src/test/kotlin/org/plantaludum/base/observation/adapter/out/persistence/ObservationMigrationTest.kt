@@ -66,6 +66,8 @@ class ObservationMigrationTest {
 
     private fun tableExists(table: String): Boolean = columns(table).isNotEmpty()
 
+    private fun migrateHistoricalSchema() = migrate { it.update(Contexts(), LabelExpression("!plant-66")) }
+
     private fun columnType(table: String, column: String): String = connect().use { connection ->
         connection.prepareStatement("SELECT data_type FROM information_schema.columns WHERE table_name = ? AND column_name = ?").use { statement ->
             statement.setString(1, table)
@@ -76,7 +78,7 @@ class ObservationMigrationTest {
 
     @Test
     fun `observation-3 to observation-8 apply, roll back and apply again`() {
-        migrate { it.update(Contexts()) }
+        migrateHistoricalSchema()
 
         assertThat(columns("observation")).containsAll("event_time", "institution_code", "source_url", "locality", "country_code", "species_taxon_id")
         assertThat(columns("observation")).doesNotContain("country")
@@ -121,8 +123,8 @@ class ObservationMigrationTest {
         assertThat(indexes()).doesNotContain("idx_observation_media_observation_id")
         assertThat(tableExists("taxon_media_refresh")).isTrue()
 
-        migrate { it.update(Contexts()) }
-        migrate { it.update(Contexts()) }
+        migrateHistoricalSchema()
+        migrateHistoricalSchema()
 
         assertThat(columns("observation")).doesNotContain("country")
         assertThat(columns("observation").containsAll(listOf("event_time", "institution_code", "source_url"))).isEqualTo(true)
@@ -140,7 +142,7 @@ class ObservationMigrationTest {
 
     @Test
     fun `observation-7 moves the dataset keys of existing observations to the dictionary and back`() {
-        migrate { it.update(Contexts()) }
+        migrateHistoricalSchema()
         migrate { it.rollback(2, Contexts(), LabelExpression()) }
         execute(
             "TRUNCATE observation CASCADE",
@@ -151,7 +153,7 @@ class ObservationMigrationTest {
                 "('4QHKG', 9100004, NULL, '2024-05-04')",
         )
 
-        migrate { it.update(Contexts()) }
+        migrateHistoricalSchema()
 
         assertThat(strings("SELECT dataset_key FROM gbif_observation_dataset ORDER BY id"))
             .isEqualTo(listOf("50c9509d-22c7-4a22-a47d-8c48425ef4a7", "7a3679ef-5582-4aaa-81f0-8c2545cafc81"))
@@ -177,7 +179,7 @@ class ObservationMigrationTest {
             ),
         )
 
-        migrate { it.update(Contexts()) }
+        migrateHistoricalSchema()
         assertThat(strings("SELECT count(*) FROM observation WHERE dataset_id IS NOT NULL")).isEqualTo(listOf("3"))
     }
 }

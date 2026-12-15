@@ -1,0 +1,58 @@
+package org.plantaludum.base.observation.adapter.out.persistence
+
+import assertk.assertThat
+import assertk.assertions.isEqualTo
+import liquibase.Contexts
+import liquibase.LabelExpression
+import liquibase.Liquibase
+import liquibase.database.DatabaseFactory
+import liquibase.database.jvm.JdbcConnection
+import liquibase.resource.ClassLoaderResourceAccessor
+import org.junit.jupiter.api.Test
+import org.testcontainers.containers.PostgreSQLContainer
+import java.sql.DriverManager
+
+class QuizEnrichmentMigrationTest {
+    @Test
+    fun `upgrade and rollback preserve existing observations and media`() {
+        PostgreSQLContainer("postgres:17-alpine").use { postgres ->
+            postgres.start()
+            fun connect() = DriverManager.getConnection(postgres.jdbcUrl, postgres.username, postgres.password)
+            fun migrate(action: (Liquibase) -> Unit) = connect().use { connection ->
+                val database = DatabaseFactory.getInstance().findCorrectDatabaseImplementation(JdbcConnection(connection))
+                Liquibase("db/changelog/observation/db.changelog-observation.yaml", ClassLoaderResourceAccessor(), database)
+                    .use(action)
+            }
+            fun value(sql: String): String? = connect().use { connection ->
+                connection.createStatement().use { statement ->
+                    statement.executeQuery(sql).use { rows -> check(rows.next()); rows.getString(1) }
+                }
+            }
+
+            migrate { it.update(Contexts(), LabelExpression("!plant-66")) }
+            connect().use { connection ->
+                connection.createStatement().use {
+                    it.executeUpdate("INSERT INTO observation (taxon_id, gbif_id, event_date) VALUES ('ABC', 42, '2026-01-01')")
+                    it.executeUpdate(
+                        """
+                        INSERT INTO observation_media (observation_id, type, url, license_type)
+                        SELECT id, 'STILL_IMAGE', 'https://example.test/a.jpg', 'UNKNOWN' FROM observation WHERE gbif_id = 42
+                        """.trimIndent(),
+                    )
+                }
+            }
+
+            val newTables = listOf("quiz_enrichment_receipt", "species_enrichment", "gbif_batch", "gbif_batch_species")
+            migrate { it.update(Contexts()) }
+            newTables.forEach { table ->
+                assertThat(value("SELECT to_regclass('$table')::text")).isEqualTo(table)
+                assertThat(value("SELECT count(*) FROM $table")).isEqualTo("0")
+            }
+
+            migrate { it.rollback(1, Contexts(), LabelExpression("plant-66")) }
+            newTables.forEach { table -> assertThat(value("SELECT to_regclass('$table')::text")).isEqualTo(null) }
+            assertThat(value("SELECT taxon_id FROM observation WHERE gbif_id = 42")).isEqualTo("ABC")
+            assertThat(value("SELECT url FROM observation_media")).isEqualTo("https://example.test/a.jpg")
+        }
+    }
+}

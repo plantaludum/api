@@ -42,13 +42,20 @@ import org.springframework.data.relational.core.query.Criteria
 import org.springframework.data.relational.core.query.Criteria.where
 import org.springframework.data.relational.core.query.Query
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate
+import org.springframework.jdbc.support.SqlArrayValue
+import org.springframework.transaction.PlatformTransactionManager
+import org.springframework.transaction.TransactionException
+import org.springframework.transaction.support.TransactionTemplate
 
 internal class QuizPersistenceAdapter(
     private val quizRepository: QuizRepository,
     private val jdbcAggregateOperations: JdbcAggregateOperations,
     private val namedParameterJdbcTemplate: NamedParameterJdbcTemplate,
     private val popularityMetric: QuizPopularityMetric,
+    transactionManager: PlatformTransactionManager,
 ) : FindQuizPort, QuizEventPort {
+
+    private val transaction = TransactionTemplate(transactionManager)
 
     override suspend fun findById(id: String): Either<WorkflowError, Quiz?> = withContextIO {
         either {
@@ -337,7 +344,25 @@ internal class QuizPersistenceAdapter(
             when (event) {
                 is QuizCreatedEvent -> {
                     // Assigned (non-generated) id: insert() explicitly rather than save().
-                    workflowBoundary { jdbcAggregateOperations.insert(event.quizDto.toEntity()) }
+                    try {
+                        workflowBoundary {
+                            transaction.executeWithoutResult {
+                                jdbcAggregateOperations.insert(event.quizDto.toEntity())
+                                namedParameterJdbcTemplate.update(
+                                    "INSERT INTO quiz_enrichment_outbox (quiz_id, taxon_ids) VALUES (:id, :taxa)",
+                                    mapOf(
+                                        "id" to event.quizDto.id,
+                                        "taxa" to SqlArrayValue(
+                                            "varchar",
+                                            *event.quizDto.species.map { it.taxonId }.distinct().toTypedArray(),
+                                        ),
+                                    ),
+                                )
+                            }
+                        }
+                    } catch (failure: TransactionException) {
+                        raise(ServerError(failure.message ?: "Quiz transaction failed"))
+                    }
                     event
                 }
                 is QuizRetrievedEvent -> raise(ServerError("QuizRetrievedEvent is not a persistable event"))

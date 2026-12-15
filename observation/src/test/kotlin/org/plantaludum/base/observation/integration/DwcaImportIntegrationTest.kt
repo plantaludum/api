@@ -19,14 +19,18 @@ import org.plantaludum.base.observation.adapter.out.dwca.DwcaZipReader
 import org.plantaludum.base.observation.adapter.out.persistence.ObservationBulkLoader
 import org.plantaludum.base.observation.application.port.`in`.DwcaImportCounters
 import org.plantaludum.base.observation.application.port.`in`.ImportDwcaCommand
+import org.plantaludum.base.observation.adapter.out.persistence.QuizBatchStoreAdapter
 import org.plantaludum.base.observation.application.workflows.FakeTaxonResolutionPort
 import org.plantaludum.base.observation.application.workflows.ImportDwcaUseCase
 import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.jdbc.datasource.DriverManagerDataSource
+import org.springframework.jdbc.core.simple.JdbcClient
+import org.springframework.jdbc.support.JdbcTransactionManager
 import org.testcontainers.containers.PostgreSQLContainer
 import java.nio.file.Files
 import java.nio.file.Path
 import java.sql.DriverManager
+import java.util.UUID
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
@@ -63,7 +67,7 @@ class DwcaImportIntegrationTest {
 
   private val dataSource = DriverManagerDataSource(postgres.jdbcUrl, postgres.username, postgres.password)
   private val jdbc = JdbcTemplate(dataSource)
-  private val referential = FakeTaxonResolutionPort(mapOf("SP1" to "SP1", "VAR1" to "SP1", "GEN1" to null))
+  private val referential = FakeTaxonResolutionPort(mapOf("SP1" to "SP1", "VAR1" to "SP1", "SP2" to "SP2", "GEN1" to null))
 
   private fun useCase(batchSize: Int = 30) = ImportDwcaUseCase(DwcaZipReader(), ObservationBulkLoader(dataSource), referential, batchSize)
 
@@ -140,6 +144,58 @@ class DwcaImportIntegrationTest {
 
   // The 88 ordinary occurrences, plus 90 (accepted key), 93 (record licence), 96 (genus) and 97.
   private val written = 88L + 4
+
+  @Test
+  fun `a failed second block preserves the cursor and counters and does not hold another species`() = runBlocking {
+    val batch = UUID.randomUUID()
+    val source = DwcaZipReader()
+    val store = QuizBatchStoreAdapter(JdbcClient.create(dataSource), JdbcTransactionManager(dataSource), 100, 1_000, 3_000_000)
+    val dataset = "50c9509d-22c7-4a22-a47d-8c48425ef4a7"
+    val zip = dir.resolve("quiz.zip")
+    val occurrences = (1L..502L).map { id ->
+      occurrence(id, if (id == 502L) "SP2" else "VAR1")
+        .replace("7a3679ef-5582-4aaa-81f0-8c2545cafc81", dataset) + "\tPRESENT"
+    }
+    ZipOutputStream(Files.newOutputStream(zip)).use { output ->
+      output.putNextEntry(ZipEntry("occurrence.txt"))
+      output.write((listOf("$OCCURRENCE_HEADER\toccurrenceStatus") + occurrences + occurrences.first()).joinToString("\n").toByteArray())
+      output.closeEntry()
+      output.putNextEntry(ZipEntry("multimedia.txt"))
+      output.write((listOf(MEDIA_HEADER) + (1L..502L).map { media(it) }).joinToString("\n").toByteArray())
+      output.closeEntry()
+    }
+    val unpacked = requireNotNull(source.unpack(zip, 3_000_000).getOrNull())
+    jdbc.update("INSERT INTO gbif_batch (id,species_ids,filter_sha256,observation_threshold,observation_target,account_slot,state,download_key) VALUES (?,ARRAY['SP1','SP2'],repeat('a',64),100,1000,'fixture','READY_TO_SAVE','resume-fixture')", batch)
+    jdbc.update("INSERT INTO species_enrichment(species_id,batch_id) VALUES ('SP1',?),('SP2',?)", batch, batch)
+    jdbc.update("INSERT INTO gbif_batch_species(batch_id,species_id,initial_observations) VALUES (?,'SP1',0),(?,'SP2',0)", batch, batch)
+    jdbc.execute(
+      """
+      CREATE FUNCTION quiz_second_block_failure() RETURNS trigger LANGUAGE plpgsql
+      AS ${'$'}${'$'} BEGIN IF NEW.gbif_id = 501 THEN RAISE EXCEPTION 'fixture block failure'; END IF; RETURN NEW; END; ${'$'}${'$'}
+      """.trimIndent(),
+    )
+    jdbc.execute("CREATE TRIGGER quiz_second_block_failure BEFORE INSERT ON observation FOR EACH ROW EXECUTE FUNCTION quiz_second_block_failure()")
+    val first = requireNotNull(store.claimImport())
+    try {
+      assertThat(useCase().importQuizBatch(first, dataset, unpacked, source).isRight()).isTrue()
+    } finally {
+      jdbc.execute("DROP TRIGGER quiz_second_block_failure ON observation")
+      jdbc.execute("DROP FUNCTION quiz_second_block_failure()")
+    }
+    val checkpoint = "SELECT last_gbif_id || ':' || added_count || ':' || written_media FROM gbif_batch_species WHERE batch_id = ? AND species_id='SP1'"
+    assertThat(value(checkpoint, batch)).isEqualTo("500:500:500")
+    assertThat(value("SELECT outcome FROM gbif_batch_species WHERE batch_id = ? AND species_id='SP2'", batch)).isEqualTo("PARTIAL")
+    assertThat(count("SELECT count(*) FROM observation WHERE gbif_id = 501")).isEqualTo(0L)
+    val pinned = count("SELECT id FROM observation WHERE gbif_id = 1")
+    jdbc.update("UPDATE gbif_batch_species SET import_next_attempt_at = clock_timestamp() WHERE batch_id = ? AND species_id = 'SP1'", batch)
+    jdbc.update("UPDATE gbif_batch SET next_action_at = clock_timestamp() WHERE id = ?", batch)
+    val resumed = requireNotNull(store.claimImport())
+    assertThat(first.token == resumed.token).isEqualTo(false)
+    assertThat(useCase().importQuizBatch(resumed, dataset, unpacked, source).isRight()).isTrue()
+    assertThat(value(checkpoint, batch)).isEqualTo("501:501:501")
+    assertThat(count("SELECT id FROM observation WHERE gbif_id = 1")).isEqualTo(pinned)
+    assertThat(value("SELECT state FROM gbif_batch WHERE id = ?", batch)).isEqualTo("DONE")
+  }
 
   @Test
   fun `imports the occurrences with a reusable still image and counts every skip`() {

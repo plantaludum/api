@@ -237,7 +237,9 @@ internal class ObservationPersistenceAdapter(
 }
 
 /** SQL form of [MediaItem.isReusableImage]; `License.allowsReuse` and this clause change together. */
-private const val REUSABLE_IMAGE = """EXISTS (SELECT 1 FROM observation_media m WHERE m.observation_id = o.id
-    AND m.type = 'STILL_IMAGE' AND m.license_type <> 'ALL_RIGHTS_RESERVED')"""
+internal const val REUSABLE_MEDIA_PREDICATE = "m.type = 'STILL_IMAGE' AND m.license_type <> 'ALL_RIGHTS_RESERVED'"
+
+private const val REUSABLE_IMAGE =
+    "EXISTS (SELECT 1 FROM observation_media m WHERE m.observation_id = o.id AND $REUSABLE_MEDIA_PREDICATE)"
 
 private const val ANY_IMAGE = """EXISTS (SELECT 1 FROM observation_media m WHERE m.observation_id = o.id AND m.type = 'STILL_IMAGE')"""

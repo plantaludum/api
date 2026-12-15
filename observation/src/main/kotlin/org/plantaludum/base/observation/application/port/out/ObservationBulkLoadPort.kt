@@ -11,7 +11,7 @@ internal data class StagedOccurrence(
     val taxonKey: String?,
     val acceptedTaxonKey: String?,
     val datasetKey: String?,
-    val eventDate: LocalDate,
+    val eventDate: LocalDate?,
     val eventTime: LocalTime?,
     val recordedBy: String?,
     val decimalLatitude: Double?,
@@ -22,6 +22,7 @@ internal data class StagedOccurrence(
     val sourceUrl: String?,
     /** Licence of the record, the fallback of a media item that declares none; null when unknown. */
     val licenseType: String?,
+    val occurrenceStatus: String? = null,
 )
 
 /** A still image with a web URL; [licenseType] is null when the media item declares no known licence. */
@@ -72,4 +73,11 @@ internal interface ObservationLoadSession {
      * transaction: upsert on `gbif_id`, then replacement of the media of the written observations.
      */
     fun merge(batchSize: Int, acceptedLicenses: Set<String>): Either<WorkflowError, ObservationMergeCounts>
+
+    fun mergeQuizBatch(
+        lease: BatchLease,
+        datasetKey: String,
+        acceptedLicenses: Set<String>,
+        malformedRows: Long,
+    ): Either<WorkflowError, Unit> = error("This session does not support quiz archive imports")
 }

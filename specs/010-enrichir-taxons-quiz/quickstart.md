@@ -2,6 +2,13 @@
 
 Guide de preuves à produire, pas un compte rendu de tests exécutés. Depuis `api/`, Java 21, Maven avec accès aux dépendances du projet, Docker pour Testcontainers. PostgreSQL jetable migré par Liquibase, fixtures CoL Plantae et DWCA synthétiques, faux GBIF (transport Ktor ou serveur local sans accès extérieur), compte fictif, horloge contrôlée et barrières de synchronisation. Ne jamais utiliser un compte réel ni les commandes de demande de téléchargement. Démarrer avec les deux workers activés dans la composition web de test ; piloter les échéances sans dormir 30 jours.
 
+## Témoin initial
+
+- Base `e4199c4aea7964460f658f8bf89939e32dae6d07`, Java 21.0.10, Maven 3.9.15, Docker `desktop-linux`. Image utilisée : `postgres:17-alpine` (`sha256:29e645e20571728f22df398b9954bb6c1cefec390d99ed4e26308fc2f52d6a37`).
+- Depuis la base exacte, un test temporaire dérivé de `BaseWebTest` (PostgreSQL jetable, migrations et sécurité fictive) a capturé `GET /v3/api-docs` avec `mvn -o -pl server -am -Dtest=OpenApiWitnessTest -Dsurefire.failIfNoSpecifiedTests=false test` sous ticket. Surefire : 1 test, aucun échec, aucune erreur ni omission.
+- Dans les deux documents, `POST /api/v1/quizzes` porte `createQuiz`, annonce `201` et `400`, et référence transitivement huit schémas. La projection JSON de l’opération complète et des références transitives est identique au SDK versionné (SHA-256 `1975561ad0e847cea84b1a2b7ca603ade05e0e4c3ae587e782d345674c52f389` après tri des clés et indentation de deux espaces). Aucun écart préexistant sur cette projection.
+- Après ajout des workers, `CreateQuizOpenApiContractTest` a reproduit la même projection et le même SHA-256. `OPENAPI_WITNESS=/chemin/local.json` permet de capturer le document du test sans modifier le SDK.
+
 ## Exécution
 
 Pour chaque commande Maven, demander **un nouveau ticket** par `openchamber-heavy wait "PLANT-66 validation"` avec délai court, attendre l’admission, puis remplacer `TICKET` dans la ligne correspondante par la valeur reçue. Garder la commande au premier plan du shell de claim.

@@ -398,3 +398,112 @@ databaseChangeLog:
       rollback:
         - sql:
             sql: SELECT 1;
+  - changeSet:
+      id: observation-9-quiz-enrichment
+      author: plantaludum
+      labels: plant-66
+      changes:
+        - sql:
+            sql: |
+              CREATE TABLE quiz_enrichment_receipt (
+                quiz_id varchar(255) PRIMARY KEY,
+                accepted_at timestamptz NOT NULL DEFAULT clock_timestamp()
+              );
+              CREATE TABLE gbif_batch (
+                id uuid PRIMARY KEY,
+                frozen_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+                species_ids varchar(32)[] NOT NULL CHECK (cardinality(species_ids) > 0),
+                filter_sha256 varchar(64) NOT NULL,
+                observation_threshold integer NOT NULL CHECK (observation_threshold > 0),
+                observation_target integer NOT NULL CHECK (observation_target > 0),
+                account_slot varchar(64) NOT NULL,
+                state varchar(20) NOT NULL CHECK (state IN
+                  ('SUBMITTING', 'UNCERTAIN', 'POLLING', 'SUSPENDED', 'READY_TO_SAVE', 'IMPORTING', 'DONE', 'FAILED', 'QUOTA')),
+                lease_token uuid,
+                lease_until timestamptz,
+                next_action_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+                account_granted_until timestamptz,
+                attempts integer NOT NULL DEFAULT 0 CHECK (attempts >= 0),
+                last_progress_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+                finished_at timestamptz,
+                download_key varchar(128) UNIQUE,
+                remote_status varchar(128),
+                download_link text,
+                size_bytes bigint CHECK (size_bytes >= 0),
+                total_records bigint CHECK (total_records >= 0),
+                doi text,
+                zip_sha256 varchar(64),
+                unattributed_count bigint NOT NULL DEFAULT 0 CHECK (unattributed_count >= 0),
+                error varchar(512),
+                operator_actor text,
+                operator_proof text,
+                operator_decided_at timestamptz,
+                CHECK ((lease_token IS NULL) = (lease_until IS NULL)),
+                CHECK (state NOT IN ('POLLING', 'READY_TO_SAVE', 'IMPORTING', 'DONE') OR download_key IS NOT NULL)
+              );
+              CREATE UNIQUE INDEX gbif_batch_account_active ON gbif_batch(account_slot)
+                WHERE state IN ('SUBMITTING', 'POLLING');
+              CREATE UNIQUE INDEX gbif_batch_single_import ON gbif_batch(state) WHERE state = 'IMPORTING';
+              CREATE INDEX gbif_batch_due ON gbif_batch(next_action_at, id)
+                WHERE state IN ('SUBMITTING', 'UNCERTAIN', 'POLLING', 'READY_TO_SAVE', 'IMPORTING', 'DONE', 'QUOTA');
+              CREATE TABLE species_enrichment (
+                species_id varchar(32) PRIMARY KEY,
+                fast_state varchar(12) CHECK (fast_state IN ('READY', 'RUNNING', 'REACHED', 'EXHAUSTED', 'LIMITED', 'FAILED')),
+                fast_created_at timestamptz,
+                fast_finished_at timestamptz,
+                fast_next_action_at timestamptz,
+                fast_last_get_at timestamptz,
+                fast_pace_until timestamptz,
+                fast_lease_token uuid,
+                fast_lease_until timestamptz,
+                fast_offset integer NOT NULL DEFAULT 0 CHECK (fast_offset BETWEEN 0 AND 100000),
+                fast_initial_media bigint CHECK (fast_initial_media >= 0),
+                fast_final_media bigint CHECK (fast_final_media >= 0),
+                fast_added_media bigint NOT NULL DEFAULT 0 CHECK (fast_added_media >= 0),
+                batch_media_revision bigint NOT NULL DEFAULT 0 CHECK (batch_media_revision >= 0),
+                batch_waiting_since timestamptz,
+                batch_estimate_after timestamptz,
+                batch_id uuid REFERENCES gbif_batch(id),
+                batch_outcome varchar(8) CHECK (batch_outcome IN ('REACHED', 'PARTIAL', 'EMPTY', 'FAILED', 'OVERSIZE')),
+                batch_reason varchar(32),
+                batch_finished_at timestamptz,
+                batch_eligible_at timestamptz,
+                CHECK ((fast_lease_token IS NULL) = (fast_lease_until IS NULL)),
+                CHECK ((fast_state IS NOT DISTINCT FROM 'RUNNING') = (fast_lease_token IS NOT NULL)),
+                CHECK (batch_waiting_since IS NULL OR batch_id IS NULL)
+              );
+              CREATE UNIQUE INDEX species_enrichment_single_fast ON species_enrichment(fast_state) WHERE fast_state = 'RUNNING';
+              CREATE INDEX species_enrichment_fast_due ON species_enrichment(fast_next_action_at, species_id)
+                WHERE fast_state IN ('READY', 'RUNNING');
+              CREATE INDEX species_enrichment_fast_pace ON species_enrichment(fast_last_get_at DESC NULLS LAST)
+                WHERE fast_last_get_at IS NOT NULL;
+              CREATE INDEX species_enrichment_batch_waiting ON species_enrichment(batch_waiting_since, species_id)
+                WHERE batch_waiting_since IS NOT NULL;
+              CREATE TABLE gbif_batch_species (
+                batch_id uuid NOT NULL REFERENCES gbif_batch(id),
+                species_id varchar(32) NOT NULL REFERENCES species_enrichment(species_id),
+                initial_observations bigint NOT NULL CHECK (initial_observations >= 0),
+                source_count bigint NOT NULL DEFAULT 0 CHECK (source_count >= 0),
+                importable_count bigint NOT NULL DEFAULT 0 CHECK (importable_count >= 0),
+                added_count bigint NOT NULL DEFAULT 0 CHECK (added_count >= 0),
+                written_media bigint NOT NULL DEFAULT 0 CHECK (written_media >= 0),
+                last_gbif_id bigint CHECK (last_gbif_id > 0),
+                projection_sha256 varchar(64),
+                final_observations bigint CHECK (final_observations >= 0),
+                deficit bigint CHECK (deficit >= 0),
+                outcome varchar(8) CHECK (outcome IN ('REACHED', 'PARTIAL', 'EMPTY', 'FAILED', 'OVERSIZE')),
+                reason varchar(32),
+                finished_at timestamptz,
+                import_attempts integer NOT NULL DEFAULT 0 CHECK (import_attempts >= 0),
+                import_next_attempt_at timestamptz,
+                PRIMARY KEY (batch_id, species_id),
+                CHECK ((outcome IS NULL) = (finished_at IS NULL))
+              );
+              CREATE UNIQUE INDEX gbif_batch_species_active ON gbif_batch_species(species_id) WHERE finished_at IS NULL;
+      rollback:
+        - sql:
+            sql: |
+              DROP TABLE gbif_batch_species;
+              DROP TABLE species_enrichment;
+              DROP TABLE gbif_batch;
+              DROP TABLE quiz_enrichment_receipt;

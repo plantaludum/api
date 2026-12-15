@@ -1,5 +1,10 @@
 package org.plantaludum.base.observation.config
 
+import io.ktor.client.HttpClient
+import io.ktor.client.engine.okhttp.OkHttp
+import io.ktor.client.plugins.HttpTimeout
+import okhttp3.RequestBody
+import okio.BufferedSink
 import org.plantaludum.base.observation.adapter.out.config.GbifClientProperties
 import org.plantaludum.base.observation.adapter.out.dwca.DwcaZipReader
 import org.plantaludum.base.observation.adapter.out.gbif.GbifDownloadAdapter
@@ -29,8 +34,40 @@ import javax.sql.DataSource
 @Configuration
 class ObservationImportConfig {
 
+  @Bean("quizDownloadHttpClient", destroyMethod = "close")
+  internal fun quizDownloadHttpClient(): HttpClient = HttpClient(OkHttp) {
+    followRedirects = false
+    engine {
+      config {
+        retryOnConnectionFailure(false)
+        followRedirects(false)
+        followSslRedirects(false)
+        addInterceptor { chain ->
+          val request = chain.request()
+          val body = request.body
+          if (request.method != "POST" || body == null) {
+            chain.proceed(request)
+          } else {
+            val oneShot = object : RequestBody() {
+              override fun contentType() = body.contentType()
+              override fun contentLength() = body.contentLength()
+              override fun isOneShot() = true
+              override fun writeTo(sink: BufferedSink) = body.writeTo(sink)
+            }
+            chain.proceed(request.newBuilder().post(oneShot).build())
+          }
+        }
+      }
+    }
+    install(HttpTimeout) {
+      connectTimeoutMillis = 5_000
+      socketTimeoutMillis = 60_000
+      requestTimeoutMillis = 30 * 60 * 1_000L
+    }
+  }
+
   @Bean
-  internal fun dwcaSourcePort(): DwcaSourcePort = DwcaZipReader()
+  internal fun dwcaSourcePort(): DwcaZipReader = DwcaZipReader()
 
   @Bean
   internal fun observationBulkLoadPort(dataSource: DataSource): ObservationBulkLoadPort = ObservationBulkLoader(dataSource)
@@ -40,7 +77,10 @@ class ObservationImportConfig {
     @Qualifier("gbifClient") gbifClient: GbifClient,
     clientProperties: GbifClientProperties,
     ingestProperties: ObservationIngestProperties,
-  ): GbifDownloadPort = GbifDownloadAdapter(gbifClient, clientProperties.baseUrl, ingestProperties.username, ingestProperties.password)
+    @Qualifier("quizDownloadHttpClient") quizDownloadHttpClient: HttpClient,
+  ): GbifDownloadAdapter = GbifDownloadAdapter(
+    gbifClient, clientProperties.baseUrl, ingestProperties.username, ingestProperties.password, quizDownloadHttpClient,
+  )
 
   @Bean
   internal fun observationImportApiRegistration(

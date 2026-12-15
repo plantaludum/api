@@ -6,14 +6,17 @@ import org.plantaludum.base.observation.application.port.`in`.DwcaImportCounters
 import org.plantaludum.base.observation.application.port.`in`.DwcaImportedEvent
 import org.plantaludum.base.observation.application.port.`in`.ImportDwcaCommand
 import org.plantaludum.base.observation.application.port.out.DwcaLine
+import org.plantaludum.base.observation.application.port.out.BatchLease
 import org.plantaludum.base.observation.application.port.out.DwcaMultimediaRow
 import org.plantaludum.base.observation.application.port.out.DwcaOccurrenceRow
 import org.plantaludum.base.observation.application.port.out.DwcaSourcePort
 import org.plantaludum.base.observation.application.port.out.ObservationBulkLoadPort
 import org.plantaludum.base.observation.application.port.out.ObservationLoadSession
+import org.plantaludum.base.observation.application.port.out.QuizDwcaSourcePort
 import org.plantaludum.base.observation.application.port.out.StagedMedia
 import org.plantaludum.base.observation.application.port.out.StagedOccurrence
 import org.plantaludum.base.observation.application.port.out.TaxonResolutionPort
+import org.plantaludum.base.observation.application.port.out.UnpackedQuizArchive
 import org.plantaludum.base.observation.domain.License
 import org.plantaludum.base.observation.domain.LicenseType
 import org.plantaludum.base.observation.domain.OccurrenceText
@@ -22,6 +25,7 @@ import org.plantaludum.common.application.error.ApplicationError
 import org.plantaludum.common.logging.LoggerDelegate
 import org.plantaludum.common.workflow.ServerError
 import org.plantaludum.common.workflow.WorkflowError
+import java.time.LocalDate
 
 /**
  * Imports a GBIF `DWCA` download into the observation cache (FR-005).
@@ -77,6 +81,43 @@ internal class ImportDwcaUseCase(
     DwcaImportedEvent(counters.copy(durationMillis = now() - startedAt))
   }
 
+  suspend fun importQuizBatch(
+    lease: BatchLease,
+    datasetKey: String,
+    verified: UnpackedQuizArchive,
+    uncompressed: QuizDwcaSourcePort,
+  ): Either<WorkflowError, Unit> =
+    bulkLoad.load { session ->
+      either {
+        var malformedRows = 0L
+        uncompressed.readQuizOccurrences(verified) {
+          when (it) {
+            DwcaLine.Malformed -> malformedRows++
+            is DwcaLine.Row -> {
+              val row = it.value
+              session.stageOccurrence(toStaged(row, OccurrenceText.eventDate(row.eventDate)))
+            }
+          }
+          true
+        }.bind()
+        uncompressed.readQuizMultimedia(verified) {
+          if (it is DwcaLine.Row) {
+            val row = it.value
+            val url = row.identifier?.takeIf(OccurrenceText::isWebUrl)
+            if (row.type.equals(STILL_IMAGE, ignoreCase = true) && url != null) {
+              val license = row.license?.let { declared -> LicenseType.parse(declared) ?: LicenseType.UNKNOWN }
+              session.stageMedia(toStaged(row, url, license))
+            }
+          }
+          true
+        }.bind()
+        session.endStaging()
+        checkTaxonomy(session).bind()
+        resolveTaxa(session).bind()
+        session.mergeQuizBatch(lease, datasetKey, ACCEPTED_LICENSES, malformedRows).bind()
+      }
+    }
+
   private fun read(zipPath: String, limit: Int?, tally: Tally, session: ObservationLoadSession?): Either<WorkflowError, Unit> = either {
     // Under a limit, only the media of the staged occurrences are worth staging; the set stays as
     // small as the limit. Without a limit every media line is staged and joined in SQL.
@@ -105,7 +146,11 @@ internal class ImportDwcaUseCase(
       ?: return null.also { tally.skipOccurrence(NO_EVENT_DATE) }
     if (row.taxonKey == null && row.acceptedTaxonKey == null) return null.also { tally.skipOccurrence(NO_TAXON) }
     tally.stageOccurrence()
-    session?.stageOccurrence(
+    session?.stageOccurrence(toStaged(row, eventDate))
+    return row.gbifId
+  }
+
+  private fun toStaged(row: DwcaOccurrenceRow, eventDate: LocalDate?): StagedOccurrence =
       StagedOccurrence(
         gbifId = row.gbifId,
         taxonKey = row.taxonKey,
@@ -121,25 +166,24 @@ internal class ImportDwcaUseCase(
         institutionCode = row.institutionCode,
         sourceUrl = OccurrenceText.sourceUrl(row.references, row.occurrenceId),
         licenseType = LicenseType.parse(row.license)?.name,
-      ),
-    )
-    return row.gbifId
-  }
+        occurrenceStatus = row.occurrenceStatus,
+      )
 
   private fun stageMedia(row: DwcaMultimediaRow, tally: Tally, session: ObservationLoadSession?) {
     if (!row.type.equals(STILL_IMAGE, ignoreCase = true)) return tally.skipMedia(NOT_STILL_IMAGE)
     val url = row.identifier?.takeIf(OccurrenceText::isWebUrl) ?: return tally.skipMedia(NO_WEB_URL)
     tally.stageMedia()
-    session?.stageMedia(
+    session?.stageMedia(toStaged(row, url, LicenseType.parse(row.license)))
+  }
+
+  private fun toStaged(row: DwcaMultimediaRow, url: String, license: LicenseType?): StagedMedia =
       StagedMedia(
         gbifId = row.gbifId,
         url = url,
-        licenseType = LicenseType.parse(row.license)?.name,
+        licenseType = license?.name,
         rightsHolder = row.rightsHolder.trimmedOrNull() ?: row.creator.trimmedOrNull(),
         createdDate = OccurrenceText.eventDate(row.created),
-      ),
-    )
-  }
+      )
 
   private suspend fun checkTaxonomy(session: ObservationLoadSession): Either<WorkflowError, Unit> = either {
     val sample = session.sampleTaxonKeys(GUARD_SAMPLE)

@@ -1,6 +1,6 @@
 # Implementation Plan: PLANT-66 — Enrichir les taxons à la création d’un quiz
 
-**Feature** : `010-enrichir-taxons-quiz` · **Branche de travail** : non créée, lecture sur `main` · **Date** : 2026-12-14 · **Entrée** : [spec.md](spec.md), [clarify.md](clarify.md)
+**Feature** : `010-enrichir-taxons-quiz` · **Branche de travail** : `feat/plant-66-quiz-enrichment` · **Base API** : `e4199c4` · **Entrée** : [spec.md](spec.md), [clarify.md](clarify.md)
 
 ## Résumé
 

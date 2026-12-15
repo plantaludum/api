@@ -149,6 +149,19 @@ import moves taxa (a variety attached to another species, a synonymy), the
 cached values are stale: run `./ingest gbif from-zip` again on the last
 download.
 
+## Quiz-triggered downloads (PLANT-66)
+
+The quiz worker freezes a disjoint, species-scoped iNaturalist selection after the coordination
+window. It uses the same Catalogue of Life checklist semantics as the CLI. The interactive CLI
+keeps its existing root and dataset defaults. Quiz archive bodies do not include a per-species
+target or an import-only filter.
+
+Quiz import verifies the archive, stages source identity before applying local filters, and merges
+one species at a time. Each database block preserves the observation ID and advances the member
+cursor and inserted counts in the same commit as the observations and their media. A resumed
+worker stages the same archive again and verifies the stored ZIP and species projection hashes
+before advancing that cursor. See the [operations notes](enrichment.md#enrichissement-à-la-création-dun-quiz-plant-66).
+
 ## Attributions
 
 - **Catalogue of Life**: the referential is published under **CC BY 4.0**. Cite

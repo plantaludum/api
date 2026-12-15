@@ -16,10 +16,14 @@ import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import org.plantaludum.base.observation.application.port.out.GbifOccurrenceFilter
+import org.plantaludum.base.observation.application.port.out.GbifTaxonSelection
+import org.plantaludum.base.observation.application.port.out.DownloadProblem
 import org.plantaludum.gbif.sdk.GbifClient
 import java.nio.file.Files
 import java.nio.file.Path
 import java.util.Base64
+import java.time.Duration
+import java.time.Instant
 
 class GbifDownloadAdapterTest {
 
@@ -51,6 +55,55 @@ class GbifDownloadAdapterTest {
         """{"type":"equals","key":"MEDIA_TYPE","value":"StillImage"},""" +
         """{"type":"equals","key":"OCCURRENCE_STATUS","value":"PRESENT"},""" +
         """{"type":"in","key":"LICENSE","values":["CC0_1_0","CC_BY_4_0","CC_BY_NC_4_0"]}]}}""",
+    )
+  }
+
+  @Test
+  fun `ambiguous submission has no key and only one POST`() = runBlocking {
+    val outcome = adapter { respond("private echo", HttpStatusCode.ServiceUnavailable) }.submit(filter)
+    assertThat(outcome.leftOrNull()?.problem).isEqualTo(DownloadProblem.UNCERTAIN)
+    assertThat(requests.size).isEqualTo(1)
+  }
+
+  @Test
+  fun `explicit quota preserves Retry-After without a second POST`() = runBlocking {
+    val outcome = adapter {
+      respond("", HttpStatusCode.TooManyRequests, headersOf(HttpHeaders.RetryAfter, "123"))
+    }.submit(filter)
+    assertThat(outcome.leftOrNull()?.problem).isEqualTo(DownloadProblem.QUOTA)
+    assertThat(outcome.leftOrNull()?.retryAfter).isEqualTo(Duration.ofSeconds(123))
+    assertThat(requests.size).isEqualTo(1)
+  }
+
+  @Test
+  fun `history checks account, predicate and creation window across pages`() = runBlocking {
+    val frozen = filter.copy(selection = GbifTaxonSelection.Species(listOf("3W7ZK", "3BQFW")))
+    val query = adapter { request ->
+      val predicate = adapter { respond("") }.predicate(frozen).replace(""""format":"DWCA",""", """"format":"DWCA","creator":"jdoe",""")
+      val second = request.url.parameters["offset"] != "0"
+      val creator = if (second) predicate else predicate.replace("jdoe", "someone")
+      val key = if (second) "same-filter" else "other-account"
+      respond(
+        """{"endOfRecords":$second,"results":[{"key":"$key","status":"SUCCEEDED","created":"2026-12-15T12:00:15Z","request":$creator}]}""",
+        headers = json,
+      )
+    }
+
+    val result = query.history(frozen, Instant.parse("2026-12-15T12:00:00Z"), Instant.parse("2026-12-15T12:01:00Z"))
+    assertThat(result.getOrNull()?.matchingKeys).isEqualTo(setOf("same-filter"))
+    assertThat(requests.map { it.url.parameters["offset"] }).isEqualTo(listOf("0", "1"))
+  }
+
+  @Test
+  fun `a single species uses an IN filter in the same checklist as the archive`() {
+    val grouped = filter.copy(
+      datasetKey = "50c9509d-22c7-4a22-a47d-8c48425ef4a7",
+      selection = GbifTaxonSelection.Species(listOf("3W7ZK", "3W7ZK")),
+    )
+    val predicate = adapter { respond("") }.predicate(grouped)
+
+    assertThat(predicate).contains(
+      """{"type":"in","key":"TAXON_KEY","values":["3W7ZK"],"checklistKey":"${filter.checklistKey}"}""",
     )
   }
 

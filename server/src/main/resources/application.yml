@@ -35,13 +35,17 @@ spring:
           issuer-uri: http://localhost:8095/realms/plantaludum
 
 observation:
+  quiz-enrichment:
+    enabled: ${QUIZ_ENRICHMENT_ENABLED:false}
+    observation-threshold: 100
+    observation-target: 1000
   enrichment:
     media:
       # GBIF media rarely change; the mobile cache is 30 days too.
       guard-ttl: 30d
       # A GBIF outage must not lock a taxon out for the full TTL.
       failed-retry-ttl: 1h
-      # Keep the cache small: previews need one image, listings load these rows per search.
+      # Limit historical preview and detail fills; quiz creation enrichment has its own media target.
       max-observations-per-taxon: 10
       # One GBIF occurrence call at a time for the whole process, spaced by at least this.
       gbif-min-interval: 350ms

@@ -7,10 +7,14 @@ import assertk.assertions.containsExactlyInAnyOrder
 import assertk.assertions.hasSize
 import assertk.assertions.isEmpty
 import assertk.assertions.isEqualTo
+import assertk.assertions.isFalse
 import assertk.assertions.isInstanceOf
 import assertk.assertions.isNotNull
 import assertk.assertions.isTrue
+import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import liquibase.Contexts
 import liquibase.Liquibase
 import liquibase.database.DatabaseFactory
@@ -25,6 +29,7 @@ import org.plantaludum.base.quiz.application.port.`in`.QuizSortField
 import org.plantaludum.base.quiz.application.port.`in`.QuizSpeciesDtoOut
 import org.plantaludum.base.quiz.application.port.`in`.QuizType
 import org.plantaludum.base.quiz.application.port.out.QuizSearchCriteria
+import org.plantaludum.base.quiz.application.port.out.QuizEnrichmentOutboxPort
 import org.plantaludum.base.quiz.adapter.out.persistence.ranking.CompletedGamesPopularity
 import org.plantaludum.base.quiz.adapter.out.persistence.ranking.QuizPopularityMetric
 import org.plantaludum.base.quiz.domain.EditorialQuiz
@@ -36,11 +41,13 @@ import org.springframework.boot.autoconfigure.EnableAutoConfiguration
 import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
+import org.springframework.context.ApplicationContext
 import org.springframework.data.jdbc.core.JdbcAggregateOperations
 import org.springframework.data.jdbc.repository.config.EnableJdbcRepositories
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate
 import org.springframework.test.context.DynamicPropertyRegistry
 import org.springframework.test.context.DynamicPropertySource
+import org.springframework.transaction.PlatformTransactionManager
 import org.testcontainers.containers.PostgreSQLContainer
 import org.testcontainers.junit.jupiter.Container
 import org.testcontainers.junit.jupiter.Testcontainers
@@ -55,16 +62,22 @@ import java.util.UUID
 @EnableJdbcRepositories(basePackages = ["org.plantaludum.base.quiz.adapter.out.persistence"])
 internal class TestPersistenceConfig {
   @Bean
+  fun quizEnrichmentOutbox(jdbc: NamedParameterJdbcTemplate): QuizEnrichmentOutboxPort =
+      QuizEnrichmentOutboxAdapter(jdbc)
+
+  @Bean
   fun quizPersistenceAdapter(
     quizRepository: QuizRepository,
     jdbcAggregateOperations: JdbcAggregateOperations,
     namedParameterJdbcTemplate: NamedParameterJdbcTemplate,
+    transactionManager: PlatformTransactionManager,
   ): QuizPersistenceAdapter =
     QuizPersistenceAdapter(
       quizRepository,
       jdbcAggregateOperations,
       namedParameterJdbcTemplate,
       CompletedGamesPopularity(),
+      transactionManager,
     )
 }
 
@@ -110,6 +123,12 @@ class QuizPersistenceAdapterArrowContractTest {
   @Autowired
   private lateinit var jdbcAggregateOperations: JdbcAggregateOperations
 
+  @Autowired
+  private lateinit var transactionManager: PlatformTransactionManager
+
+  @Autowired
+  private lateinit var applicationContext: ApplicationContext
+
   // The search tests assert on exact counts/lists, so each test needs clean tables — this suite
   // shares one Testcontainers Postgres instance across all test methods, with no isolation.
   @BeforeEach
@@ -117,6 +136,7 @@ class QuizPersistenceAdapterArrowContractTest {
     // quiz_game has no FK to quiz, so it would otherwise leak between tests.
     namedParameterJdbcTemplate.jdbcTemplate.execute("DELETE FROM quiz_game")
     namedParameterJdbcTemplate.jdbcTemplate.execute("DELETE FROM quiz_like")
+    namedParameterJdbcTemplate.jdbcTemplate.execute("DELETE FROM quiz_enrichment_outbox")
     namedParameterJdbcTemplate.jdbcTemplate.execute("DELETE FROM quiz")
   }
 
@@ -184,6 +204,158 @@ class QuizPersistenceAdapterArrowContractTest {
 
       val pinned = quiz.species.first { it.taxonId.value == "3170048" }
       assertThat(pinned.observations.map { it.value }.toSet()).isEqualTo(setOf(101L, 102L))
+    }
+  }
+
+  @Test
+  fun `create records only the distinct selected keys in the committed outbox`() = runBlocking {
+    val id = UUID.randomUUID().toString()
+    val quiz = quizDtoOutFixture(id)
+    val repeated = quiz.species.last().copy(observationIds = listOf(401L))
+    val outcome = quizPersistenceAdapter.handle(QuizCreatedEvent(quiz.copy(species = quiz.species + repeated)))
+
+    assertThat(outcome.isRight()).isTrue()
+    val keys = namedParameterJdbcTemplate.queryForList(
+        "SELECT unnest(taxon_ids) FROM quiz_enrichment_outbox WHERE quiz_id = :id",
+        mapOf("id" to id),
+        String::class.java,
+    )
+    assertThat(keys).containsExactlyInAnyOrder("3170048", "5", "6", "7")
+  }
+
+  @Test
+  fun `an outbox failure during commit rolls back the aggregate and the outbox`() = runBlocking {
+    val jdbc = namedParameterJdbcTemplate.jdbcTemplate
+    val id = UUID.randomUUID().toString()
+    jdbc.execute(
+        """
+        CREATE FUNCTION reject_enrichment_commit() RETURNS trigger LANGUAGE plpgsql
+        AS ${'$'}${'$'} BEGIN RAISE EXCEPTION 'fixture commit failure' USING ERRCODE = '23514'; END; ${'$'}${'$'}
+        """.trimIndent(),
+    )
+    jdbc.execute(
+        """
+        CREATE CONSTRAINT TRIGGER reject_enrichment_commit AFTER INSERT ON quiz_enrichment_outbox
+        DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION reject_enrichment_commit()
+        """.trimIndent(),
+    )
+    try {
+      val outcome = quizPersistenceAdapter.handle(QuizCreatedEvent(quizDtoOutFixture(id)))
+      assertThat(outcome.isRight()).isFalse()
+      assertThat(jdbc.queryForObject("SELECT count(*) FROM quiz WHERE id = ?", Long::class.java, id))
+          .isEqualTo(0L)
+      assertThat(jdbc.queryForObject("SELECT count(*) FROM quiz_species WHERE quiz_id = ?", Long::class.java, id))
+          .isEqualTo(0L)
+      assertThat(jdbc.queryForObject("SELECT count(*) FROM quiz_enrichment_outbox WHERE quiz_id = ?", Long::class.java, id))
+          .isEqualTo(0L)
+    } finally {
+      jdbc.execute("DROP TRIGGER reject_enrichment_commit ON quiz_enrichment_outbox")
+      jdbc.execute("DROP FUNCTION reject_enrichment_commit()")
+    }
+  }
+
+  @Test
+  fun `another connection cannot see the aggregate or outbox before create commits`() = runBlocking {
+    val jdbc = namedParameterJdbcTemplate.jdbcTemplate
+    val id = UUID.randomUUID().toString()
+    jdbc.execute(
+        """
+        CREATE FUNCTION defer_enrichment_commit() RETURNS trigger LANGUAGE plpgsql
+        AS ${'$'}${'$'} BEGIN PERFORM pg_advisory_xact_lock(661001); RETURN NEW; END; ${'$'}${'$'}
+        """.trimIndent(),
+    )
+    jdbc.execute(
+        """
+        CREATE CONSTRAINT TRIGGER defer_enrichment_commit AFTER INSERT ON quiz_enrichment_outbox
+        DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION defer_enrichment_commit()
+        """.trimIndent(),
+    )
+    try {
+      DriverManager.getConnection(postgres.jdbcUrl, postgres.username, postgres.password).use { blocker ->
+        blocker.autoCommit = false
+        blocker.createStatement().use { it.execute("SELECT pg_advisory_xact_lock(661001)") }
+        val outcome = async { quizPersistenceAdapter.handle(QuizCreatedEvent(quizDtoOutFixture(id))) }
+        try {
+          withTimeout(5_000) {
+            while (jdbc.queryForObject(
+                "SELECT EXISTS (SELECT 1 FROM pg_locks WHERE locktype = 'advisory' AND objid = 661001 AND NOT granted)",
+                Boolean::class.java,
+            ) != true) {
+              assertThat(outcome.isCompleted).isFalse()
+              delay(10)
+            }
+          }
+          assertThat(jdbc.queryForObject("SELECT count(*) FROM quiz WHERE id = ?", Long::class.java, id))
+              .isEqualTo(0L)
+          assertThat(jdbc.queryForObject("SELECT count(*) FROM quiz_enrichment_outbox WHERE quiz_id = ?", Long::class.java, id))
+              .isEqualTo(0L)
+        } finally {
+          blocker.rollback()
+        }
+        assertThat(outcome.await().isRight()).isTrue()
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM quiz_enrichment_outbox WHERE quiz_id = ?", Long::class.java, id))
+            .isEqualTo(1L)
+      }
+    } finally {
+      jdbc.execute("DROP TRIGGER defer_enrichment_commit ON quiz_enrichment_outbox")
+      jdbc.execute("DROP FUNCTION defer_enrichment_commit()")
+    }
+  }
+
+  @Test
+  fun `outbox skips a row locked by another session and fences an expired lease`() = runBlocking {
+    val registered = applicationContext.getBeansOfType(QuizEnrichmentOutboxPort::class.java).values
+    assertThat(registered).hasSize(1)
+    val outbox = registered.single()
+    val jdbc = namedParameterJdbcTemplate.jdbcTemplate
+    val first = persist("First", "GLOBAL", "author")
+    val second = persist("Second", "GLOBAL", "author")
+
+    val old = DriverManager.getConnection(postgres.jdbcUrl, postgres.username, postgres.password).use { other ->
+      other.autoCommit = false
+      other.prepareStatement("SELECT FROM quiz_enrichment_outbox WHERE quiz_id = ? FOR UPDATE").use {
+        it.setString(1, first)
+        it.execute()
+      }
+      val lease = requireNotNull(outbox.claim())
+      assertThat(lease.quizId).isEqualTo(second)
+      other.rollback()
+      lease
+    }
+
+    jdbc.update("UPDATE quiz_enrichment_outbox SET lease_until = clock_timestamp() - interval '1 second' WHERE quiz_id = ?", second)
+    jdbc.update("UPDATE quiz_enrichment_outbox SET next_attempt_at = clock_timestamp() + interval '1 minute' WHERE quiz_id = ?", first)
+    val replacement = requireNotNull(outbox.claim())
+    assertThat(replacement.quizId).isEqualTo(second)
+    assertThat(old.token == replacement.token).isFalse()
+    assertThat(outbox.acknowledge(old)).isFalse()
+    assertThat(outbox.renew(old)).isFalse()
+    assertThat(outbox.retry(old)).isEqualTo(null)
+    outbox.release(old)
+    assertThat(outbox.renew(replacement)).isTrue()
+    assertThat(outbox.acknowledge(replacement)).isTrue()
+    assertThat(outbox.claim()).isEqualTo(null)
+  }
+
+  @Test
+  fun `outbox advances the durable retry schedule from five seconds to five minutes`() = runBlocking {
+    val registered = applicationContext.getBeansOfType(QuizEnrichmentOutboxPort::class.java).values
+    assertThat(registered).hasSize(1)
+    val outbox = registered.single()
+    val jdbc = namedParameterJdbcTemplate.jdbcTemplate
+    val quiz = persist("Waiting", "GLOBAL", "author")
+
+    listOf(5, 10, 20, 40, 80, 160, 300, 300).forEachIndexed { index, seconds ->
+      val lease = requireNotNull(outbox.claim())
+      assertThat(outbox.retry(lease)).isEqualTo(index + 1)
+      val storedDelay = jdbc.queryForObject(
+          "SELECT ceil(extract(epoch FROM next_attempt_at - clock_timestamp()))::integer FROM quiz_enrichment_outbox WHERE quiz_id = ?",
+          Int::class.java,
+          quiz,
+      )
+      assertThat(storedDelay).isEqualTo(seconds)
+      assertThat(outbox.claim()).isEqualTo(null)
+      jdbc.update("UPDATE quiz_enrichment_outbox SET next_attempt_at = clock_timestamp() WHERE quiz_id = ?", quiz)
     }
   }
 
@@ -871,6 +1043,7 @@ class QuizPersistenceAdapterArrowContractTest {
         jdbcAggregateOperations,
         namedParameterJdbcTemplate,
         QuizPopularityMetric { "SELECT id AS quiz_id, length(name) AS score FROM quiz" },
+        transactionManager,
       )
 
       val substituted = (lengthBased.search(

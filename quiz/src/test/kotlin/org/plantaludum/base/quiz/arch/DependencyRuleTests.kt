@@ -23,6 +23,7 @@ class DependencyRuleTests {
 
       .withAdaptersLayer("adapter")
       .incoming("in.web")
+      .incoming("in.scheduling")
       .outgoing("out.persistence")
       .outgoing("out.module")
       .and()

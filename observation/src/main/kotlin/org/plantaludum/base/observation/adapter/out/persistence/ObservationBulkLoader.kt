@@ -4,6 +4,7 @@ import arrow.core.Either
 import arrow.core.left
 import kotlinx.coroutines.CancellationException
 import org.plantaludum.base.observation.application.port.out.ObservationBulkLoadPort
+import org.plantaludum.base.observation.application.port.out.BatchLease
 import org.plantaludum.base.observation.application.port.out.ObservationLoadSession
 import org.plantaludum.base.observation.application.port.out.ObservationMergeCounts
 import org.plantaludum.base.observation.application.port.out.StagedMedia
@@ -76,7 +77,7 @@ internal class ObservationBulkLoader(
                         line BIGINT, gbif_id BIGINT, taxon_key VARCHAR(64), accepted_taxon_key VARCHAR(64), dataset_key TEXT,
                         event_date DATE, event_time TIME, recorded_by TEXT, decimal_latitude DOUBLE PRECISION,
                         decimal_longitude DOUBLE PRECISION, country_code TEXT, locality TEXT, institution_code TEXT,
-                        source_url TEXT, license_type VARCHAR(30)
+                        source_url TEXT, license_type VARCHAR(30), occurrence_status TEXT
                     )
                     """.trimIndent()
                 )
@@ -101,9 +102,9 @@ internal class ObservationBulkLoader(
         override fun stageOccurrence(occurrence: StagedOccurrence) {
             staging(occurrences).write(
                 (++line).toString(), occurrence.gbifId.toString(), occurrence.taxonKey, occurrence.acceptedTaxonKey,
-                occurrence.datasetKey, occurrence.eventDate.toString(), occurrence.eventTime?.toString(), occurrence.recordedBy,
+                occurrence.datasetKey, occurrence.eventDate?.toString(), occurrence.eventTime?.toString(), occurrence.recordedBy,
                 occurrence.decimalLatitude?.toString(), occurrence.decimalLongitude?.toString(), occurrence.countryCode,
-                occurrence.locality, occurrence.institutionCode, occurrence.sourceUrl, occurrence.licenseType,
+                occurrence.locality, occurrence.institutionCode, occurrence.sourceUrl, occurrence.licenseType, occurrence.occurrenceStatus,
             )
         }
 
@@ -163,6 +164,13 @@ internal class ObservationBulkLoader(
             speciesByTaxon.forEach { (taxon, species) -> copy.write(taxon, species) }
             copy.end()
         }
+
+        override fun mergeQuizBatch(
+            lease: BatchLease,
+            datasetKey: String,
+            acceptedLicenses: Set<String>,
+            malformedRows: Long,
+        ): Either<WorkflowError, Unit> = QuizDwcaMerger(connection).merge(lease, datasetKey, acceptedLicenses, malformedRows)
 
         override fun merge(batchSize: Int, acceptedLicenses: Set<String>): Either<WorkflowError, ObservationMergeCounts> {
             connection.commit()
@@ -286,7 +294,10 @@ internal class ObservationBulkLoader(
 
         fun dropStaging() {
             connection.createStatement().use { statement ->
-                statement.execute("DROP TABLE IF EXISTS dwca_occurrence, dwca_media, dwca_taxon, dwca_written")
+                statement.execute(
+                    "DROP TABLE IF EXISTS dwca_occurrence, dwca_media, dwca_taxon, dwca_written, " +
+                        "dwca_quiz_rows, dwca_quiz_occurrence, dwca_quiz_media",
+                )
             }
             connection.commit()
         }

@@ -5,6 +5,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import org.plantaludum.base.observation.application.port.out.GbifOccurrenceClientPort
+import org.plantaludum.base.observation.application.port.out.DownloadFailure
+import org.plantaludum.base.observation.application.port.out.RawOccurrencePage
 import org.plantaludum.base.observation.domain.Observation
 import org.plantaludum.common.workflow.WorkflowError
 import java.time.Duration
@@ -31,13 +33,19 @@ internal class PacedGbifOccurrenceClient(
     private var lastCallEndedAt: Long? = null
 
     override suspend fun fetchObservations(taxonId: String, limit: Int, offset: Int): Either<WorkflowError, List<Observation>> =
+        paced { delegate.fetchObservations(taxonId, limit, offset) }
+
+    override suspend fun fetchQuizPage(taxonId: String, limit: Int, offset: Int): Either<DownloadFailure, RawOccurrencePage> =
+        paced { delegate.fetchQuizPage(taxonId, limit, offset) }
+
+    private suspend fun <T> paced(call: suspend () -> T): T =
         mutex.withLock {
             lastCallEndedAt?.let { endedAt ->
                 val wait = minInterval.toMillis() - (now() - endedAt)
                 if (wait > 0) pause(wait)
             }
             try {
-                delegate.fetchObservations(taxonId, limit, offset)
+                call()
             } finally {
                 lastCallEndedAt = now()
             }

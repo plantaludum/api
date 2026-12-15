@@ -7,10 +7,30 @@ import java.nio.file.Path
 /** The occurrences a download selects; the same filter drives the count and the request. */
 internal data class GbifOccurrenceFilter(
     val datasetKey: String,
-    val rootTaxonKey: String,
+    val selection: GbifTaxonSelection,
     val checklistKey: String,
     val licenses: List<String>,
-)
+) {
+    constructor(datasetKey: String, rootTaxonKey: String, checklistKey: String, licenses: List<String>) :
+        this(datasetKey, GbifTaxonSelection.Root(rootTaxonKey), checklistKey, licenses)
+
+}
+
+internal sealed interface GbifTaxonSelection {
+    val keys: List<String>
+
+    data class Root(val key: String) : GbifTaxonSelection {
+        override val keys: List<String> get() = listOf(key)
+    }
+
+    class Species(keys: Collection<String>) : GbifTaxonSelection {
+        override val keys = keys.distinct().sorted()
+
+        init {
+            require(this.keys.isNotEmpty())
+        }
+    }
+}
 
 internal data class GbifDownloadStatus(
     val key: String,

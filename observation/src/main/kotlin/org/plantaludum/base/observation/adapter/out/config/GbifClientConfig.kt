@@ -45,7 +45,7 @@ class GbifClientConfig {
     // in the composed application context.
     @Qualifier("gbifClient") gbifClient: GbifClient,
     properties: GbifClientProperties,
-  ): GbifOccurrenceClientAdapter = GbifOccurrenceClientAdapter(gbifClient, properties.checklistKey)
+  ): GbifOccurrenceClientAdapter = GbifOccurrenceClientAdapter(gbifClient, properties.checklistKey, properties.baseUrl)
 }
 
 /** GBIF dataset key of the Catalogue of Life checklist. */

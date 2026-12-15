@@ -317,3 +317,86 @@ taxon keeps its old name/preview/attribution for up to 30 days.
 To see the backfill immediately on a device that already browsed: clear the app
 cache (logout clears the DB, or "clear storage"/reinstall), then open the feed.
 Otherwise the new data appears as entries cross the 30-day TTL.
+
+## Enrichissement à la création d’un quiz (PLANT-66)
+
+La création enregistrée ajoute une intention à `quiz_enrichment_outbox` dans la transaction du quiz.
+Après le commit, le serveur livre l’intention au module observation ; le reçu
+`quiz_enrichment_receipt` rend inoffensif un rejeu, même longtemps après la première livraison.
+Aucun statut supplémentaire n’est exposé par les routes de quiz.
+
+Les espèces seules sont évaluées. Le seuil du lot compte les **observations illustrées** distinctes
+(100 par défaut). Sa cible locale après import est de 1 000 observations par espèce. Les deux
+valeurs sont configurables indépendamment sous `observation.quiz-enrichment`. La voie rapide
+compte les **médias** par couple occurrence–URL et vise 20 médias locaux. Le compte inclut toutes
+les sources affichables, y compris les droits historiques `UNKNOWN` conformément à la politique
+de lecture. Le lot et la voie rapide ont chacun leur état ; leur déclenchement ne dépend pas de
+`taxon_media_refresh`.
+
+### Migration et activation
+
+1. Migrer PostgreSQL avec les changesets additifs `quiz-9-enrichment-outbox` et
+   `observation-9-quiz-enrichment` avant de démarrer le nouveau binaire. Les binaires précédents
+   ignorent ces tables.
+2. Basculer les producteurs web vers le nouveau binaire avant d’activer les workers, afin que
+   toutes les nouvelles créations produisent l’intention. Les quiz créés avant la bascule ne sont
+   pas rétroactivement programmés.
+3. Activer `QUIZ_ENRICHMENT_ENABLED=true` sur les serveurs web prêts. Laisser la propriété
+   désactivée pendant une migration ou une intervention. Le profil `cli` ne prend pas de bail.
+4. Configurer un compte technique GBIF et un volume privé pour
+   `observation.quiz-enrichment.archive-directory`. Tous les réplicas qui partagent les baux
+   peuvent reprendre la même clé GBIF ; un volume partagé permet de réutiliser le ZIP si présent.
+
+Pour revenir en arrière, arrêter les producteurs puis les workers, drainer les travaux ou exporter
+intentions, reçus, réservations, clés, compteurs et DOI. Réconcilier toute soumission incertaine
+avant de retirer les tables. Le rollback Liquibase supprime les membres avant les lots et les états
+espèce, puis les reçus et l’outbox. Conserver les observations, les médias et les épingles existants.
+
+### Contrôles en lecture seule
+
+```sql
+SELECT count(*), max(clock_timestamp() - created_at) AS age_max
+FROM quiz_enrichment_outbox;
+
+SELECT fast_state, batch_outcome, batch_reason, count(*)
+FROM species_enrichment
+GROUP BY fast_state, batch_outcome, batch_reason;
+
+SELECT id, state, download_key, remote_status, lease_until, next_action_at, error
+FROM gbif_batch
+WHERE state IN ('UNCERTAIN', 'SUSPENDED', 'FAILED')
+   OR lease_until <= clock_timestamp()
+   OR (state = 'DONE' AND doi IS NULL);
+
+SELECT batch_id, species_id, outcome, reason, source_count, importable_count, added_count, deficit
+FROM gbif_batch_species
+WHERE finished_at IS NOT NULL AND (outcome <> 'REACHED' OR deficit > 0);
+```
+
+Le lot gèle les espèces encore sous le seuil après les gardes de demande. Il ne contient aucun
+quota par espèce. Une partition est autorisée avant envoi si le plafond technique est dépassé.
+Une espèce indivisible dépassant le plafond reste `OVERSIZE`, observable dans l’état espèce ;
+une archive qui dépasse le plafond réel conserve sa clé et son motif. Aucune relance automatique
+du POST n’a lieu pour ces dépassements. La voie rapide reste indépendante.
+
+### Soumission `UNCERTAIN`
+
+Ne pas relancer le POST pendant l’investigation. Garder la réservation des membres. Le
+rapprochement vérifie le compte, la fenêtre, le format, la checklist et le prédicat normalisé ;
+une seule correspondance vérifiée autorise le rattachement de la clé existante. Une absence dans
+l’historique, une erreur réseau, l’expiration d’un bail ou un historique incomplet ne prouve pas
+que GBIF n’a rien créé. En présence de plusieurs correspondances, préserver les réservations.
+
+Pour autoriser exceptionnellement un nouvel envoi, l’opérateur doit d’abord neutraliser toutes les
+tentatives en vol de l’ancienne génération (arrêt confirmé des anciens émetteurs, invalidation de
+leurs moyens d’envoi et résolution de tout appel distant encore en transit). Demander ensuite une
+preuve positive attribuable à GBIF que cette soumission n’a créé aucune demande. Sans ces deux
+conditions cumulatives, conserver `UNCERTAIN`. Une fois vérifiées, sous verrou sur le lot et ses
+membres, consigner la preuve, l’acteur, la décision et l’horodatage, terminer les anciennes réservations
+et remettre en attente exclusivement les espèces libérées. Le nouveau travail suit les gardes et
+la capacité du compte avant un éventuel POST. Il n’existe pas de route utilisateur pour cette action.
+
+Pour une archive perdue ou un import interrompu, reprendre **par la clé déjà connue**, avec
+vérification de l’empreinte persistée, jamais par un nouveau POST. Citer l’archive via
+`https://doi.org/{doi}` ; le ZIP peut être supprimé sans effacer le lien entre le lot, les espèces,
+la clé et le DOI.

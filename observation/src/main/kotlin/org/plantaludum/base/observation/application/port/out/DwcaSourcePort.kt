@@ -2,6 +2,7 @@ package org.plantaludum.base.observation.application.port.out
 
 import arrow.core.Either
 import org.plantaludum.common.workflow.WorkflowError
+import java.nio.file.Path
 
 /** One line of the interpreted `occurrence.txt`, columns read by header name; empty cells are null. */
 internal data class DwcaOccurrenceRow(
@@ -22,6 +23,7 @@ internal data class DwcaOccurrenceRow(
     val references: String?,
     val occurrenceId: String?,
     val license: String?,
+    val occurrenceStatus: String? = null,
 )
 
 /** One line of `multimedia.txt`. */
@@ -40,6 +42,14 @@ internal sealed interface DwcaLine<out T> {
 
     /** A line that does not split into the header's columns or lacks its `gbifID`. */
     data object Malformed : DwcaLine<Nothing>
+}
+
+internal data class UnpackedQuizArchive(val occurrences: Path, val multimedia: Path?)
+
+internal interface QuizDwcaSourcePort {
+    fun unpack(zip: Path, maxRows: Long): Either<DownloadFailure, UnpackedQuizArchive>
+    fun readQuizOccurrences(archive: UnpackedQuizArchive, onLine: (DwcaLine<DwcaOccurrenceRow>) -> Boolean): Either<WorkflowError, Unit>
+    fun readQuizMultimedia(archive: UnpackedQuizArchive, onLine: (DwcaLine<DwcaMultimediaRow>) -> Boolean): Either<WorkflowError, Unit>
 }
 
 /**

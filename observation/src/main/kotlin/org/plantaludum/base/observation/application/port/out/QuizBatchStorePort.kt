@@ -1,0 +1,57 @@
+package org.plantaludum.base.observation.application.port.out
+
+import org.plantaludum.base.observation.domain.EnrichmentOutcome
+import org.plantaludum.base.observation.domain.EnrichmentReason
+import java.time.Duration
+import java.time.Instant
+import java.util.UUID
+
+internal enum class BatchState { SUBMITTING, UNCERTAIN, POLLING, SUSPENDED, READY_TO_SAVE, IMPORTING, DONE, FAILED, QUOTA }
+
+internal sealed interface SpeciesEstimate {
+    data class Count(val value: Long) : SpeciesEstimate
+    data class Refused(val reason: EnrichmentReason) : SpeciesEstimate
+    data class Retry(val delay: Duration) : SpeciesEstimate
+    data object NoLongerSpecies : SpeciesEstimate
+}
+
+internal data class BatchLease(
+    val id: UUID,
+    val token: UUID,
+    val state: BatchState,
+    val species: List<String>,
+    val frozenAt: Instant,
+    val lastProgressAt: Instant,
+    val filterSha256: String,
+    val target: Int,
+    val key: String?,
+    val remoteStatus: String?,
+    val attempts: Int,
+    val doi: String?,
+    val downloadLink: String?,
+    val sizeBytes: Long?,
+    val zipSha256: String?,
+)
+
+internal interface QuizBatchStorePort {
+    suspend fun waiting(): List<String>
+    suspend fun freeze(estimates: Map<String, SpeciesEstimate>, fingerprint: (List<String>) -> String): BatchLease?
+    suspend fun claimRemote(): BatchLease?
+    suspend fun claimImport(): BatchLease?
+    suspend fun renew(lease: BatchLease): Boolean
+    suspend fun owned(lease: BatchLease): Boolean
+    suspend fun attach(lease: BatchLease, key: String)
+    suspend fun defer(
+        lease: BatchLease, state: BatchState, delay: Duration, error: String? = null,
+        attempts: Int = lease.attempts, status: GbifDownloadStatus? = null,
+    )
+    suspend fun grantAccountSlot(lease: BatchLease, delay: Duration)
+    suspend fun quota(lease: BatchLease, delay: Duration)
+    suspend fun fail(
+        lease: BatchLease, reason: EnrichmentReason, outcome: EnrichmentOutcome = EnrichmentOutcome.FAILED,
+        status: GbifDownloadStatus? = null,
+    )
+    suspend fun registerArchive(lease: BatchLease, sha256: String): Boolean
+    suspend fun importCompleted(id: UUID): Boolean
+    suspend fun mayPurgeArchive(id: UUID, olderThanDay: Boolean): Boolean
+}

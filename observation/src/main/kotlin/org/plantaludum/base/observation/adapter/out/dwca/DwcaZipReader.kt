@@ -5,10 +5,18 @@ import org.plantaludum.base.observation.application.port.out.DwcaLine
 import org.plantaludum.base.observation.application.port.out.DwcaMultimediaRow
 import org.plantaludum.base.observation.application.port.out.DwcaOccurrenceRow
 import org.plantaludum.base.observation.application.port.out.DwcaSourcePort
+import org.plantaludum.base.observation.application.port.out.DownloadFailure
+import org.plantaludum.base.observation.application.port.out.DownloadProblem
+import org.plantaludum.base.observation.application.port.out.QuizDwcaSourcePort
+import org.plantaludum.base.observation.application.port.out.UnpackedQuizArchive
 import org.plantaludum.common.workflow.ServerError
 import org.plantaludum.common.workflow.WorkflowError
 import java.io.IOException
+import java.io.BufferedReader
 import java.nio.charset.StandardCharsets
+import java.nio.file.Files
+import java.nio.file.Path
+import java.util.zip.CRC32
 import java.util.zip.ZipFile
 
 /**
@@ -16,12 +24,14 @@ import java.util.zip.ZipFile
  * by line, without extracting the zip. GBIF writes these files tab-separated with a header line
  * and no quoting (values never contain a tab or a newline), so columns are found by header name.
  */
-internal class DwcaZipReader : DwcaSourcePort {
+internal class DwcaZipReader : DwcaSourcePort, QuizDwcaSourcePort {
 
     override fun readOccurrences(zipPath: String, onLine: (DwcaLine<DwcaOccurrenceRow>) -> Boolean): Either<WorkflowError, Unit> =
-        read(zipPath, OCCURRENCE_ENTRY, required = true, onLine) { cell ->
-            val gbifId = cell("gbifID")?.toLongOrNull() ?: return@read null
-            DwcaOccurrenceRow(
+        read(zipPath, OCCURRENCE_ENTRY, required = true, onLine, ::occurrence)
+
+    private fun occurrence(cell: (String) -> String?): DwcaOccurrenceRow? {
+            val gbifId = cell("gbifID")?.toLongOrNull()?.takeIf { it > 0 } ?: return null
+            return DwcaOccurrenceRow(
                 gbifId = gbifId,
                 taxonKey = cell("taxonKey"),
                 acceptedTaxonKey = cell("acceptedTaxonKey"),
@@ -39,13 +49,16 @@ internal class DwcaZipReader : DwcaSourcePort {
                 references = cell("references"),
                 occurrenceId = cell("occurrenceID"),
                 license = cell("license"),
+                occurrenceStatus = cell("occurrenceStatus"),
             )
         }
 
     override fun readMultimedia(zipPath: String, onLine: (DwcaLine<DwcaMultimediaRow>) -> Boolean): Either<WorkflowError, Unit> =
-        read(zipPath, MULTIMEDIA_ENTRY, required = false, onLine) { cell ->
-            val gbifId = cell("gbifID")?.toLongOrNull() ?: return@read null
-            DwcaMultimediaRow(
+        read(zipPath, MULTIMEDIA_ENTRY, required = false, onLine, ::multimedia)
+
+    private fun multimedia(cell: (String) -> String?): DwcaMultimediaRow? {
+            val gbifId = cell("gbifID")?.toLongOrNull()?.takeIf { it > 0 } ?: return null
+            return DwcaMultimediaRow(
                 gbifId = gbifId,
                 type = cell("type"),
                 identifier = cell("identifier"),
@@ -55,6 +68,69 @@ internal class DwcaZipReader : DwcaSourcePort {
                 created = cell("created"),
             )
         }
+
+    override fun unpack(zip: Path, maxRows: Long): Either<DownloadFailure, UnpackedQuizArchive> = try {
+        ZipFile(zip.toFile()).use { file ->
+            val entries = file.entries().asSequence().filter { it.name == OCCURRENCE_ENTRY || it.name == MULTIMEDIA_ENTRY }.toList()
+            if (entries.map { it.name }.toSet().size != entries.size || entries.none { it.name == OCCURRENCE_ENTRY }) {
+                return Either.Left(DownloadFailure(DownloadProblem.INVALID_ARCHIVE))
+            }
+            var expanded = 0L
+            for (entry in entries) {
+                val crc = CRC32()
+                var rows = 0L
+                var lineBytes = 0
+                val occurrence = entry.name == OCCURRENCE_ENTRY
+                val target = zip.resolveSibling(entry.name)
+                file.getInputStream(entry).use { input ->
+                    Files.newOutputStream(target).use { output ->
+                        val buffer = ByteArray(64 * 1024)
+                        while (true) {
+                            val n = input.read(buffer)
+                            if (n < 0) break
+                            expanded += n
+                            if (expanded > MAX_EXPANDED) return Either.Left(DownloadFailure(DownloadProblem.OVERSIZE))
+                            rowLimit@ for (i in 0 until n) {
+                                if (buffer[i] == 10.toByte()) {
+                                    lineBytes = 0
+                                    if (!occurrence) continue@rowLimit
+                                    rows++
+                                    if (rows > maxRows + 1) return Either.Left(DownloadFailure(DownloadProblem.OVERSIZE))
+                                } else {
+                                    lineBytes++
+                                    if (lineBytes > MAX_LINE_BYTES) return Either.Left(DownloadFailure(DownloadProblem.OVERSIZE))
+                                }
+                            }
+                            crc.update(buffer, 0, n)
+                            output.write(buffer, 0, n)
+                        }
+                    }
+                }
+                if (occurrence && lineBytes != 0 && rows > maxRows) return Either.Left(DownloadFailure(DownloadProblem.OVERSIZE))
+                if (crc.value != entry.crc) return Either.Left(DownloadFailure(DownloadProblem.INVALID_ARCHIVE))
+            }
+            Either.Right(
+                UnpackedQuizArchive(zip.resolveSibling(OCCURRENCE_ENTRY), zip.resolveSibling(MULTIMEDIA_ENTRY).takeIf(Files::exists)),
+            )
+        }
+    } catch (_: IOException) {
+        Either.Left(DownloadFailure(DownloadProblem.INVALID_ARCHIVE))
+    }
+
+    override fun readQuizOccurrences(archive: UnpackedQuizArchive, onLine: (DwcaLine<DwcaOccurrenceRow>) -> Boolean) =
+        readUnpacked(archive.occurrences, onLine, ::occurrence)
+
+    override fun readQuizMultimedia(archive: UnpackedQuizArchive, onLine: (DwcaLine<DwcaMultimediaRow>) -> Boolean) =
+        readUnpacked(archive.multimedia, onLine, ::multimedia)
+
+    private fun <T> readUnpacked(
+        path: Path?, onLine: (DwcaLine<T>) -> Boolean, toRow: ((String) -> String?) -> T?,
+    ): Either<WorkflowError, Unit> = try {
+        path?.let { Files.newBufferedReader(it).use { reader -> readLines(reader, onLine, toRow) } }
+        Either.Right(Unit)
+    } catch (_: IOException) {
+        Either.Left(ServerError("Could not read the verified quiz archive"))
+    }
 
     private fun <T> read(
         zipPath: String,
@@ -67,17 +143,7 @@ internal class DwcaZipReader : DwcaSourcePort {
             val entry = zip.getEntry(entryName)
                 ?: return if (required) Either.Left(ServerError("$entryName not found in $zipPath")) else Either.Right(Unit)
             zip.getInputStream(entry).bufferedReader(StandardCharsets.UTF_8).use { reader ->
-                val header = reader.readLine() ?: return Either.Right(Unit)
-                val columns = header.split('\t').withIndex().associate { (index, name) -> name.trim() to index }
-                while (true) {
-                    val line = reader.readLine() ?: break
-                    if (line.isEmpty()) continue
-                    val fields = line.split('\t')
-                    val row = if (fields.size < columns.size) null else toRow { name ->
-                        columns[name]?.let { fields.getOrNull(it) }?.trim()?.ifEmpty { null }
-                    }
-                    if (!onLine(if (row == null) DwcaLine.Malformed else DwcaLine.Row(row))) break
-                }
+                readLines(reader, onLine, toRow)
             }
         }
         Either.Right(Unit)
@@ -85,8 +151,24 @@ internal class DwcaZipReader : DwcaSourcePort {
         Either.Left(ServerError("Could not read $zipPath: ${ex.message}"))
     }
 
+    private fun <T> readLines(reader: BufferedReader, onLine: (DwcaLine<T>) -> Boolean, toRow: ((String) -> String?) -> T?) {
+        val header = reader.readLine() ?: return
+        val columns = header.split('\t').withIndex().associate { (index, name) -> name.trim() to index }
+        while (true) {
+            val line = reader.readLine() ?: break
+            if (line.isEmpty()) continue
+            val fields = line.split('\t')
+            val row = if (fields.size < columns.size) null else toRow { name ->
+                columns[name]?.let { fields.getOrNull(it) }?.trim()?.ifEmpty { null }
+            }
+            if (!onLine(if (row == null) DwcaLine.Malformed else DwcaLine.Row(row))) break
+        }
+    }
+
     private companion object {
         const val OCCURRENCE_ENTRY = "occurrence.txt"
         const val MULTIMEDIA_ENTRY = "multimedia.txt"
+        const val MAX_LINE_BYTES = 1024 * 1024
+        const val MAX_EXPANDED = 50L * 1024 * 1024 * 1024
     }
 }

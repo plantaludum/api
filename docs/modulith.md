@@ -562,6 +562,19 @@ staging tables and the `COPY` streams stay inside each module's
 `observation`, declared in its ArchUnit rules. Neither module reads the other's
 tables.
 
+### Quiz creation enrichment (PLANT-66)
+
+The quiz JDBC adapter writes the quiz aggregate and its enrichment intention in one local
+transaction. The quiz worker calls the observation module through `QuizEnrichmentApi` and
+acknowledges the outbox only after a durable observation receipt. Neither module queries the
+other's tables. `ModuleApiRegistry` stays in config and module adapters.
+
+The durable workers are driven by `adapter.in.scheduling` because the server's ready event and
+periodic wakeups initiate incoming application work through ports. The preview scheduler in
+`adapter.out.async` remains an outgoing queue used by existing observation workflows. ArchUnit
+declares the new incoming package and continues to enforce adapter, workflow and module-registry
+boundaries. See [activation and reconciliation](enrichment.md#enrichissement-à-la-création-dun-quiz-plant-66).
+
 ## Architectural Enforcement
 
 This architecture is only useful if it is hard to violate.
