@@ -61,6 +61,10 @@ Mettre à jour **sur la connexion du merge avant son commit** le curseur du dern
 | `EMPTY` | Zéro importable, que le déficit soit nul (cible déjà satisfaite par un autre flux) ou positif ; distinguer aucune ligne et tout rejeté. |
 | `PARTIAL` | Déficit et au moins un importable, même si tous étaient connus (`addedCount=0`, motif `NO_NET_GAIN`). |
 
+## Rattachement différé et lignes illisibles
+
+Une clé vérifiée qui ne peut pas être enregistrée laisse le lot `UNCERTAIN` avec `error = ATTACH_ACCOUNT_BUSY` (un autre lot du compte est actif ; reprise automatique) ou `DOWNLOAD_KEY_CONFLICT` (intervention opérateur). `unattributed_count` additionne les occurrences sans membre et les lignes d’occurrence ou de média illisibles. Une ligne illisible gèle ce qu’elle désigne : ni écriture ni suppression.
+
 ## Périmètre du chargeur historique et registre d’interdictions
 
 `quiz_enrichment_media_denial` (`gbif_id`, `url`) conserve les médias refusés pour un droit interdit ou une discordance de droits, même sans observation locale. Le chargeur de `./ingest`, la fusion du lot et la voie rapide le consultent tous trois sous le même verrou par `gbif_id` (256 groupes ordonnés), afin qu’un média interdit ne revienne jamais par un autre écrivain. Cette protection étend volontairement le chargeur historique : il verrouille aussi l’état de l’espèce et incrémente la révision de média, sans changer ses compteurs ni son format. Un titulaire de droits absent n’empêche pas l’import : l’attribution retombe sur le crédit déjà connu, puis sur la valeur de repli existante.
