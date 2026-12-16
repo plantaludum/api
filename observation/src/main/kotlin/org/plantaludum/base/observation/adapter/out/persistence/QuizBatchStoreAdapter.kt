@@ -62,9 +62,10 @@ internal class QuizBatchStoreAdapter(
                     """.trimIndent(),
                 ).query { row, _ -> row.getString(1) }.list()
                 val coverage = speciesCoverage(jdbc, waiting)
-                val candidates = waiting.filter { coverage.getValue(it).isBatchCandidate(threshold) }
-                for (id in waiting - candidates.toSet()) clearWaiting(id)
-                if (candidates.any { it !in estimates }) return@execute null
+                val eligible = waiting.filter { coverage.getValue(it).isBatchCandidate(threshold) }
+                for (id in waiting - eligible.toSet()) clearWaiting(id)
+                // A species that arrived during the estimate joins the next batch, so arrivals cannot postpone this one.
+                val candidates = eligible.filter { it in estimates }
 
                 val priority = jdbc.sql(
                     "SELECT species_id FROM species_enrichment WHERE batch_waiting_since IS NOT NULL ORDER BY batch_waiting_since, species_id",

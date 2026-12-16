@@ -32,10 +32,14 @@ class FillQuizMediaUseCaseTest {
         var applied: RawOccurrencePage? = null
         var failedWith: Duration? = null
         var failed = false
+        var applyFails = false
         override suspend fun claim() = lease.also { lease = null }
         override suspend fun renew(lease: FastFillLease) = true
         override suspend fun needsSearch(lease: FastFillLease) = search
-        override suspend fun apply(lease: FastFillLease, page: RawOccurrencePage) { applied = page }
+        override suspend fun apply(lease: FastFillLease, page: RawOccurrencePage) {
+            check(!applyFails) { "write refused" }
+            applied = page
+        }
         override suspend fun fail(lease: FastFillLease, retryAfter: Duration?) { failed = true; failedWith = retryAfter }
         override suspend fun release(lease: FastFillLease) = Unit
     }
@@ -93,5 +97,12 @@ class FillQuizMediaUseCaseTest {
         fill(store, Gbif(Either.Right(page)))
         assertThat(store.applied!!.observations.map { it.gbifRef.gbifId }).isEqualTo(listOf(1L))
         assertThat(store.applied!!.rawSize).isEqualTo(2)
+    }
+
+    @Test
+    fun `a page that cannot be written ends the attempt instead of blocking the rapid lane`() {
+        val store = Store(lease()).apply { applyFails = true }
+        fill(store, Gbif(Either.Right(RawOccurrencePage(emptyList(), 0, true))))
+        assertThat(store.failed).isEqualTo(true)
     }
 }

@@ -63,7 +63,7 @@ Mettre à jour **sur la connexion du merge avant son commit** le curseur du dern
 
 ## Rattachement différé et lignes illisibles
 
-Une clé vérifiée qui ne peut pas être enregistrée laisse le lot `UNCERTAIN` avec `error = ATTACH_ACCOUNT_BUSY` (un autre lot du compte est actif ; reprise automatique) ou `DOWNLOAD_KEY_CONFLICT` (intervention opérateur). `unattributed_count` additionne les occurrences sans membre et les lignes d’occurrence ou de média illisibles. Une ligne illisible interdit toute suppression de média stocké de son occurrence ; l’adresse qu’elle désigne n’est pas écrite, et une ligne d’occurrence illisible laisse l’observation inchangée. Les interdictions lisibles sont enregistrées. Le critère « clés toutes numériques » ne s’applique pas au lot, dont le prédicat gelé fixe la checklist.
+Une clé vérifiée qui ne peut pas être enregistrée laisse le lot `UNCERTAIN` avec `error = ATTACH_ACCOUNT_BUSY` (un autre lot du compte est actif ; reprise automatique) ou `DOWNLOAD_KEY_CONFLICT` (intervention opérateur). `unattributed_count` additionne les occurrences sans membre et les lignes d’occurrence ou de média illisibles. Une ligne illisible interdit toute suppression de média stocké de son occurrence ; l’adresse qu’elle désigne n’est pas écrite, et une ligne d’occurrence illisible laisse l’observation inchangée. Toute interdiction lisible d’une archive est enregistrée avant les blocs, que son occurrence soit importée ou non. Une espèce arrivée pendant le précomptage rejoint le lot suivant. Le critère « clés toutes numériques » ne s’applique pas au lot, dont le prédicat gelé fixe la checklist.
 
 ## Périmètre du chargeur historique et registre d’interdictions
 

@@ -479,4 +479,27 @@ class EnrichmentStoreIntegrationTest {
         assertThat(jdbc.queryForObject("SELECT state || ':' || download_key FROM gbif_batch WHERE id = ?", String::class.java, batch))
             .isEqualTo("POLLING:SUS-KEY")
     }
+
+    @Test
+    fun `a species arriving during the estimate waits for the next batch and does not postpone this one`() = runBlocking {
+        val store = QuizBatchStoreAdapter(client, manager, 100, 1_000, 3_000_000)
+        receiver.accept("q-early", listOf("EARLY"), 100)
+        jdbc.update("UPDATE species_enrichment SET batch_waiting_since = now() - interval '61 seconds'")
+        receiver.accept("q-arrival", listOf("ARRIVAL"), 100)
+        val lease = store.freeze(mapOf("EARLY" to SpeciesEstimate.Count(1))) { "a".repeat(64) }
+        assertThat(lease?.species).isEqualTo(listOf("EARLY"))
+        assertThat(jdbc.queryForObject("SELECT batch_waiting_since IS NOT NULL FROM species_enrichment WHERE species_id = 'ARRIVAL'", Boolean::class.java)).isEqualTo(true)
+    }
+
+    @Test
+    fun `a rate limited rapid search ends the attempt and holds the whole lane for its Retry-After`() = runBlocking {
+        seed("SLOW", 0); receiver.accept("slow-q", listOf("SLOW"), 1)
+        jdbc.update("UPDATE species_enrichment SET fast_last_get_at = NULL")
+        val fastStore = QuizMediaFillStoreAdapter(client, manager)
+        fastStore.fail(requireNotNull(fastStore.claim()), java.time.Duration.ofSeconds(90))
+        assertThat(jdbc.queryForObject(
+            "SELECT fast_state || ':' || (fast_pace_until > clock_timestamp() + interval '60 seconds') FROM species_enrichment WHERE species_id = 'SLOW'",
+            String::class.java,
+        )).isEqualTo("FAILED:true")
+    }
 }

@@ -39,7 +39,7 @@ internal class QuizDwcaMerger(private val connection: Connection) {
         malformedMedia: Long,
     ): Either<WorkflowError, Unit> {
         buildProjection(lease, dataset, licenses)
-        denyFromUnreadableOccurrences(lease)
+        recordProhibitions(lease)
         val unattributed = jdbc.sql(
             "SELECT count(DISTINCT gbif_id) FROM dwca_quiz_rows r WHERE NOT EXISTS " +
                 "(SELECT FROM dwca_quiz_rows own WHERE own.gbif_id = r.gbif_id AND own.member IS NOT NULL)",
@@ -108,14 +108,11 @@ internal class QuizDwcaMerger(private val connection: Connection) {
     }
 
     /**
-     * An occurrence whose own line is unreadable is not projected, so the blocks never see its
-     * prohibitions. They are recorded first, even when the archive is then refused.
+     * The blocks only see projected occurrences, but a prohibition also stands for an occurrence the
+     * import leaves out. All of them are recorded first, even when the archive is then refused.
      */
-    private fun denyFromUnreadableOccurrences(lease: BatchLease) {
-        val forbidden = """
-            FROM dwca_media m WHERE m.license_type = 'ALL_RIGHTS_RESERVED'
-              AND EXISTS (SELECT FROM dwca_rejected_media r WHERE r.gbif_id = m.gbif_id AND r.url IS NULL)
-        """.trimIndent()
+    private fun recordProhibitions(lease: BatchLease) {
+        val forbidden = "FROM dwca_media m WHERE m.license_type = 'ALL_RIGHTS_RESERVED'"
         val ids = jdbc.sql("SELECT DISTINCT m.gbif_id $forbidden").query { row, _ -> row.getLong(1) }.list()
         if (ids.isNotEmpty()) {
             assertLease(lease)
@@ -351,6 +348,16 @@ internal class QuizDwcaMerger(private val connection: Connection) {
             DELETE FROM observation_media m USING dwca_written w
             WHERE m.observation_id = w.id
               AND NOT EXISTS (SELECT FROM dwca_rejected_media r WHERE r.gbif_id = w.gbif_id)
+            """.trimIndent(),
+        ).update()
+        // A photo kept because of a damaged line still takes the rights its readable line states.
+        jdbc.sql(
+            """
+            UPDATE observation_media m SET license_type = q.license_type,
+              license_rights_holder = coalesce(q.rights_holder, m.license_rights_holder),
+              created_date = coalesce(q.created_date, m.created_date)
+            FROM dwca_written w JOIN dwca_quiz_media q USING(gbif_id)
+            WHERE m.observation_id = w.id AND m.url = q.url
             """.trimIndent(),
         ).update()
         val media = jdbc.sql(

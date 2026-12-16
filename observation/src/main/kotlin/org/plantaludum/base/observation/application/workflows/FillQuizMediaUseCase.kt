@@ -12,11 +12,12 @@ import org.plantaludum.base.observation.application.port.`in`.RunQuizEnrichment
 import org.plantaludum.base.observation.application.port.out.FastFillLease
 import org.plantaludum.base.observation.application.port.out.GbifOccurrenceClientPort
 import org.plantaludum.base.observation.application.port.out.QuizMediaFillStorePort
+import org.plantaludum.base.observation.application.port.out.RawOccurrencePage
 import org.plantaludum.base.observation.application.port.out.TaxonResolutionPort
 import org.plantaludum.common.logging.LoggerDelegate
 
 /**
- * A failed search ends the lane for the species instead of retrying: the batch download covers the
+ * A failed search or write ends the lane for the species instead of retrying: the batch download covers the
  * same species, and a later quiz queues the lane again.
  */
 internal class FillQuizMediaUseCase(
@@ -69,10 +70,22 @@ internal class FillQuizMediaUseCase(
             }
             is Either.Right -> when (val attached = taxa.attachSpecies(page.value.observations, lease.species)) {
                 is Either.Left -> store.fail(lease, null)
-                is Either.Right -> store.apply(
+                is Either.Right -> apply(
                     lease, page.value.copy(observations = attached.value.filter { it.speciesTaxonId?.value == lease.species }),
                 )
             }
+        }
+    }
+
+    private suspend fun apply(lease: FastFillLease, page: RawOccurrencePage) {
+        try {
+            store.apply(lease, page)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            // Only one species runs at a time, so a write that always fails would otherwise hold the lane.
+            log.warn("Fast quiz media write failed for species {}: {}", lease.species, failure.javaClass.simpleName)
+            store.fail(lease, null)
         }
     }
 }

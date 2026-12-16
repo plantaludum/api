@@ -566,4 +566,30 @@ class DwcaImportIntegrationTest {
     }
     assertThat(result.isLeft()).isTrue()
   }
+
+  @Test
+  fun `a prohibition on an occurrence left out of the import is recorded and removes the stored photo`() {
+    storedPhotos(802, "https://bs.plantnet.org/802-1.jpg")
+    val zip = quizZip(
+      "undated-forbidden.zip",
+      listOf(inatOccurrence(802, "SP1").replace("2024-05-01T10:20:00", ""), inatOccurrence(803, "SP1")),
+      listOf(media(802, license = "All rights reserved"), media(803)),
+    )
+    importQuizBatch(zip, listOf("SP1"))
+    assertThat(count("SELECT count(*) FROM quiz_enrichment_media_denial WHERE gbif_id = 802")).isEqualTo(1L)
+    assertThat(photoUrls(802)).isEqualTo(emptyList())
+  }
+
+  @Test
+  fun `a kept photo of a damaged occurrence still receives the credit of its readable line`() {
+    storedPhotos(804, "https://bs.plantnet.org/804-1.jpg")
+    val zip = quizZipBytes(
+      "kept-credit.zip",
+      listOf(inatOccurrence(804, "SP1").toByteArray()),
+      listOf(media(804, n = 1, rightsHolder = "Muséum").toByteArray(), corrupt(media(804, n = 2))),
+    )
+    importQuizBatch(zip, listOf("SP1"))
+    assertThat(value("SELECT license_rights_holder FROM observation_media WHERE url = 'https://bs.plantnet.org/804-1.jpg'")).isEqualTo("Muséum")
+    assertThat(value("SELECT license_type FROM observation_media WHERE url = 'https://bs.plantnet.org/804-1.jpg'")).isEqualTo("CC_BY_SA")
+  }
 }

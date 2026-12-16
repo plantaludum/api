@@ -114,11 +114,10 @@ internal class QuizMediaFillStoreAdapter(
 
     override suspend fun fail(lease: FastFillLease, retryAfter: Duration?) {
         withOwned(lease) {
-            if (retryAfter != null && !retryAfter.isNegative) {
-                jdbc.sql("UPDATE species_enrichment SET fast_pace_until = clock_timestamp() + :seconds * interval '1 second' WHERE $OWNED")
-                    .params(lease.params() + ("seconds" to retryAfter.toSeconds())).update().also(::requireLease)
-            }
-            finishPage(lease, FastFillOutcome.FAILED, lease.offset, coverage(lease).media)
+            finishPage(
+                lease, FastFillOutcome.FAILED, lease.offset, coverage(lease).media,
+                pace = retryAfter?.takeUnless { it.isNegative },
+            )
         }
     }
 
@@ -189,17 +188,22 @@ internal class QuizMediaFillStoreAdapter(
         "rights" to image.license.rightsHolder, "date" to image.createdDate,
     )).update()
 
-    private fun finishPage(lease: FastFillLease, outcome: FastFillOutcome, offset: Int, media: Long, inserted: Int = 0) {
+    /** One update per transaction: a second one re-checks the batch foreign key and can deadlock with the import. */
+    private fun finishPage(
+        lease: FastFillLease, outcome: FastFillOutcome, offset: Int, media: Long, inserted: Int = 0, pace: Duration? = null,
+    ) {
         jdbc.sql(
             """
             UPDATE species_enrichment SET fast_state = :state, fast_offset = :offset, fast_final_media = :media,
               fast_added_media = fast_added_media + :inserted, fast_lease_token = NULL, fast_lease_until = NULL,
               fast_next_action_at = CASE WHEN CAST(:state AS varchar) = 'READY' THEN clock_timestamp() END,
               fast_finished_at = CASE WHEN CAST(:state AS varchar) <> 'READY' THEN clock_timestamp() END,
-              fast_last_get_at = CASE WHEN fast_last_get_at IS NULL THEN NULL ELSE clock_timestamp() END
+              fast_last_get_at = CASE WHEN fast_last_get_at IS NULL THEN NULL ELSE clock_timestamp() END,
+              fast_pace_until = CASE WHEN CAST(:pace AS bigint) IS NULL THEN fast_pace_until
+                ELSE clock_timestamp() + CAST(:pace AS bigint) * interval '1 second' END
             WHERE $OWNED
             """.trimIndent(),
-        ).params(lease.params() + mapOf("state" to outcome.name, "offset" to offset, "media" to media, "inserted" to inserted))
+        ).params(lease.params() + mapOf("state" to outcome.name, "offset" to offset, "media" to media, "inserted" to inserted, "pace" to pace?.toSeconds()))
             .update().also(::requireLease)
     }
 
