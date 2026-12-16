@@ -386,6 +386,30 @@ Une espèce indivisible dépassant le plafond reste `OVERSIZE`, observable dans 
 une archive qui dépasse le plafond réel conserve sa clé et son motif. Aucune relance automatique
 du POST n’a lieu pour ces dépassements. La voie rapide reste indépendante.
 
+### Lots `SUSPENDED` : reprise automatique
+
+Après 5 lectures consécutives en échec, ou 24 h sans progrès, le lot passe à `SUSPENDED`. Il
+reprend seul : la même clé est relue après 15, 30 puis 60 minutes au plus (`Retry-After` respecté).
+Aucun POST n’est émis et le délai survit à un redémarrage. Le lot garde ses espèces et la place du
+compte, car son téléchargement peut encore exister.
+
+| `gbif_batch.error` | Sens | Action |
+|---|---|---|
+| `POLL_UNAVAILABLE` | GBIF injoignable, 5xx, 420 ou 429 | Aucune ; attendre |
+| `POLL_STALLED` | Statut inchangé depuis 24 h | Aucune ; vérifier le statut chez GBIF si cela dure |
+| `POLL_REFUSED` | Un refus (400, 401, 403, 404, 414) | Aucune ; une nouvelle sonde suit |
+| `POLL_REFUSED_FINAL` | Refus répété, plus aucune sonde | Vérifier la clé, puis procédure « clé connue » |
+
+```sql
+SELECT id, download_key, attempts, error, next_action_at, remote_status, last_progress_at
+FROM gbif_batch WHERE state = 'SUSPENDED';
+```
+
+Le journal porte `metadata unavailable`, `refused again, operator action required` et
+`GBIF answers again`. La reprise automatique ne concerne ni `UNCERTAIN` (jamais de second POST), ni
+`ARCHIVE_HELD` : une panne qui dure pendant le **téléchargement** de l’archive met encore le lot en
+`ARCHIVE_HELD` après quatre essais sur environ 21 minutes, et demande la procédure opérateur.
+
 ### Soumission `UNCERTAIN`
 
 Ne pas relancer le POST pendant l’investigation. Garder la réservation des membres. Le
@@ -426,7 +450,7 @@ de bail valide. Si une vérification ne passe pas, annuler. Ne réutiliser aucun
   avec un motif de refus. Libérer leur `species_enrichment.batch_id` et définir
   `batch_waiting_since=clock_timestamp()` ; terminer le lot sans clé. Conserver les lignes
   du lot d’origine pour l’audit. Cette branche est interdite sur la seule foi d’un historique vide.
-- **`SUSPENDED` ou `ARCHIVE_HELD`, clé connue** : consigner `RESUME_KNOWN_KEY` et le diagnostic
+- **`ARCHIVE_HELD`, ou `SUSPENDED` marqué `POLL_REFUSED_FINAL`, clé connue** : consigner `RESUME_KNOWN_KEY` et le diagnostic
   dans les champs opérateur. Rétablir `POLLING` si la vérification distante est suspendue ou
   `READY_TO_SAVE` si l’archive doit être relue. Conserver clé, empreinte ZIP, compteurs et curseurs.
   Réouvrir uniquement les membres d’échec local encore rattachés au lot ; laisser leurs curseurs
@@ -520,7 +544,7 @@ SELECT (SELECT count(*) FROM closed) AS transitioned,
 - `ATTACH_ACCOUNT_BUSY` dans `gbif_batch.error` : la clé a été retrouvée mais un autre lot du compte est `SUBMITTING`, `POLLING` ou `SUSPENDED`. Le lot reste `UNCERTAIN` et se rattache seul quand cet autre lot quitte ces états. `DOWNLOAD_KEY_CONFLICT` : la clé appartient déjà à un autre lot, à examiner par l’opérateur.
 - Une ligne d’archive illisible (UTF-8 invalide ou colonnes manquantes) est écartée, journalisée et comptée dans `gbif_batch.unattributed_count`. Aucun média déjà stocké de l’occurrence n’est alors supprimé, car une adresse peut être tronquée ; une ligne d’occurrence illisible laisse aussi l’observation inchangée. Une interdiction lisible reste enregistrée, y compris quand l’occurrence n’est pas importée. Si la ligne ne permet même pas de lire `gbifID`, elle est seulement comptée.
 - Le registre `quiz_enrichment_media_denial` est permanent : un média republié sous une licence acceptée reste écarté tant que sa ligne existe ; la lever exige un `DELETE` d'exploitation ciblé sur `(gbif_id, url)`.
-- Un lot `SUSPENDED` (5 lectures consécutives en échec ou 24 h sans progrès) garde sa clé et bloque le gel d'un nouveau lot du compte ; surveiller son âge et le reprendre par la procédure opérateur après vérification de la clé.
+- Un lot `SUSPENDED` bloque le gel d'un nouveau lot du compte tant qu'il n'a pas repris.
 - Avant d'activer `QUIZ_ENRICHMENT_ENABLED`, valider contre GBIF avec le compte technique, sur une seule espèce, le prédicat, le champ `created`, l'historique et le lien de téléchargement.
 - `ARCHIVE_MISMATCH` sur l’empreinte de projection (`gbif_batch_species.projection_sha256`) : la reprise conserve cette empreinte. Si le référentiel ou la projection ont changé entre deux essais, la reprise échoue de nouveau. L’opérateur doit alors remettre à zéro, pour les membres rouverts, `projection_sha256`, `last_gbif_id` et les compteurs `source_count`, `importable_count`, `added_count` et `written_media`.
 - Un lot retenu pour `LIMIT` (archive au-delà du plafond de lignes) ne réussit à la reprise qu’après relèvement du plafond configuré ; sinon ses espèces restent réservées jusqu’à une intervention SQL.

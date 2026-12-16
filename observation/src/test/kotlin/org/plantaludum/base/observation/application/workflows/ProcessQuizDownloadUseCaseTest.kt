@@ -201,4 +201,70 @@ class ProcessQuizDownloadUseCaseTest {
             ProcessQuizDownloadUseCase(store, prepare, gbif, QUIZ_FILTER, Clock.fixed(now, ZoneOffset.UTC), max).processNext()
         }
     }
+
+    private fun unreachable(problem: DownloadProblem = DownloadProblem.UNAVAILABLE, retryAfter: Duration? = null) =
+        ScriptedGbif().apply { pollResult = Either.Left(DownloadFailure(problem, null, retryAfter)) }
+
+    private fun suspended(attempts: Int, lastError: String = "POLL_UNAVAILABLE", lastProgressAt: Instant = now) =
+        batchLease(BatchState.SUSPENDED, "KEY", attempts = attempts, remoteStatus = "RUNNING", lastProgressAt = lastProgressAt, lastError = lastError)
+
+    private fun deferred(lease: org.plantaludum.base.observation.application.port.out.BatchLease, gbif: ScriptedGbif) =
+        run(lease, gbif).calls.single() as StoreCall.Defer
+
+    @Test
+    fun `a suspended batch that GBIF answers again resumes with a read and no POST`() {
+        val running = ScriptedGbif().apply { pollResult = Either.Right(status("RUNNING")) }
+        val resumed = deferred(suspended(attempts = 7), running)
+        assertThat(resumed.state).isEqualTo(BatchState.POLLING)
+        assertThat(resumed.attempts).isEqualTo(0)
+        assertThat(resumed.error).isEqualTo(null)
+        val ready = ScriptedGbif().apply { pollResult = Either.Right(status("SUCCEEDED", link = "https://api.gbif.org/k.zip")) }
+        assertThat(deferred(suspended(attempts = 7), ready).state).isEqualTo(BatchState.READY_TO_SAVE)
+        val killed = ScriptedGbif().apply { pollResult = Either.Right(status("KILLED")) }
+        assertThat(run(suspended(attempts = 7), killed).calls)
+            .isEqualTo(listOf(StoreCall.Fail(EnrichmentReason.REMOTE_FAILURE, EnrichmentOutcome.FAILED)))
+        assertThat(running.submits + ready.submits + killed.submits).isEqualTo(0)
+    }
+
+    @Test
+    fun `probes of a long outage space out to one per hour and never give up`() {
+        val expected = mapOf(4 to 15L, 5 to 30L, 6 to 60L, 10 to 60L)
+        for ((attempts, minutes) in expected) {
+            val probe = deferred(suspended(attempts), unreachable())
+            assertThat(probe.state).isEqualTo(BatchState.SUSPENDED)
+            assertThat(probe.delay).isGreaterThanOrEqualTo(Duration.ofMinutes(minutes).plusSeconds(1))
+            assertThat(probe.delay).isLessThanOrEqualTo(Duration.ofMinutes(minutes).plusSeconds(20))
+            assertThat(probe.attempts).isEqualTo((attempts + 1).coerceAtMost(10))
+        }
+        val limited = deferred(suspended(5), unreachable(DownloadProblem.QUOTA, Duration.ofHours(3)))
+        assertThat(limited.delay).isEqualTo(Duration.ofHours(3))
+    }
+
+    @Test
+    fun `the first suspension of a stalled download waits fifteen minutes, not one`() {
+        val running = ScriptedGbif().apply { pollResult = Either.Right(status("RUNNING")) }
+        val stale = now.minus(Duration.ofHours(25))
+        val first = deferred(batchLease(BatchState.POLLING, "KEY", remoteStatus = "RUNNING", lastProgressAt = stale), running)
+        assertThat(first.state).isEqualTo(BatchState.SUSPENDED)
+        assertThat(first.error).isEqualTo("POLL_STALLED")
+        assertThat(first.delay).isGreaterThanOrEqualTo(Duration.ofMinutes(15))
+        val later = deferred(suspended(attempts = 6, lastError = "POLL_STALLED", lastProgressAt = stale), running)
+        assertThat(later.state).isEqualTo(BatchState.SUSPENDED)
+        assertThat(later.delay).isGreaterThanOrEqualTo(Duration.ofMinutes(30))
+    }
+
+    @Test
+    fun `only a repeated definitive refusal stops the automatic probes`() {
+        val refused = unreachable(DownloadProblem.REFUSED)
+        val once = deferred(suspended(attempts = 6), refused)
+        assertThat(once.error).isEqualTo("POLL_REFUSED")
+        val twice = deferred(suspended(attempts = 7, lastError = "POLL_REFUSED"), refused)
+        assertThat(twice.state).isEqualTo(BatchState.SUSPENDED)
+        assertThat(twice.error).isEqualTo("POLL_REFUSED_FINAL")
+        val early = deferred(batchLease(BatchState.POLLING, "KEY", attempts = 1, lastError = "POLL_REFUSED"), refused)
+        assertThat(early.state).isEqualTo(BatchState.POLLING)
+        assertThat(early.error).isEqualTo("POLL_REFUSED")
+        val interrupted = deferred(suspended(attempts = 7, lastError = "POLL_REFUSED"), unreachable())
+        assertThat(interrupted.error).isEqualTo("POLL_UNAVAILABLE")
+    }
 }

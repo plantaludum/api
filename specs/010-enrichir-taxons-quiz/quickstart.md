@@ -105,3 +105,8 @@ Contrôle croisé de `spec.md`, `plan.md`, `tasks.md`, `data-model.md` et `contr
 ## Clôture après correction des risques moyens
 
 `mvn -o -fae test` sur l'arbre de `7416720` (Java 21, `postgres:17-alpine`, GBIF simulé) : BUILD SUCCESS, 842 tests, 0 échec, 0 erreur, 0 ignoré. Seul ce fichier change ensuite. Cinq relectures indépendantes en lecture seule ; la cinquième ne relève aucun défaut critique ni important. Ses mineurs figurent dans les limites connues de `docs/enrichment.md`.
+
+## Reprise automatique après panne GBIF
+
+`mvn -pl observation -am test` : `QuizBatchResumeIntegrationTest` simule une panne de dix sondes (1, 2, 4, 8, 15, 30 puis 60 min), vérifie qu’aucune lecture ne part entre deux échéances, puis la reprise vers `READY_TO_SAVE` sans aucun POST.
+

@@ -514,4 +514,36 @@ class EnrichmentStoreIntegrationTest {
     assertThat(rapidAdded("SEQ1", 0, (1L..10L).map { 8_400_100 + it to 1 }).second).isEqualTo(10L)
     assertThat(consumed()).isEqualTo(before)
   }
+
+  @Test
+  fun `a suspended batch is claimed only when its probe is due and keeps the account busy until then`() = runBlocking {
+    val store = QuizBatchStoreAdapter(client, manager, 100, 1_000, 3_000_000, "op")
+    val batch = operatorBatch("SUSPENDED", "KEY-S", "SUS")
+    jdbc.update("UPDATE gbif_batch SET attempts = 6, error = 'POLL_UNAVAILABLE', next_action_at = clock_timestamp() + interval '30 minutes' WHERE id = ?", batch)
+    assertThat(store.claimRemote()).isEqualTo(null)
+    receiver.accept("q-blocked", listOf("NEXT"), 100)
+    jdbc.update("UPDATE species_enrichment SET batch_waiting_since = now() - interval '61 seconds' WHERE species_id = 'NEXT'")
+    assertThat(store.waiting()).isEqualTo(emptyList())
+    jdbc.update("UPDATE gbif_batch SET next_action_at = clock_timestamp() WHERE id = ?", batch)
+    val restarted = QuizBatchStoreAdapter(client, manager, 100, 1_000, 3_000_000, "op")
+    val lease = requireNotNull(restarted.claimRemote())
+    assertThat(lease.state).isEqualTo(BatchState.SUSPENDED)
+    assertThat(lease.attempts).isEqualTo(6)
+    assertThat(lease.lastError).isEqualTo("POLL_UNAVAILABLE")
+    restarted.defer(lease, BatchState.POLLING, java.time.Duration.ZERO, attempts = 0)
+    assertThat(requireNotNull(restarted.claimRemote()).state).isEqualTo(BatchState.POLLING)
+  }
+
+  @Test
+  fun `a definitively refused batch is left to the operator and an uncertain one keeps no key`() = runBlocking {
+    val store = QuizBatchStoreAdapter(client, manager, 100, 1_000, 3_000_000, "op")
+    val refused = operatorBatch("SUSPENDED", "KEY-R", "REF")
+    jdbc.update("UPDATE gbif_batch SET error = 'POLL_REFUSED_FINAL' WHERE id = ?", refused)
+    assertThat(store.claimRemote()).isEqualTo(null)
+    val uncertain = operatorBatch("UNCERTAIN", null, "UNC2")
+    val lease = requireNotNull(store.claimRemote())
+    assertThat(lease.id).isEqualTo(uncertain)
+    assertThat(lease.state).isEqualTo(BatchState.UNCERTAIN)
+    assertThat(lease.key).isEqualTo(null)
+  }
 }

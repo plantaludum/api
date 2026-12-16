@@ -33,9 +33,10 @@ internal fun batchLease(
     remoteStatus: String? = null,
     lastProgressAt: Instant = Instant.parse("2026-12-15T10:00:00Z"),
     fingerprint: String = "fp",
+    lastError: String? = null,
 ) = BatchLease(
     UUID.randomUUID(), UUID.randomUUID(), state, listOf("A", "B"), Instant.parse("2026-12-15T10:00:00Z"),
-    lastProgressAt, fingerprint, 1_000, key, remoteStatus, attempts, null, null, null, null,
+    lastProgressAt, fingerprint, 1_000, key, remoteStatus, attempts, null, null, null, null, lastError,
 )
 
 internal sealed interface StoreCall {

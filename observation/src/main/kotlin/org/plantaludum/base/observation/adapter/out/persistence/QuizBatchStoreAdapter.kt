@@ -4,6 +4,7 @@ import org.plantaludum.base.observation.application.port.out.AttachResult
 import org.plantaludum.base.observation.application.port.out.BatchLease
 import org.plantaludum.base.observation.application.port.out.BatchState
 import org.plantaludum.base.observation.application.port.out.GbifDownloadStatus
+import org.plantaludum.base.observation.application.port.out.POLL_REFUSED_FINAL
 import org.plantaludum.base.observation.application.port.out.QuizBatchStorePort
 import org.plantaludum.base.observation.application.port.out.SpeciesEstimate
 import org.plantaludum.base.observation.domain.EnrichmentOutcome
@@ -128,7 +129,14 @@ internal class QuizBatchStoreAdapter(
                 WHERE state = 'SUBMITTING' AND lease_until <= clock_timestamp()
                 """.trimIndent(),
             ).update()
-            claim("account_slot = :account AND (state IN ('UNCERTAIN','POLLING') OR (state = 'DONE' AND doi IS NULL))", import = false)
+            claim(
+                """
+                account_slot = :account AND (state IN ('UNCERTAIN','POLLING')
+                  OR (state = 'SUSPENDED' AND error IS DISTINCT FROM '$POLL_REFUSED_FINAL')
+                  OR (state = 'DONE' AND doi IS NULL))
+                """.trimIndent(),
+                import = false,
+            )
         }
     }
 
@@ -479,7 +487,7 @@ internal class QuizBatchStoreAdapter(
             getObject("last_progress_at", OffsetDateTime::class.java).toInstant(), getString("filter_sha256"),
             getInt("observation_target"), getString("download_key"), getString("remote_status"), getInt("attempts"),
             getString("doi"), getString("download_link"), getObject("size_bytes", Long::class.javaObjectType),
-            getString("zip_sha256"),
+            getString("zip_sha256"), getString("error"),
         )
     }
 

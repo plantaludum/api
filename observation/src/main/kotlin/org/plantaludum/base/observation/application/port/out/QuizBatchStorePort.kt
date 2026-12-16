@@ -33,7 +33,11 @@ internal data class BatchLease(
     val downloadLink: String?,
     val sizeBytes: Long?,
     val zipSha256: String?,
+    val lastError: String? = null,
 )
+
+/** Batch error that ends the automatic probes: GBIF keeps refusing to describe the key, so an operator decides. */
+internal const val POLL_REFUSED_FINAL = "POLL_REFUSED_FINAL"
 
 /** Why a verified download key was, or was not, stored on the batch. */
 internal enum class AttachResult { ATTACHED, ACCOUNT_BUSY, KEY_IN_USE, LEASE_LOST }

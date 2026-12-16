@@ -62,3 +62,8 @@ Journaux structurés par clé de lot, espèce, phase, issue et volumes ; suivi S
 ## Complexity Tracking
 
 Pas de dérogation. La double écriture locale intention/réception évite le couplage transactionnel inter-module ; l’historique par membre conserve la preuve d’ajouts nets après un crash. Le coût résiduel est du stockage de métadonnées et une résolution opérateur en cas de POST indécidable. La voie rapide et la consultation ne dépendent pas de cette résolution.
+
+## Reprise automatique des lots suspendus
+
+Un lot `SUSPENDED` a une clé connue : la voie du lot le réclame à l’échéance persistée et relit cette clé, sans POST ni migration. Les délais (15, 30, 60 min) bornent la charge à une lecture par heure pendant une panne longue. Un refus répété reste à l’opérateur. Règles dans [data-model](data-model.md).
+

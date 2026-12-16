@@ -17,6 +17,7 @@ import org.plantaludum.base.observation.application.port.out.DownloadProblem
 import org.plantaludum.base.observation.application.port.out.GbifDownloadStatus
 import org.plantaludum.base.observation.application.port.out.GbifOccurrenceFilter
 import org.plantaludum.base.observation.application.port.out.GbifTaxonSelection
+import org.plantaludum.base.observation.application.port.out.POLL_REFUSED_FINAL
 import org.plantaludum.base.observation.application.port.out.QuizBatchStorePort
 import org.plantaludum.base.observation.application.port.out.QuizDownloadPort
 import org.plantaludum.base.observation.domain.EnrichmentOutcome
@@ -30,6 +31,9 @@ import kotlin.random.Random
  * Drives one batch through its remote life. The only POST is made from SUBMITTING, a state that is
  * never re-entered: everything after it (timeouts, lost leases, restarts) goes through
  * reconciliation against the account history, which can attach a key but never create one.
+ *
+ * A SUSPENDED batch has a known key, so it is probed again by itself with a read of that key, at
+ * growing intervals. It keeps the account busy meanwhile, because its download may still be alive.
  */
 internal class ProcessQuizDownloadUseCase(
     private val store: QuizBatchStorePort,
@@ -47,8 +51,8 @@ internal class ProcessQuizDownloadUseCase(
             when (lease.state) {
                 BatchState.SUBMITTING -> submit(lease)
                 BatchState.UNCERTAIN -> reconcile(lease)
-                BatchState.POLLING, BatchState.DONE -> poll(lease)
-                BatchState.SUSPENDED, BatchState.READY_TO_SAVE, BatchState.IMPORTING, BatchState.FAILED,
+                BatchState.POLLING, BatchState.SUSPENDED, BatchState.DONE -> poll(lease)
+                BatchState.READY_TO_SAVE, BatchState.IMPORTING, BatchState.FAILED,
                 BatchState.ARCHIVE_HELD, BatchState.DIAGNOSING, BatchState.QUOTA ->
                     error("Invalid GBIF batch state for remote processing: ${lease.state}")
             }
@@ -125,18 +129,46 @@ internal class ProcessQuizDownloadUseCase(
     private suspend fun poll(lease: BatchLease) {
         val key = checkNotNull(lease.key)
         when (val result = gbif.poll(key)) {
-            is Either.Left -> {
-                val attempts = (lease.attempts + 1).coerceAtMost(5)
-                val suspend = lease.state != BatchState.DONE && (attempts >= 5 || overdue(lease))
-                if (suspend || attempts == 5) log.warn("GBIF quiz batch {} key {}: metadata unavailable", lease.id, key)
-                store.defer(lease, if (suspend) BatchState.SUSPENDED else lease.state, retryDelay(result.value, lease.attempts),
-                    "POLL_UNAVAILABLE", attempts)
-            }
+            is Either.Left -> pollFailed(lease, key, result.value)
             is Either.Right -> applyStatus(lease, result.value)
         }
     }
 
+    private suspend fun pollFailed(lease: BatchLease, key: String, failure: DownloadFailure) {
+        val attempts = lease.attempts + 1
+        val suspend = lease.state != BatchState.DONE &&
+            (lease.state == BatchState.SUSPENDED || attempts >= SUSPEND_AFTER || overdue(lease))
+        val refused = failure.problem == DownloadProblem.REFUSED
+        // One refusal can come from a maintenance page or a proxy; only a repeated one stops the probes.
+        val error = when {
+            refused && suspend && lease.lastError == POLL_REFUSED -> POLL_REFUSED_FINAL
+            refused -> POLL_REFUSED
+            else -> "POLL_UNAVAILABLE"
+        }
+        if (error == POLL_REFUSED_FINAL) {
+            log.warn("GBIF quiz batch {} key {}: refused again, operator action required", lease.id, key)
+        } else if (suspend || attempts == SUSPEND_AFTER) {
+            log.warn("GBIF quiz batch {} key {}: metadata unavailable, probe {}", lease.id, key, attempts)
+        }
+        store.defer(
+            lease,
+            if (suspend) BatchState.SUSPENDED else lease.state,
+            if (suspend) suspendedDelay(lease.attempts, failure.retryAfter) else retryDelay(failure, lease.attempts),
+            error,
+            attempts.coerceAtMost(if (suspend) MAX_ATTEMPTS else SUSPEND_AFTER),
+        )
+    }
+
+    /** [attempts] counts the failures before this one, so the fifth failure waits the first step. */
+    private fun suspendedDelay(attempts: Int, retryAfter: Duration?): Duration {
+        val minutes = listOf(15L, 30L, 60L)[(attempts - SUSPEND_AFTER + 1).coerceIn(0, 2)]
+        return Duration.ofMinutes(minutes).plusSeconds(Random.nextLong(1, 21)).coerceAtLeast(retryAfter ?: Duration.ZERO)
+    }
+
     private suspend fun applyStatus(lease: BatchLease, status: GbifDownloadStatus) {
+        if (lease.state == BatchState.SUSPENDED) {
+            log.info("GBIF quiz batch {} key {}: GBIF answers again with status {}", lease.id, lease.key, status.status)
+        }
         when {
             lease.state == BatchState.DONE -> store.defer(lease, BatchState.DONE, HISTORY_INTERVAL, attempts = 0, status = status)
             status.status in REMOTE_FAILURES -> store.fail(lease, EnrichmentReason.REMOTE_FAILURE, status = status)
@@ -146,7 +178,10 @@ internal class ProcessQuizDownloadUseCase(
                 store.defer(lease, BatchState.READY_TO_SAVE, Duration.ZERO, attempts = 0, status = status)
             status.status == lease.remoteStatus && overdue(lease) -> {
                 log.warn("GBIF quiz batch {} key {} suspended without progress", lease.id, lease.key)
-                store.defer(lease, BatchState.SUSPENDED, POLL_INTERVAL, "POLL_STALLED", status = status)
+                store.defer(
+                    lease, BatchState.SUSPENDED, suspendedDelay(lease.attempts, null), "POLL_STALLED",
+                    (lease.attempts + 1).coerceIn(SUSPEND_AFTER, MAX_ATTEMPTS), status,
+                )
             }
             else -> store.defer(lease, BatchState.POLLING, POLL_INTERVAL, attempts = 0, status = status)
         }
@@ -161,6 +196,9 @@ internal class ProcessQuizDownloadUseCase(
 
     private companion object {
         val POLL_INTERVAL: Duration = Duration.ofSeconds(60)
+        const val SUSPEND_AFTER = 5
+        const val MAX_ATTEMPTS = 10
+        const val POLL_REFUSED = "POLL_REFUSED"
 
         /** From the freeze to the latest moment the single POST can still reach GBIF. */
         val SUBMIT_WINDOW: Duration = Duration.ofSeconds(60)
