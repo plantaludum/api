@@ -592,4 +592,36 @@ class DwcaImportIntegrationTest {
     assertThat(value("SELECT license_rights_holder FROM observation_media WHERE url = 'https://bs.plantnet.org/804-1.jpg'")).isEqualTo("Muséum")
     assertThat(value("SELECT license_type FROM observation_media WHERE url = 'https://bs.plantnet.org/804-1.jpg'")).isEqualTo("CC_BY_SA")
   }
+
+  @Test
+  fun `a media without its own licence inherits the prohibition of its occurrence`() {
+    storedPhotos(805, "https://bs.plantnet.org/805-1.jpg")
+    val zip = quizZip(
+      "inherited-forbidden.zip",
+      listOf(inatOccurrence(805, "SP1", license = "All rights reserved"), inatOccurrence(806, "SP1")),
+      listOf(media(805, license = ""), media(806)),
+    )
+    importQuizBatch(zip, listOf("SP1"))
+    assertThat(count("SELECT count(*) FROM quiz_enrichment_media_denial WHERE gbif_id = 805")).isEqualTo(1L)
+    assertThat(photoUrls(805)).isEqualTo(emptyList())
+  }
+
+  @Test
+  fun `a species awaiting its diagnosis does not restart the import of a species in backoff`() {
+    jdbc.execute(
+      """
+      CREATE FUNCTION quiz_write_failure() RETURNS trigger LANGUAGE plpgsql
+      AS ${'$'}${'$'} BEGIN IF NEW.gbif_id = 807 THEN RAISE EXCEPTION 'fixture'; END IF; RETURN NEW; END; ${'$'}${'$'}
+      """.trimIndent(),
+    )
+    jdbc.execute("CREATE TRIGGER quiz_write_failure BEFORE INSERT ON observation FOR EACH ROW EXECUTE FUNCTION quiz_write_failure()")
+    val batch = try {
+      importQuizBatch(quizZip("backoff.zip", listOf(inatOccurrence(807, "SP1")), listOf(media(807))), listOf("SP1", "SP2"))
+    } finally {
+      jdbc.execute("DROP TRIGGER quiz_write_failure ON observation")
+      jdbc.execute("DROP FUNCTION quiz_write_failure()")
+    }
+    assertThat(value("SELECT state FROM gbif_batch WHERE id = ?", batch)).isEqualTo("IMPORTING")
+    assertThat(count("SELECT count(*) FROM gbif_batch WHERE id = ? AND next_action_at > clock_timestamp() + interval '30 seconds'", batch)).isEqualTo(1L)
+  }
 }

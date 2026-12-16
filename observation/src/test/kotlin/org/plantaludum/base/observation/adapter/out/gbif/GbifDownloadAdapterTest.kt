@@ -248,5 +248,39 @@ class GbifDownloadAdapterTest {
     assertThat(foreign.leftOrNull()!!.problem).isEqualTo(DownloadProblem.INVALID_ARCHIVE)
     assertThat(requests.size).isEqualTo(0)
   }
-}
 
+  private fun redirectingAdapter(answer: suspend MockRequestHandleScope.(HttpRequestData) -> io.ktor.client.request.HttpResponseData): GbifDownloadAdapter {
+    val engine = MockEngine { request -> requests += request; answer(request) }
+    return GbifDownloadAdapter(
+      GbifClient(engine = engine), "https://api.gbif.org", "jdoe", "secret",
+      downloadClient = io.ktor.client.HttpClient(engine) { followRedirects = false },
+    )
+  }
+
+  private val archiveLink = "https://api.gbif.org/v1/occurrence/download/request/K1.zip"
+
+  @Test
+  fun `the archive link is followed to a GBIF host, without credentials`(@TempDir dir: Path) = runBlocking {
+    val bytes = zipBytes()
+    val adapter = redirectingAdapter { request ->
+      if (request.url.host == "api.gbif.org") {
+        respond("", io.ktor.http.HttpStatusCode.Found, headersOf(HttpHeaders.Location, "https://occurrence-download.gbif.org/occurrence/download/K1.zip"))
+      } else respond(bytes)
+    }
+    val saved = adapter.download(archiveLink, dir.resolve("r/download.zip"), bytes.size.toLong())
+    assertThat(saved.isRight()).isEqualTo(true)
+    assertThat(requests.map { it.url.host }).isEqualTo(listOf("api.gbif.org", "occurrence-download.gbif.org"))
+    assertThat(requests.mapNotNull { it.headers[HttpHeaders.Authorization] }).isEqualTo(emptyList())
+  }
+
+  @Test
+  fun `a redirect to a foreign or clear text address is refused and an endless one stops`(@TempDir dir: Path) = runBlocking {
+    for (location in listOf("https://evil.example/x.zip", "http://occurrence-download.gbif.org/x.zip", archiveLink)) {
+      requests.clear()
+      val refused = redirectingAdapter { respond("", io.ktor.http.HttpStatusCode.Found, headersOf(HttpHeaders.Location, location)) }
+        .download(archiveLink, dir.resolve("s/download.zip"), 10)
+      assertThat(refused.leftOrNull()!!.problem).isEqualTo(DownloadProblem.INVALID_ARCHIVE)
+      assertThat(requests.size).isEqualTo(if (location == archiveLink) 4 else 1)
+    }
+  }
+}

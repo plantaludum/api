@@ -189,12 +189,8 @@ internal class GbifDownloadAdapter(
 
     override suspend fun download(url: String, target: Path, expectedSize: Long?): Either<DownloadFailure, SavedQuizArchive> =
         quizCall(DownloadProblem.UNAVAILABLE) {
-            val origin = URI(baseUrl)
-            val link = URI(url)
-            val trusted = link.userInfo == null && (link.host == origin.host || link.host?.endsWith(".gbif.org") == true)
-            if (!trusted || !(link.scheme == "https" || (link.scheme == origin.scheme && link.host == origin.host && link.port == origin.port))) {
-                raise(DownloadFailure(DownloadProblem.INVALID_ARCHIVE))
-            }
+            var link = URI(url)
+            if (!isTrustedArchiveLink(link)) raise(DownloadFailure(DownloadProblem.INVALID_ARCHIVE))
             val partial = target.resolveSibling(target.fileName.toString() + ".part")
             Files.createDirectories(target.toAbsolutePath().parent, PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rwx------")))
             if (expectedSize != null && expectedSize > maxCompressedBytes) raise(DownloadFailure(DownloadProblem.OVERSIZE))
@@ -204,25 +200,42 @@ internal class GbifDownloadAdapter(
             }
             val digest = MessageDigest.getInstance("SHA-256")
             try {
-                downloadClient.prepareGet(url).execute { response ->
-                    if (!response.status.isSuccess()) raise(httpFailure(response.status.value, response.headers[HttpHeaders.RetryAfter]))
-                    DigestInputStream(response.bodyAsChannel().toInputStream(), digest).use { input ->
-                        Files.newOutputStream(partial).use { output ->
-                            val buffer = ByteArray(READ_BUFFER)
-                            var written = 0L
-                            var nextSpaceCheck = SPACE_CHECK_STEP
-                            while (true) {
-                                val count = input.read(buffer)
-                                if (count < 0) break
-                                written += count
-                                if (written > maxCompressedBytes) raise(DownloadFailure(DownloadProblem.OVERSIZE))
-                                if (written >= nextSpaceCheck) {
-                                    if (disk.usableSpace < READ_BUFFER) raise(DownloadFailure(DownloadProblem.UNAVAILABLE))
-                                    nextSpaceCheck += SPACE_CHECK_STEP
-                                }
-                                output.write(buffer, 0, count)
+                var redirects = 0
+                var received = false
+                // GBIF redirects the archive link. The client follows nothing by itself, so that every hop is checked.
+                while (!received) {
+                    downloadClient.prepareGet(link.toString()).execute { response ->
+                        if (response.status.value in REDIRECT_STATUSES) {
+                            val location = response.headers[HttpHeaders.Location]
+                            val next = location?.let(link::resolve)
+                            if (next == null || !isTrustedArchiveLink(next) || redirects++ >= MAX_REDIRECTS) {
+                                raise(DownloadFailure(DownloadProblem.INVALID_ARCHIVE))
                             }
-                            if (expectedSize != null && written != expectedSize) raise(DownloadFailure(DownloadProblem.INVALID_ARCHIVE))
+                            link = next
+                        } else {
+                            if (!response.status.isSuccess()) {
+                                raise(httpFailure(response.status.value, response.headers[HttpHeaders.RetryAfter]))
+                            }
+                            DigestInputStream(response.bodyAsChannel().toInputStream(), digest).use { input ->
+                                Files.newOutputStream(partial).use { output ->
+                                    val buffer = ByteArray(READ_BUFFER)
+                                    var written = 0L
+                                    var nextSpaceCheck = SPACE_CHECK_STEP
+                                    while (true) {
+                                        val count = input.read(buffer)
+                                        if (count < 0) break
+                                        written += count
+                                        if (written > maxCompressedBytes) raise(DownloadFailure(DownloadProblem.OVERSIZE))
+                                        if (written >= nextSpaceCheck) {
+                                            if (disk.usableSpace < READ_BUFFER) raise(DownloadFailure(DownloadProblem.UNAVAILABLE))
+                                            nextSpaceCheck += SPACE_CHECK_STEP
+                                        }
+                                        output.write(buffer, 0, count)
+                                    }
+                                    if (expectedSize != null && written != expectedSize) raise(DownloadFailure(DownloadProblem.INVALID_ARCHIVE))
+                                }
+                            }
+                            received = true
                         }
                     }
                 }
@@ -244,6 +257,12 @@ internal class GbifDownloadAdapter(
                 Files.deleteIfExists(partial)
             }
         }
+
+    private fun isTrustedArchiveLink(link: URI): Boolean {
+        val origin = URI(baseUrl)
+        if (link.userInfo != null || !(link.host == origin.host || link.host?.endsWith(".gbif.org") == true)) return false
+        return link.scheme == "https" || (link.scheme == origin.scheme && link.host == origin.host && link.port == origin.port)
+    }
 
     private fun credentials() = "Basic " + Base64.getEncoder().encodeToString("$username:$password".toByteArray())
 
@@ -404,6 +423,8 @@ internal class GbifDownloadAdapter(
     private companion object {
         const val STILL_IMAGE = "StillImage"
         const val READ_BUFFER = 64 * 1024
+        const val MAX_REDIRECTS = 3
+        val REDIRECT_STATUSES = setOf(301, 302, 303, 307, 308)
         const val SPACE_CHECK_STEP = 64L * 1024 * 1024
         val DOWNLOAD_KEY = Regex("[A-Za-z0-9][A-Za-z0-9-]{0,127}")
         val TERMINAL_STATUSES = setOf("SUCCEEDED", "FAILED", "KILLED", "CANCELLED", "FILE_ERASED")

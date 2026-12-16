@@ -8,6 +8,9 @@ import assertk.assertions.isEmpty
 import assertk.assertions.isEqualTo
 import assertk.assertions.isNull
 import assertk.assertions.isTrue
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import liquibase.Contexts
 import liquibase.Liquibase
@@ -192,6 +195,27 @@ class ObservationPersistenceAdapterArrowContractTest {
     assertThat(observationPersistenceAdapter.refreshIfUnchanged(before, stale).getOrNull()).isEqualTo(false)
     val stored = requireNotNull(observationPersistenceAdapter.findByGbifId(gbifId).getOrNull())
     assertThat(stored.media.first { it.url.value == laterUrl }.license.rightsHolder).isEqualTo("Later writer")
+  }
+
+  @Test
+  fun `a refresh waits for an import that is prohibiting a media and never writes it back`() = runBlocking {
+    val gbifId = 9191L
+    val before = requireNotNull(observationPersistenceAdapter.saveAll(listOf(observationFixture(gbifId, "504"))).getOrNull()).single()
+    val forbidden = "https://example.org/$gbifId.jpg"
+    DriverManager.getConnection(postgres.jdbcUrl, postgres.username, postgres.password).use { importer ->
+      importer.autoCommit = false
+      importer.createStatement().use {
+        it.execute("SELECT pg_advisory_xact_lock(-1 - ($gbifId % 256))")
+        it.execute("INSERT INTO quiz_enrichment_media_denial(gbif_id,url) VALUES ($gbifId, '$forbidden')")
+        it.execute("DELETE FROM observation_media WHERE url = '$forbidden'")
+      }
+      val refresh = async(Dispatchers.IO) { observationPersistenceAdapter.refreshIfUnchanged(before, before) }
+      delay(1_500)
+      importer.commit()
+      refresh.await()
+    }
+    val stored = requireNotNull(observationPersistenceAdapter.findByGbifId(gbifId).getOrNull())
+    assertThat(stored.media.map { it.url.value }).isEqualTo(listOf("https://example.org/$gbifId-2.jpg"))
   }
 
   @Test

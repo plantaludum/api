@@ -178,6 +178,8 @@ internal class ObservationPersistenceAdapter(
                         val species = before.speciesTaxonId?.value ?: before.taxonId.value
                         jdbcClient.sql("SELECT species_id FROM species_enrichment WHERE species_id = :species FOR UPDATE")
                             .param("species", species).query(String::class.java).optional()
+                        // An import prohibits media under this lock without locking the row read below.
+                        lockOccurrenceIds(jdbcClient, listOf(before.gbifRef.gbifId))
                         val parent = jdbcClient.sql("SELECT id FROM observation WHERE id = :id FOR UPDATE")
                             .param("id", before.id.value).query(Long::class.javaObjectType).optional()
                         if (parent.isEmpty) return@execute false

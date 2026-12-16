@@ -97,7 +97,8 @@ internal class QuizDwcaMerger(private val connection: Connection) {
             UPDATE gbif_batch SET state = :state, lease_token = NULL, lease_until = NULL,
               finished_at = CASE WHEN CAST(:state AS varchar) IN ('DONE','ARCHIVE_HELD') THEN clock_timestamp() END,
               next_action_at = coalesce(
-                (SELECT min(import_next_attempt_at) FROM gbif_batch_species WHERE batch_id = :batch AND finished_at IS NULL),
+                (SELECT min(import_next_attempt_at) FROM gbif_batch_species WHERE batch_id = :batch AND finished_at IS NULL
+                  AND (CAST(:state AS varchar) <> 'IMPORTING' OR reason IS DISTINCT FROM 'TAXON_UNVERIFIED')),
                 clock_timestamp()
               )
             WHERE $OWNED
@@ -112,7 +113,12 @@ internal class QuizDwcaMerger(private val connection: Connection) {
      * import leaves out. All of them are recorded first, even when the archive is then refused.
      */
     private fun recordProhibitions(lease: BatchLease) {
-        val forbidden = "FROM dwca_media m WHERE m.license_type = 'ALL_RIGHTS_RESERVED'"
+        // A media without its own licence is under the licence of its occurrence, as in ./ingest.
+        val forbidden = """
+            FROM dwca_media m WHERE m.license_type = 'ALL_RIGHTS_RESERVED' OR (m.license_type IS NULL AND EXISTS (
+              SELECT FROM dwca_occurrence o WHERE o.gbif_id = m.gbif_id AND o.license_type = 'ALL_RIGHTS_RESERVED'
+            ))
+        """.trimIndent()
         val ids = jdbc.sql("SELECT DISTINCT m.gbif_id $forbidden").query { row, _ -> row.getLong(1) }.list()
         if (ids.isNotEmpty()) {
             assertLease(lease)
