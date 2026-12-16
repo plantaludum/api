@@ -207,9 +207,7 @@ internal class QuizDwcaMerger(private val connection: Connection) {
         jdbc.sql(
             "CREATE TEMP TABLE dwca_quiz_credit (observation_id bigint, url text, rights_holder text) ON COMMIT DELETE ROWS",
         ).update()
-        jdbc.sql(
-            "INSERT INTO gbif_observation_dataset(dataset_key) VALUES (:dataset) ON CONFLICT (dataset_key) DO NOTHING",
-        ).param("dataset", dataset).update()
+        addDatasetKey(jdbc, dataset)
         connection.commit()
     }
 

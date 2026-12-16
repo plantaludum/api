@@ -283,4 +283,17 @@ class GbifDownloadAdapterTest {
       assertThat(requests.size).isEqualTo(if (location == archiveLink) 4 else 1)
     }
   }
+
+  @Test
+  fun `history matches a predicate that GBIF echoes with its default and empty fields`() = runBlocking {
+    val frozen = filter.copy(selection = GbifTaxonSelection.Species(listOf("3W7ZK")))
+    val query = adapter {
+      val echoed = adapter { respond("") }.predicate(frozen)
+        .replace(""""format":"DWCA",""", """"format":"DWCA","creator":"jdoe",""")
+        .replace(""""type":"equals",""", """"type":"equals","matchCase":false,"language":null,""")
+      respond("""{"endOfRecords":true,"results":[{"key":"echoed","status":"SUCCEEDED","created":"2026-12-15T12:00:15.000+00:00","request":$echoed}]}""", headers = json)
+    }
+    val result = query.history(frozen, Instant.parse("2026-12-15T12:00:00Z"), Instant.parse("2026-12-15T12:01:00Z"))
+    assertThat(result.getOrNull()?.matchingKeys).isEqualTo(setOf("echoed"))
+  }
 }

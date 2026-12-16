@@ -24,6 +24,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
@@ -267,7 +268,10 @@ internal class GbifDownloadAdapter(
     private fun credentials() = "Basic " + Base64.getEncoder().encodeToString("$username:$password".toByteArray())
 
     private fun normalizePredicate(value: JsonElement?): JsonElement? = when (value) {
-        is JsonObject -> JsonObject(value.mapValues { (key, child) ->
+        // GBIF echoes defaults and empty fields that the request did not send.
+        is JsonObject -> JsonObject(value.filterNot { (key, child) ->
+            child is JsonNull || key == "matchCase" && (child as? JsonPrimitive)?.booleanOrNull == false
+        }.mapValues { (key, child) ->
             if (key in setOf("predicates", "values") && child is JsonArray) {
                 JsonArray(child.mapNotNull(::normalizePredicate).sortedBy(JsonElement::toString))
             } else normalizePredicate(child) ?: child

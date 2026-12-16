@@ -45,4 +45,22 @@ class QuizArchiveWorkspaceTest {
         runBlocking { workspace.purge { batch, _ -> batch == done } }
         assertThat(Files.exists(directory)).isEqualTo(false)
     }
+
+    @Test
+    fun `an earlier archive is copied when it cannot be linked`() {
+        val workspace = QuizArchiveWorkspace(root)
+        val batch = UUID.randomUUID()
+        val earlier = archive(batch, ageHours = 1)
+        val sha = java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(byteArrayOf(1)))
+        val lease = org.plantaludum.base.observation.application.port.out.BatchLease(
+            batch, UUID.randomUUID(), org.plantaludum.base.observation.application.port.out.BatchState.IMPORTING, listOf("SP"),
+            Instant.now(), Instant.now(), "f", 1_000, "K", null, 0, null, null, null, sha,
+        )
+        Files.createDirectories(workspace.target(lease).parent)
+        Files.write(workspace.target(lease), byteArrayOf(9))
+        val found = runBlocking { workspace.find(lease) }
+        assertThat(found?.sha256).isEqualTo(sha)
+        assertThat(Files.readAllBytes(workspace.target(lease)).toList()).isEqualTo(listOf<Byte>(1))
+        assertThat(Files.exists(earlier.resolve("download.zip"))).isEqualTo(true)
+    }
 }

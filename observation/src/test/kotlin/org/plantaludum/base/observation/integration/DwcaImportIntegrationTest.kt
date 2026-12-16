@@ -17,6 +17,7 @@ import java.util.concurrent.TimeUnit
 import org.junit.jupiter.api.io.TempDir
 import org.plantaludum.base.observation.adapter.out.dwca.DwcaZipReader
 import org.plantaludum.base.observation.adapter.out.persistence.ObservationBulkLoader
+import org.plantaludum.base.observation.adapter.out.persistence.addDatasetKey
 import org.plantaludum.base.observation.application.port.`in`.DwcaImportCounters
 import org.plantaludum.base.observation.application.port.`in`.ImportDwcaCommand
 import org.plantaludum.base.observation.adapter.out.persistence.QuizBatchStoreAdapter
@@ -168,7 +169,7 @@ class DwcaImportIntegrationTest {
     val batch = UUID.randomUUID()
     val source = DwcaZipReader()
     val store = QuizBatchStoreAdapter(JdbcClient.create(dataSource), JdbcTransactionManager(dataSource), 100, 1_000, 3_000_000)
-    jdbc.update("INSERT INTO gbif_observation_dataset(dataset_key) VALUES (?) ON CONFLICT DO NOTHING", iNaturalist)
+    addDatasetKey(JdbcClient.create(dataSource), iNaturalist)
     jdbc.update("INSERT INTO gbif_batch (id,species_ids,filter_sha256,observation_threshold,observation_target,account_slot,state,download_key) VALUES (?,?,repeat('a',64),100,1000,'fixture','READY_TO_SAVE','k-' || ?)",
       batch, org.springframework.jdbc.support.SqlArrayValue("varchar", *species.toTypedArray()), batch.toString())
     species.forEach {
@@ -623,5 +624,17 @@ class DwcaImportIntegrationTest {
     }
     assertThat(value("SELECT state FROM gbif_batch WHERE id = ?", batch)).isEqualTo("IMPORTING")
     assertThat(count("SELECT count(*) FROM gbif_batch WHERE id = ? AND next_action_at > clock_timestamp() + interval '30 seconds'", batch)).isEqualTo(1L)
+  }
+
+  @Test
+  fun `repeated imports of a known dataset consume no dataset identifier`() {
+    fun consumed() = count("SELECT pg_sequence_last_value(pg_get_serial_sequence('gbif_observation_dataset','id')::regclass)")
+    import(archive())
+    importQuizBatch(quizZip("first.zip", listOf(inatOccurrence(903, "SP1")), listOf(media(903))), listOf("SP1"))
+    val before = consumed()
+    import(archive())
+    jdbc.execute("TRUNCATE gbif_batch_species, species_enrichment, gbif_batch")
+    importQuizBatch(quizZip("second.zip", listOf(inatOccurrence(904, "SP1")), listOf(media(904))), listOf("SP1"))
+    assertThat(consumed()).isEqualTo(before)
   }
 }

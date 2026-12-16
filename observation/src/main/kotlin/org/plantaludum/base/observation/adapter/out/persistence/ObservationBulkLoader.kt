@@ -209,7 +209,8 @@ internal class ObservationBulkLoader(
             sql.execute(
                 """
                 INSERT INTO gbif_observation_dataset (dataset_key)
-                SELECT DISTINCT dataset_key FROM dwca_occurrence WHERE length(dataset_key) <= 36
+                SELECT DISTINCT dataset_key FROM dwca_occurrence o WHERE length(dataset_key) <= 36
+                  AND NOT EXISTS (SELECT FROM gbif_observation_dataset d WHERE d.dataset_key = o.dataset_key)
                 ON CONFLICT (dataset_key) DO NOTHING
                 """.trimIndent()
             )

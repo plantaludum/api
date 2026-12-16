@@ -13,17 +13,20 @@ internal class GbifDatasetDictionary(private val jdbcClient: JdbcClient) {
     private val idsByKey = ConcurrentHashMap<String, Short>()
     private val keysById = ConcurrentHashMap<Short, String>()
 
-    fun idOf(datasetKey: String): Short = idsByKey[datasetKey] ?: run {
-        jdbcClient.sql("INSERT INTO gbif_observation_dataset (dataset_key) VALUES (:key) ON CONFLICT (dataset_key) DO NOTHING")
-            .param("key", datasetKey)
-            .update()
-        val id = jdbcClient.sql("SELECT id FROM gbif_observation_dataset WHERE dataset_key = :key")
+    // An id added here is not cached: the caller's transaction can still roll the row back.
+    fun idOf(datasetKey: String): Short = idsByKey[datasetKey]
+        ?: findId(datasetKey)?.also { remember(it, datasetKey) }
+        ?: run {
+            addDatasetKey(jdbcClient, datasetKey)
+            checkNotNull(findId(datasetKey))
+        }
+
+    private fun findId(datasetKey: String): Short? =
+        jdbcClient.sql("SELECT id FROM gbif_observation_dataset WHERE dataset_key = :key")
             .param("key", datasetKey)
             .query(Short::class.javaObjectType)
-            .single()
-        remember(id, datasetKey)
-        id
-    }
+            .optional()
+            .orElse(null)
 
     fun keyOf(id: Short): String = keysById[id] ?: run {
         val key = jdbcClient.sql("SELECT dataset_key FROM gbif_observation_dataset WHERE id = :id")
@@ -38,4 +41,18 @@ internal class GbifDatasetDictionary(private val jdbcClient: JdbcClient) {
         idsByKey[key] = id
         keysById[id] = key
     }
+}
+
+/**
+ * Inserts the key only when it is absent: `ON CONFLICT` alone takes an identity value before it sees
+ * the conflict, and the `SMALLINT` sequence would run out after enough writes of known datasets.
+ */
+internal fun addDatasetKey(jdbcClient: JdbcClient, datasetKey: String) {
+    jdbcClient.sql(
+        """
+        INSERT INTO gbif_observation_dataset (dataset_key)
+        SELECT :key WHERE NOT EXISTS (SELECT FROM gbif_observation_dataset WHERE dataset_key = :key)
+        ON CONFLICT (dataset_key) DO NOTHING
+        """.trimIndent(),
+    ).param("key", datasetKey).update()
 }

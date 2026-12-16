@@ -159,7 +159,7 @@ internal class QuizMediaFillStoreAdapter(
     }
 
     private fun datasetId(dataset: String): Short {
-        jdbc.sql("INSERT INTO gbif_observation_dataset(dataset_key) VALUES (:key) ON CONFLICT DO NOTHING").param("key", dataset).update()
+        addDatasetKey(jdbc, dataset)
         return jdbc.sql("SELECT id FROM gbif_observation_dataset WHERE dataset_key = :key")
             .param("key", dataset).query(Short::class.javaObjectType).single()
     }

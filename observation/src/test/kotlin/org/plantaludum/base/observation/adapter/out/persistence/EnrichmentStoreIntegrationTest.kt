@@ -502,4 +502,16 @@ class EnrichmentStoreIntegrationTest {
             String::class.java,
         )).isEqualTo("FAILED:true")
     }
+
+  @Test
+  fun `the rapid lane does not consume a dataset identifier for a dataset it already knows`() = runBlocking {
+    fun consumed() = jdbc.queryForObject(
+      "SELECT pg_sequence_last_value(pg_get_serial_sequence('gbif_observation_dataset','id')::regclass)", Long::class.java,
+    )
+    rapidAdded("SEQ0", 0, listOf(8_400_001L to 1))
+    jdbc.update("UPDATE species_enrichment SET fast_state = 'EXHAUSTED', fast_next_action_at = NULL")
+    val before = consumed()
+    assertThat(rapidAdded("SEQ1", 0, (1L..10L).map { 8_400_100 + it to 1 }).second).isEqualTo(10L)
+    assertThat(consumed()).isEqualTo(before)
+  }
 }

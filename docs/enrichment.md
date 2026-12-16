@@ -522,4 +522,6 @@ SELECT (SELECT count(*) FROM closed) AS transitioned,
 - Le registre `quiz_enrichment_media_denial` est permanent : un média republié sous une licence acceptée reste écarté tant que sa ligne existe ; la lever exige un `DELETE` d'exploitation ciblé sur `(gbif_id, url)`.
 - Un lot `SUSPENDED` (5 lectures consécutives en échec ou 24 h sans progrès) garde sa clé et bloque le gel d'un nouveau lot du compte ; surveiller son âge et le reprendre par la procédure opérateur après vérification de la clé.
 - Avant d'activer `QUIZ_ENRICHMENT_ENABLED`, valider contre GBIF avec le compte technique, sur une seule espèce, le prédicat, le champ `created`, l'historique et le lien de téléchargement.
+- `ARCHIVE_MISMATCH` sur l’empreinte de projection (`gbif_batch_species.projection_sha256`) : la reprise conserve cette empreinte. Si le référentiel ou la projection ont changé entre deux essais, la reprise échoue de nouveau. L’opérateur doit alors remettre à zéro, pour les membres rouverts, `projection_sha256`, `last_gbif_id` et les compteurs `source_count`, `importable_count`, `added_count` et `written_media`.
+- Un lot retenu pour `LIMIT` (archive au-delà du plafond de lignes) ne réussit à la reprise qu’après relèvement du plafond configuré ; sinon ses espèces restent réservées jusqu’à une intervention SQL.
 

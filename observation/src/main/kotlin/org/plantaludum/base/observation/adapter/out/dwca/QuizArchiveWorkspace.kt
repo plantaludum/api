@@ -5,9 +5,11 @@ import org.plantaludum.base.observation.application.port.out.QuizArchiveWorkspac
 import org.plantaludum.base.observation.application.port.out.SavedQuizArchive
 import org.plantaludum.common.ext.withContextIO
 import java.io.OutputStream
+import java.nio.file.FileSystemException
 import java.nio.file.Files
 import java.nio.file.LinkOption
 import java.nio.file.Path
+import java.nio.file.StandardCopyOption
 import java.nio.file.attribute.PosixFilePermissions
 import java.security.DigestInputStream
 import java.security.MessageDigest
@@ -40,7 +42,10 @@ internal class QuizArchiveWorkspace(private val root: Path) : QuizArchiveWorkspa
         try {
             Files.createLink(target, source)
         } catch (_: UnsupportedOperationException) {
-            Files.copy(source, target)
+            Files.copy(source, target, StandardCopyOption.REPLACE_EXISTING)
+        } catch (_: FileSystemException) {
+            // Some volumes refuse hard links with a plain file system error.
+            Files.copy(source, target, StandardCopyOption.REPLACE_EXISTING)
         }
         SavedQuizArchive(target, expected)
     }
