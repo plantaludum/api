@@ -524,4 +524,9 @@ SELECT (SELECT count(*) FROM closed) AS transitioned,
 - Avant d'activer `QUIZ_ENRICHMENT_ENABLED`, valider contre GBIF avec le compte technique, sur une seule espèce, le prédicat, le champ `created`, l'historique et le lien de téléchargement.
 - `ARCHIVE_MISMATCH` sur l’empreinte de projection (`gbif_batch_species.projection_sha256`) : la reprise conserve cette empreinte. Si le référentiel ou la projection ont changé entre deux essais, la reprise échoue de nouveau. L’opérateur doit alors remettre à zéro, pour les membres rouverts, `projection_sha256`, `last_gbif_id` et les compteurs `source_count`, `importable_count`, `added_count` et `written_media`.
 - Un lot retenu pour `LIMIT` (archive au-delà du plafond de lignes) ne réussit à la reprise qu’après relèvement du plafond configuré ; sinon ses espèces restent réservées jusqu’à une intervention SQL.
+- Depuis cette fonctionnalité, `./ingest` consulte le registre d’interdictions sous les verrous par `gbif_id`. Un bloc de 50 000 lignes peut tenir les 256 verrous jusqu’à son commit et faire attendre les écritures web d’observations, même avec le flag désactivé : lancer `./ingest` hors trafic.
+- Les fichiers extraits d’une archive restent sur disque entre deux reprises et ne sont purgés qu’à la fin du lot ou 7 jours après un échec ; prévoir plusieurs fois la taille d’une archive décompressée sur le volume.
+- Les lots `QUOTA` ne sont pas purgés ; un refus 420/429 persistant en ajoute environ un par minute. Surveiller leur nombre.
+- Le volume d’un lot est borné par le comptage groupé : si une espèce comptée sort de la sélection au gel, les autres espèces de sa page comptent pour 0 et un lot proche du plafond peut finir en `LIMIT`.
+- Une URL de média interdit de plus de 2,7 Ko environ dépasse la limite de l’index du registre et ferait échouer le bloc.
 
