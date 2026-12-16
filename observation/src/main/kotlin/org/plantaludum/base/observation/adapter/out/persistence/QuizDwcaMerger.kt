@@ -173,6 +173,7 @@ internal class QuizDwcaMerger(private val connection: Connection) {
               AND NOT EXISTS (SELECT FROM dwca_quiz_denied m WHERE m.gbif_id = o.gbif_id)
             """.trimIndent(),
         ).update()
+        // Known credits are read back within the block that replaces the media, and must not outlive its commit.
         jdbc.sql(
             "CREATE TEMP TABLE dwca_quiz_credit (observation_id bigint, url text, rights_holder text) ON COMMIT DELETE ROWS",
         ).update()

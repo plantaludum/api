@@ -6,6 +6,10 @@ import org.plantaludum.common.ext.withContextIO
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate
 import java.util.UUID
 
+/**
+ * Intents written in the transaction that creates a quiz, then delivered at least once. The row is
+ * deleted only by the current lease holder after the receiver accepted it.
+ */
 internal class QuizEnrichmentOutboxAdapter(
     private val jdbc: NamedParameterJdbcTemplate,
 ) : QuizEnrichmentOutboxPort {

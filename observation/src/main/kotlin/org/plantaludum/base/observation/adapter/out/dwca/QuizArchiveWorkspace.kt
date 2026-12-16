@@ -16,6 +16,10 @@ import java.util.UUID
 import java.time.Instant
 import java.time.Duration
 
+/**
+ * Archives live under `batch/lease token/` so that a holder that lost its lease cannot overwrite the
+ * file of its successor. A successor reuses an earlier file only when its fingerprint matches.
+ */
 internal class QuizArchiveWorkspace(private val root: Path) : QuizArchiveWorkspacePort {
     override fun target(lease: BatchLease): Path = root.resolve(lease.id.toString()).resolve(lease.token.toString()).resolve("download.zip")
 

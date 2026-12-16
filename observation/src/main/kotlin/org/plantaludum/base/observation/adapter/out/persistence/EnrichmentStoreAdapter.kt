@@ -14,6 +14,10 @@ import org.springframework.transaction.PlatformTransactionManager
 import org.springframework.transaction.TransactionException
 import org.springframework.transaction.support.TransactionTemplate
 
+/**
+ * Reception of a quiz. The receipt and the work it queues commit together, so a redelivered quiz is
+ * acknowledged without queueing twice.
+ */
 internal class EnrichmentStoreAdapter(
     private val jdbc: JdbcClient,
     transactionManager: PlatformTransactionManager,

@@ -14,6 +14,12 @@ import org.springframework.transaction.support.TransactionTemplate
 import java.time.Duration
 import java.util.UUID
 
+/**
+ * The rapid lane: one GBIF search page at a time for the whole deployment, so that an interactive
+ * quiz gets images long before the batch download ends. The advisory lock makes the claim and the
+ * pacing check atomic across replicas. A page is dropped when the species' media revision changed
+ * during the search, because its deficit was computed against images that are no longer current.
+ */
 internal class QuizMediaFillStoreAdapter(
     private val jdbc: JdbcClient,
     transactionManager: PlatformTransactionManager,
@@ -216,6 +222,11 @@ internal class QuizMediaFillStoreAdapter(
     }
 }
 
+/**
+ * Serialises the writers of one occurrence, including one that does not exist yet and so has no row
+ * to lock. Ids share 256 buckets because one lock per id would exhaust the lock table on a large
+ * block; the sorted order prevents a deadlock between two writers.
+ */
 internal fun lockOccurrenceIds(jdbc: JdbcClient, ids: List<Long>) {
     if (ids.isEmpty()) return
     jdbc.sql(

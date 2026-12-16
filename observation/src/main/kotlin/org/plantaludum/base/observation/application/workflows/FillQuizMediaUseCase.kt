@@ -15,6 +15,10 @@ import org.plantaludum.base.observation.application.port.out.QuizMediaFillStoreP
 import org.plantaludum.base.observation.application.port.out.TaxonResolutionPort
 import org.plantaludum.common.logging.LoggerDelegate
 
+/**
+ * A failed search ends the lane for the species instead of retrying: the batch download covers the
+ * same species, and a later quiz queues the lane again.
+ */
 internal class FillQuizMediaUseCase(
     private val store: QuizMediaFillStorePort,
     private val gbif: GbifOccurrenceClientPort,

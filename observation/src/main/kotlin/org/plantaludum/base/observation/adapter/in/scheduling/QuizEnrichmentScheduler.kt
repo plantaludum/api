@@ -14,6 +14,10 @@ import org.springframework.boot.context.event.ApplicationReadyEvent
 import org.springframework.context.event.EventListener
 import java.util.concurrent.atomic.AtomicBoolean
 
+/**
+ * One coroutine per lane, so that a long transfer or import never delays the rapid lane or the
+ * remote polling. A failed pass is logged and tried again: all progress is durable in the database.
+ */
 internal class QuizEnrichmentScheduler(
     private val lanes: List<Lane>,
 ) : AutoCloseable {

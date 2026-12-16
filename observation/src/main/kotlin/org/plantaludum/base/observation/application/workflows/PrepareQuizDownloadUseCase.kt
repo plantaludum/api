@@ -11,6 +11,11 @@ import org.plantaludum.base.observation.application.port.out.TaxonResolutionPort
 import org.plantaludum.base.observation.domain.EnrichmentReason
 import java.time.Duration
 
+/**
+ * Sizes the waiting species before they are frozen into a batch. Counting happens outside the
+ * database transaction because it calls GBIF; the freeze then checks eligibility again. Without an
+ * account the species are still frozen, so that the submission records why they failed.
+ */
 internal class PrepareQuizDownloadUseCase(
     private val store: QuizBatchStorePort,
     private val gbif: QuizDownloadPort,
