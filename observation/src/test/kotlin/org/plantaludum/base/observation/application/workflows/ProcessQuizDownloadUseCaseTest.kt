@@ -8,6 +8,7 @@ import assertk.assertions.isInstanceOf
 import assertk.assertions.isLessThanOrEqualTo
 import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.Test
+import org.plantaludum.base.observation.application.port.out.AttachResult
 import org.plantaludum.base.observation.application.port.out.BatchState
 import org.plantaludum.base.observation.application.port.out.DownloadFailure
 import org.plantaludum.base.observation.application.port.out.DownloadHistory
@@ -151,5 +152,53 @@ class ProcessQuizDownloadUseCaseTest {
         val gbif = ScriptedGbif().apply { pollResult = Either.Right(GbifDownloadStatus("KEY", "SUCCEEDED", 10, 100, "https://x/y.zip", "10.15468/x")) }
         val defer = run(batchLease(BatchState.DONE, "KEY"), gbif).calls.single() as StoreCall.Defer
         assertThat(defer.state).isEqualTo(BatchState.DONE)
+    }
+
+    @Test
+    fun `reconciliation tolerates a clock skew of five minutes around the submission window`() {
+        val gbif = ScriptedGbif()
+        val lease = batchLease(BatchState.UNCERTAIN)
+        run(lease, gbif)
+        assertThat(gbif.historyWindow).isEqualTo(
+            lease.frozenAt.minus(Duration.ofMinutes(5)) to lease.frozenAt.plus(Duration.ofMinutes(6)),
+        )
+        assertThat(gbif.submits).isEqualTo(0)
+    }
+
+    @Test
+    fun `a verified key that cannot be attached while another batch is active stays uncertain and visible`() {
+        val gbif = ScriptedGbif().apply { historyResult = Either.Right(DownloadHistory(setOf("KEY"), true)) }
+        val store = RecordingBatchStore(remote = batchLease(BatchState.UNCERTAIN)).apply { attachResult = AttachResult.ACCOUNT_BUSY }
+        process(store, gbif)
+        assertThat(store.calls).isEqualTo(listOf(
+            StoreCall.Attach("KEY"), StoreCall.Grant(Duration.ZERO),
+            StoreCall.Defer(BatchState.UNCERTAIN, Duration.ofSeconds(60), "ATTACH_ACCOUNT_BUSY", 0),
+        ))
+        assertThat(gbif.submits).isEqualTo(0)
+    }
+
+    @Test
+    fun `a key held by another batch is recorded as a conflict and never posted again`() {
+        val gbif = ScriptedGbif().apply { historyResult = Either.Right(DownloadHistory(setOf("KEY"), false)) }
+        val store = RecordingBatchStore(remote = batchLease(BatchState.UNCERTAIN)).apply { attachResult = AttachResult.KEY_IN_USE }
+        process(store, gbif)
+        assertThat((store.calls.last() as StoreCall.Defer).error).isEqualTo("DOWNLOAD_KEY_CONFLICT")
+        assertThat((store.calls.last() as StoreCall.Defer).state).isEqualTo(BatchState.UNCERTAIN)
+    }
+
+    @Test
+    fun `an accepted POST that finds the account busy stays uncertain without a second POST`() {
+        val gbif = ScriptedGbif()
+        val store = RecordingBatchStore(remote = batchLease(BatchState.SUBMITTING)).apply { attachResult = AttachResult.ACCOUNT_BUSY }
+        process(store, gbif)
+        assertThat((store.calls.last() as StoreCall.Defer).error).isEqualTo("ATTACH_ACCOUNT_BUSY")
+        assertThat(gbif.submits).isEqualTo(1)
+    }
+
+    private fun process(store: RecordingBatchStore, gbif: ScriptedGbif) {
+        val prepare = PrepareQuizDownloadUseCase(store, gbif, QUIZ_FILTER, FakeTaxonResolutionPort(), max)
+        runBlocking {
+            ProcessQuizDownloadUseCase(store, prepare, gbif, QUIZ_FILTER, Clock.fixed(now, ZoneOffset.UTC), max).processNext()
+        }
     }
 }

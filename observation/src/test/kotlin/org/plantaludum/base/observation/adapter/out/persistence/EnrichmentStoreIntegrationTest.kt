@@ -15,6 +15,7 @@ import liquibase.database.jvm.JdbcConnection
 import liquibase.resource.ClassLoaderResourceAccessor
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import org.plantaludum.base.observation.application.port.out.AttachResult
 import org.plantaludum.base.observation.application.port.out.BatchState
 import org.plantaludum.base.observation.application.port.out.SpeciesEstimate
 import org.plantaludum.base.observation.application.port.out.RawOccurrencePage
@@ -446,5 +447,36 @@ class EnrichmentStoreIntegrationTest {
         delay(450)
         assertThat(fastStore.claim() != null).isTrue()
     }
-}
 
+    @Test
+    fun `attach reports why a verified key was not stored`() = runBlocking {
+        val store = QuizBatchStoreAdapter(client, manager, 100, 1_000, 3_000_000, "slot")
+        fun leased(species: String, state: String, key: String? = null): org.plantaludum.base.observation.application.port.out.BatchLease {
+            val id = operatorBatch(state, key, species)
+            val token = UUID.randomUUID()
+            jdbc.update("UPDATE gbif_batch SET account_slot = 'slot', lease_token = ?, lease_until = clock_timestamp() + interval '60 seconds' WHERE id = ?", token, id)
+            return org.plantaludum.base.observation.application.port.out.BatchLease(
+                id, token, BatchState.valueOf(state), listOf(species), java.time.Instant.now(), java.time.Instant.now(),
+                "a".repeat(64), 1_000, null, null, 0, null, null, null, null,
+            )
+        }
+        val uncertain = leased("U1", "UNCERTAIN")
+        val active = operatorBatch("POLLING", "ACTIVE-KEY", "U2")
+        jdbc.update("UPDATE gbif_batch SET account_slot = 'slot' WHERE id = ?", active)
+        assertThat(store.attach(uncertain, "FOUND-KEY")).isEqualTo(AttachResult.ACCOUNT_BUSY)
+        assertThat(store.attach(uncertain, "ACTIVE-KEY")).isEqualTo(AttachResult.KEY_IN_USE)
+        assertThat(jdbc.queryForObject("SELECT download_key IS NULL FROM gbif_batch WHERE id = ?", Boolean::class.java, uncertain.id)).isEqualTo(true)
+        jdbc.update("UPDATE gbif_batch SET state = 'DONE' WHERE id = ?", active)
+        assertThat(store.attach(uncertain, "FOUND-KEY")).isEqualTo(AttachResult.ATTACHED)
+        assertThat(store.attach(uncertain, "FOUND-KEY")).isEqualTo(AttachResult.LEASE_LOST)
+    }
+
+    @Test
+    fun `the operator runbook resumes a suspended poll with the same key`() {
+        val resume = runbookBlocks()[0]
+        val batch = operatorBatch("SUSPENDED", "SUS-KEY", "SUS")
+        runbook(resume, mapOf("batch_id" to batch.toString(), "download_key" to "SUS-KEY", "operator_actor" to "ops@example.test", "operator_proof" to "GBIF reachable again"))
+        assertThat(jdbc.queryForObject("SELECT state || ':' || download_key FROM gbif_batch WHERE id = ?", String::class.java, batch))
+            .isEqualTo("POLLING:SUS-KEY")
+    }
+}

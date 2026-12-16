@@ -14,6 +14,7 @@ import org.plantaludum.base.observation.application.port.out.DwcaMultimediaRow
 import org.plantaludum.base.observation.application.port.out.DwcaOccurrenceRow
 import org.plantaludum.base.observation.application.port.out.DwcaSourcePort
 import org.plantaludum.base.observation.application.port.out.GbifDownloadStatus
+import org.plantaludum.base.observation.application.port.out.QUIZ_ARCHIVE_TAXONOMY_MISMATCH
 import org.plantaludum.base.observation.application.port.out.ObservationBulkLoadPort
 import org.plantaludum.base.observation.application.port.out.QuizArchiveWorkspacePort
 import org.plantaludum.base.observation.application.port.out.QuizDwcaSourcePort
@@ -21,6 +22,7 @@ import org.plantaludum.base.observation.application.port.out.SavedQuizArchive
 import org.plantaludum.base.observation.application.port.out.UnpackedQuizArchive
 import org.plantaludum.base.observation.domain.EnrichmentOutcome
 import org.plantaludum.base.observation.domain.EnrichmentReason
+import org.plantaludum.common.workflow.ServerError
 import org.plantaludum.common.workflow.WorkflowError
 import java.nio.file.Path
 import java.time.Duration
@@ -40,13 +42,18 @@ class ImportQuizDownloadUseCaseTest {
         override fun readQuizMultimedia(archive: UnpackedQuizArchive, onLine: (DwcaLine<DwcaMultimediaRow>) -> Boolean): Either<WorkflowError, Unit> = Either.Right(Unit)
     }
 
+    private var loadResult: Either<WorkflowError, Unit>? = null
+
     private val unusedImporter = ImportDwcaUseCase(
         object : DwcaSourcePort {
             override fun readOccurrences(zipPath: String, onLine: (DwcaLine<DwcaOccurrenceRow>) -> Boolean): Either<WorkflowError, Unit> = error("unused")
             override fun readMultimedia(zipPath: String, onLine: (DwcaLine<DwcaMultimediaRow>) -> Boolean): Either<WorkflowError, Unit> = error("unused")
         },
         object : ObservationBulkLoadPort {
-            override suspend fun <T> load(block: suspend (org.plantaludum.base.observation.application.port.out.ObservationLoadSession) -> Either<WorkflowError, T>): Either<WorkflowError, T> = error("unused")
+            override suspend fun <T> load(block: suspend (org.plantaludum.base.observation.application.port.out.ObservationLoadSession) -> Either<WorkflowError, T>): Either<WorkflowError, T> {
+                @Suppress("UNCHECKED_CAST")
+                return loadResult as Either<WorkflowError, T>? ?: error("unused")
+            }
         },
         FakeTaxonResolutionPort(),
     )
@@ -96,5 +103,12 @@ class ImportQuizDownloadUseCaseTest {
         assertThat(delays).isEqualTo(listOf(Duration.ofMinutes(1), Duration.ofMinutes(5), Duration.ofMinutes(15)))
         assertThat(run(importing(attempts = 3), gbif, Workspace(), Either.Right(UnpackedQuizArchive(saved.path, null))).calls)
             .isEqualTo(listOf(StoreCall.Hold(EnrichmentReason.IMPORT_FAILURE, EnrichmentOutcome.FAILED)))
+    }
+
+    @Test
+    fun `a taxonomy mismatch holds the archive at once instead of retrying the import`() {
+        loadResult = Either.Left(ServerError(QUIZ_ARCHIVE_TAXONOMY_MISMATCH))
+        val store = run(importing(zip = "new-sha"), ScriptedGbif(), Workspace(saved.copy()), Either.Right(UnpackedQuizArchive(saved.path, null)))
+        assertThat(store.calls).isEqualTo(listOf(StoreCall.Hold(EnrichmentReason.ARCHIVE_MISMATCH, EnrichmentOutcome.FAILED)))
     }
 }

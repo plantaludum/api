@@ -40,8 +40,12 @@ internal data class DwcaMultimediaRow(
 internal sealed interface DwcaLine<out T> {
     data class Row<T>(val value: T) : DwcaLine<T>
 
-    /** A line that does not split into the header's columns or lacks its `gbifID`. */
-    data object Malformed : DwcaLine<Nothing>
+    /**
+     * A line that does not split into the header's columns, lacks its `gbifID` or is not valid
+     * UTF-8. The fields are what could still be recovered from it, so that the importer can leave
+     * alone whatever the line was about.
+     */
+    data class Malformed(val gbifId: Long? = null, val identifier: String? = null, val license: String? = null) : DwcaLine<Nothing>
 }
 
 internal data class UnpackedQuizArchive(val occurrences: Path, val multimedia: Path?)

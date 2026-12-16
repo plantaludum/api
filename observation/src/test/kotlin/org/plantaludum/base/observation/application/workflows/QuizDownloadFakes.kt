@@ -1,6 +1,7 @@
 package org.plantaludum.base.observation.application.workflows
 
 import arrow.core.Either
+import org.plantaludum.base.observation.application.port.out.AttachResult
 import org.plantaludum.base.observation.application.port.out.BatchLease
 import org.plantaludum.base.observation.application.port.out.BatchState
 import org.plantaludum.base.observation.application.port.out.DownloadFailure
@@ -64,7 +65,11 @@ internal class RecordingBatchStore(
     override suspend fun claimDiagnostics(): BatchLease? = null
     override suspend fun renew(lease: BatchLease) = true
     override suspend fun owned(lease: BatchLease) = true
-    override suspend fun attach(lease: BatchLease, key: String) { calls += StoreCall.Attach(key) }
+    var attachResult = AttachResult.ATTACHED
+    override suspend fun attach(lease: BatchLease, key: String): AttachResult {
+        calls += StoreCall.Attach(key)
+        return attachResult
+    }
     override suspend fun defer(lease: BatchLease, state: BatchState, delay: Duration, error: String?, attempts: Int, status: GbifDownloadStatus?) {
         calls += StoreCall.Defer(state, delay, error, attempts)
     }
@@ -113,7 +118,11 @@ internal class ScriptedGbif(
         polled = key
         return pollResult
     }
-    override suspend fun history(filter: GbifOccurrenceFilter, since: Instant, until: Instant) = historyResult
+    var historyWindow: Pair<Instant, Instant>? = null
+    override suspend fun history(filter: GbifOccurrenceFilter, since: Instant, until: Instant): Either<DownloadFailure, DownloadHistory> {
+        historyWindow = since to until
+        return historyResult
+    }
     var polled: String? = null
     var downloadResult: Either<DownloadFailure, SavedQuizArchive> = Either.Left(DownloadFailure(DownloadProblem.UNAVAILABLE))
     val downloads = mutableListOf<Pair<String, Long?>>()

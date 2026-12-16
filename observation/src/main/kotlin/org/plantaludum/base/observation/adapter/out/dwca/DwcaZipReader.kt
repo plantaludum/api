@@ -12,6 +12,8 @@ import org.plantaludum.base.observation.application.port.out.UnpackedQuizArchive
 import org.plantaludum.common.workflow.ServerError
 import org.plantaludum.common.workflow.WorkflowError
 import java.io.IOException
+import java.nio.ByteBuffer
+import java.nio.charset.CharacterCodingException
 import java.io.BufferedReader
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
@@ -119,7 +121,7 @@ internal class DwcaZipReader(private val maxExpandedBytes: Long = 50L * 1024 * 1
                 if (crc.value != entry.crc) return Either.Left(DownloadFailure(DownloadProblem.INVALID_ARCHIVE))
             }
             val occurrenceFile = zip.resolveSibling(OCCURRENCE_ENTRY)
-            val headers = Files.newBufferedReader(occurrenceFile).use { it.readLine()?.split('\t')?.toSet().orEmpty() }
+            val headers = Files.newBufferedReader(occurrenceFile, StandardCharsets.ISO_8859_1).use { it.readLine()?.split('\t')?.toSet().orEmpty() }
             if (!headers.containsAll(QUIZ_OCCURRENCE_HEADERS) || ("taxonKey" !in headers && "acceptedTaxonKey" !in headers)) {
                 return Either.Left(DownloadFailure(DownloadProblem.INVALID_ARCHIVE))
             }
@@ -140,7 +142,8 @@ internal class DwcaZipReader(private val maxExpandedBytes: Long = 50L * 1024 * 1
     private fun <T> readUnpacked(
         path: Path?, onLine: (DwcaLine<T>) -> Boolean, toRow: ((String) -> String?) -> T?,
     ): Either<WorkflowError, Unit> = try {
-        path?.let { Files.newBufferedReader(it).use { reader -> readLines(reader, onLine, toRow) } }
+        // ISO-8859-1 maps bytes one to one, so each line can be checked as UTF-8 on its own.
+        path?.let { Files.newBufferedReader(it, StandardCharsets.ISO_8859_1).use { reader -> readLines(reader, onLine, toRow, ::strictUtf8) } }
         Either.Right(Unit)
     } catch (_: IOException) {
         Either.Left(ServerError("Could not read the verified quiz archive"))
@@ -165,19 +168,35 @@ internal class DwcaZipReader(private val maxExpandedBytes: Long = 50L * 1024 * 1
         Either.Left(ServerError("Could not read $zipPath: ${ex.message}"))
     }
 
-    private fun <T> readLines(reader: BufferedReader, onLine: (DwcaLine<T>) -> Boolean, toRow: ((String) -> String?) -> T?) {
+    /** [decode] returns null for a line whose bytes are not text; by default lines are already text. */
+    private fun <T> readLines(
+        reader: BufferedReader,
+        onLine: (DwcaLine<T>) -> Boolean,
+        toRow: ((String) -> String?) -> T?,
+        decode: (String) -> String? = { it },
+    ) {
         val header = reader.readLine() ?: return
         val columns = header.split('\t').withIndex().associate { (index, name) -> name.trim() to index }
         while (true) {
-            val line = reader.readLine() ?: break
-            if (line.isEmpty()) continue
-            val fields = line.split('\t')
-            val row = if (fields.size < columns.size) null else toRow { name ->
-                columns[name]?.let { fields.getOrNull(it) }?.trim()?.ifEmpty { null }
-            }
-            if (!onLine(if (row == null) DwcaLine.Malformed else DwcaLine.Row(row))) break
+            val raw = reader.readLine() ?: break
+            if (raw.isEmpty()) continue
+            val line = decode(raw)
+            val fields = (line ?: lenientUtf8(raw)).split('\t')
+            val cell = { name: String -> columns[name]?.let { fields.getOrNull(it) }?.trim()?.ifEmpty { null } }
+            val row = if (line == null || fields.size < columns.size) null else toRow(cell)
+            val result = if (row != null) DwcaLine.Row(row) else
+                DwcaLine.Malformed(cell("gbifID")?.toLongOrNull(), cell("identifier"), cell("license"))
+            if (!onLine(result)) break
         }
     }
+
+    private fun strictUtf8(raw: String): String? = try {
+        StandardCharsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(raw.toByteArray(StandardCharsets.ISO_8859_1))).toString()
+    } catch (_: CharacterCodingException) {
+        null
+    }
+
+    private fun lenientUtf8(raw: String) = String(raw.toByteArray(StandardCharsets.ISO_8859_1), StandardCharsets.UTF_8)
 
     private companion object {
         const val OCCURRENCE_ENTRY = "occurrence.txt"

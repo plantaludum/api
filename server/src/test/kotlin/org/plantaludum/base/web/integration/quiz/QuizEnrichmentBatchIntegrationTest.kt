@@ -9,6 +9,9 @@ import org.junit.jupiter.api.AfterAll
 import org.junit.jupiter.api.Order
 import org.junit.jupiter.api.Test
 import org.plantaludum.base.observation.application.port.`in`.EnrichQuizSpeciesCommand
+import org.plantaludum.base.observation.application.port.`in`.GetCachedImagesForTaxaQuery
+import org.plantaludum.base.observation.application.port.`in`.GetObservationsForTaxaQuery
+import org.plantaludum.base.observation.application.port.`in`.ObservationApi
 import org.plantaludum.base.observation.application.port.`in`.QuizEnrichmentApi
 import org.plantaludum.base.test.BaseWebTest
 import org.plantaludum.common.context.ModuleApiRegistry
@@ -267,6 +270,16 @@ class QuizEnrichmentBatchIntegrationTest : BaseWebTest() {
             """.trimIndent(),
             String::class.java,
         )).isEqualTo(listOf("Fixture author:Rights holder:https://example.test/a.jpg"))
+        val reader = ModuleApiRegistry.require(ObservationApi::class)
+        runBlocking {
+            val cached = reader.getCachedImagesForTaxa(GetCachedImagesForTaxaQuery(listOf("BATCH4", "BATCH5")))
+                .getOrNull()!!.byTaxon
+            assertThat(cached.mapValues { entry -> entry.value.map { it.url } })
+                .isEqualTo(mapOf("BATCH4" to listOf("https://example.test/a.jpg")))
+            val played = reader.getObservationsForTaxa(GetObservationsForTaxaQuery(listOf("BATCH4")))
+                .getOrNull()!!.byTaxon.getValue("BATCH4").observations
+            assertThat(played.map { it.image.url }).isEqualTo(listOf("https://example.test/a.jpg"))
+        }
     }
 
     @Test

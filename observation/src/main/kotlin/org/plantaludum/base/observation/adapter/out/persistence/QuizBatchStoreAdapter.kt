@@ -1,5 +1,6 @@
 package org.plantaludum.base.observation.adapter.out.persistence
 
+import org.plantaludum.base.observation.application.port.out.AttachResult
 import org.plantaludum.base.observation.application.port.out.BatchLease
 import org.plantaludum.base.observation.application.port.out.BatchState
 import org.plantaludum.base.observation.application.port.out.GbifDownloadStatus
@@ -15,8 +16,16 @@ import org.springframework.transaction.support.TransactionTemplate
 import java.sql.ResultSet
 import java.time.Duration
 import java.time.OffsetDateTime
+import java.util.Optional
 import java.util.UUID
 
+/**
+ * Lock order, shared with the merger and the rapid lane so that no two writers can deadlock:
+ * batch coordinator advisory lock, then the batch row, then species rows by id.
+ *
+ * A submission whose outcome is unknown is UNCERTAIN and keeps its members reserved: no expiry
+ * releases them, because releasing would allow a second POST for the same request.
+ */
 internal class QuizBatchStoreAdapter(
     private val jdbc: JdbcClient,
     transactionManager: PlatformTransactionManager,
@@ -165,24 +174,33 @@ internal class QuizBatchStoreAdapter(
             .params(lease.parameters()).query(Boolean::class.javaObjectType).single()
     }
 
-    override suspend fun attach(lease: BatchLease, key: String) {
-        withContextIO {
-            transaction.executeWithoutResult {
-                lockBatchCoordinator(jdbc)
-                jdbc.sql(
-                    """
-                    $lockOwned
-                    UPDATE gbif_batch SET state = 'POLLING', download_key = :key, attempts = 0,
-                      last_progress_at = clock_timestamp(), next_action_at = clock_timestamp(),
-                      account_granted_until = NULL, lease_token = NULL, lease_until = NULL, error = NULL
-                    WHERE $locked AND NOT EXISTS (
-                      SELECT FROM gbif_batch other WHERE other.id <> :id AND other.account_slot = gbif_batch.account_slot
-                        AND (other.state IN ('SUBMITTING', 'POLLING', 'SUSPENDED') OR other.download_key = :key)
-                    )
-                    """.trimIndent(),
-                ).params(lease.parameters() + ("key" to key)).update()
-            }
-        }
+    override suspend fun attach(lease: BatchLease, key: String): AttachResult = withContextIO {
+        transaction.execute {
+            lockBatchCoordinator(jdbc)
+            val acquired = jdbc.sql("$lockOwned SELECT id FROM locked WHERE lease_until > clock_timestamp()")
+                .params(lease.parameters()).query(UUID::class.java).optional().isPresent
+            if (!acquired) return@execute AttachResult.LEASE_LOST
+            val conflict = jdbc.sql(
+                """
+                SELECT CASE WHEN bool_or(other.download_key = :key) THEN 'KEY_IN_USE'
+                  WHEN bool_or(other.account_slot = batch.account_slot AND other.state IN ('SUBMITTING', 'POLLING', 'SUSPENDED'))
+                  THEN 'ACCOUNT_BUSY' END
+                FROM gbif_batch batch JOIN gbif_batch other ON other.id <> batch.id
+                WHERE batch.id = :id
+                """.trimIndent(),
+            ).params(mapOf("id" to lease.id, "key" to key)).query { row, _ -> Optional.ofNullable(row.getString(1)) }.single()
+            if (conflict.isPresent) return@execute AttachResult.valueOf(conflict.get())
+            val updated = jdbc.sql(
+                """
+                $lockOwned
+                UPDATE gbif_batch SET state = 'POLLING', download_key = :key, attempts = 0,
+                  last_progress_at = clock_timestamp(), next_action_at = clock_timestamp(),
+                  account_granted_until = NULL, lease_token = NULL, lease_until = NULL, error = NULL
+                WHERE $locked
+                """.trimIndent(),
+            ).params(lease.parameters() + ("key" to key)).update()
+            if (updated == 1) AttachResult.ATTACHED else AttachResult.LEASE_LOST
+        }!!
     }
 
     override suspend fun defer(

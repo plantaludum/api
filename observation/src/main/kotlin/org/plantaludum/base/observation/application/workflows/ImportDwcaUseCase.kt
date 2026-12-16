@@ -12,6 +12,7 @@ import org.plantaludum.base.observation.application.port.out.DwcaOccurrenceRow
 import org.plantaludum.base.observation.application.port.out.DwcaSourcePort
 import org.plantaludum.base.observation.application.port.out.ObservationBulkLoadPort
 import org.plantaludum.base.observation.application.port.out.ObservationLoadSession
+import org.plantaludum.base.observation.application.port.out.QUIZ_ARCHIVE_TAXONOMY_MISMATCH
 import org.plantaludum.base.observation.application.port.out.QuizDwcaSourcePort
 import org.plantaludum.base.observation.application.port.out.StagedMedia
 import org.plantaludum.base.observation.application.port.out.StagedOccurrence
@@ -92,7 +93,10 @@ internal class ImportDwcaUseCase(
         var malformedRows = 0L
         uncompressed.readQuizOccurrences(verified) {
           when (it) {
-            DwcaLine.Malformed -> malformedRows++
+            is DwcaLine.Malformed -> {
+              malformedRows++
+              it.gbifId?.let { id -> session.rejectMedia(id, null) }
+            }
             is DwcaLine.Row -> {
               val row = it.value
               session.stageOccurrence(toStaged(row, OccurrenceText.eventDate(row.eventDate)))
@@ -100,7 +104,12 @@ internal class ImportDwcaUseCase(
           }
           true
         }.bind()
+        var malformedMedia = 0L
         uncompressed.readQuizMultimedia(verified) {
+          if (it is DwcaLine.Malformed) {
+            malformedMedia++
+            rejectMedia(it, session)
+          }
           if (it is DwcaLine.Row) {
             val row = it.value
             val url = row.identifier?.takeIf(OccurrenceText::isWebUrl)
@@ -112,11 +121,24 @@ internal class ImportDwcaUseCase(
           true
         }.bind()
         session.endStaging()
-        checkTaxonomy(session).bind()
+        checkTaxonomy(session) { ServerError(QUIZ_ARCHIVE_TAXONOMY_MISMATCH) }.bind()
         resolveTaxa(session).bind()
-        session.mergeQuizBatch(lease, datasetKey, ACCEPTED_LICENSES, malformedRows).bind()
+        session.mergeQuizBatch(lease, datasetKey, ACCEPTED_LICENSES, malformedRows, malformedMedia).bind()
       }
     }
+
+  /**
+   * The media an unreadable line names is neither written nor removed. A recovered prohibition is
+   * still recorded: it is the one statement that must not be lost with the line.
+   */
+  private fun rejectMedia(line: DwcaLine.Malformed, session: ObservationLoadSession) {
+    val gbifId = line.gbifId ?: return
+    val url = line.identifier?.takeIf(OccurrenceText::isWebUrl)
+    session.rejectMedia(gbifId, url)
+    if (url != null && LicenseType.parse(line.license) == LicenseType.ALL_RIGHTS_RESERVED) {
+      session.stageMedia(StagedMedia(gbifId, url, LicenseType.ALL_RIGHTS_RESERVED.name, null, null))
+    }
+  }
 
   private fun read(zipPath: String, limit: Int?, tally: Tally, session: ObservationLoadSession?): Either<WorkflowError, Unit> = either {
     // Under a limit, only the media of the staged occurrences are worth staging; the set stays as
@@ -125,7 +147,7 @@ internal class ImportDwcaUseCase(
     source.readOccurrences(zipPath) { line ->
       tally.occurrenceLine()
       when (line) {
-        DwcaLine.Malformed -> tally.skipOccurrence(MALFORMED)
+        is DwcaLine.Malformed -> tally.skipOccurrence(MALFORMED)
         is DwcaLine.Row -> stageOccurrence(line.value, tally, session)?.let { stagedIds?.add(it) }
       }
       limit == null || tally.stagedOccurrences < limit
@@ -133,7 +155,7 @@ internal class ImportDwcaUseCase(
     source.readMultimedia(zipPath) { line ->
       tally.mediaLine()
       when (line) {
-        DwcaLine.Malformed -> tally.skipMedia(MALFORMED)
+        is DwcaLine.Malformed -> tally.skipMedia(MALFORMED)
         is DwcaLine.Row -> if (stagedIds == null || line.value.gbifId in stagedIds) stageMedia(line.value, tally, session)
       }
       true
@@ -185,16 +207,19 @@ internal class ImportDwcaUseCase(
         createdDate = OccurrenceText.eventDate(row.created),
       )
 
-  private suspend fun checkTaxonomy(session: ObservationLoadSession): Either<WorkflowError, Unit> = either {
+  private suspend fun checkTaxonomy(
+    session: ObservationLoadSession,
+    mismatch: (String) -> WorkflowError = ::ServerError,
+  ): Either<WorkflowError, Unit> = either {
     val sample = session.sampleTaxonKeys(GUARD_SAMPLE)
     if (sample.isEmpty()) return@either
     val backboneMessage = "the archive looks like a download made without the Catalogue of Life checklistKey"
-    if (sample.all { key -> key.all(Char::isDigit) }) raise(ServerError("$backboneMessage: every taxon key is numeric"))
+    if (sample.all { key -> key.all(Char::isDigit) }) raise(mismatch("$backboneMessage: every taxon key is numeric"))
     val distinct = sample.distinct()
     val known = taxonResolutionPort.speciesOf(distinct).bind().keys
     val unknownShare = sample.count { it !in known }.toDouble() / sample.size
     if (unknownShare > GUARD_MAX_UNKNOWN) {
-      raise(ServerError("$backboneMessage, or before `./ingest coldp`: ${(unknownShare * 100).toInt()}% of the first taxon keys are unknown"))
+      raise(mismatch("$backboneMessage, or before `./ingest coldp`: ${(unknownShare * 100).toInt()}% of the first taxon keys are unknown"))
     }
   }
 

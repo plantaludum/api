@@ -21,6 +21,7 @@ import org.plantaludum.base.observation.application.port.`in`.DwcaImportCounters
 import org.plantaludum.base.observation.application.port.`in`.ImportDwcaCommand
 import org.plantaludum.base.observation.adapter.out.persistence.QuizBatchStoreAdapter
 import org.plantaludum.base.observation.application.workflows.FakeTaxonResolutionPort
+import org.plantaludum.base.observation.application.port.out.QUIZ_ARCHIVE_TAXONOMY_MISMATCH
 import org.plantaludum.base.observation.application.workflows.ImportDwcaUseCase
 import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.jdbc.datasource.DriverManagerDataSource
@@ -163,7 +164,7 @@ class DwcaImportIntegrationTest {
     return zip
   }
 
-  private fun importQuizBatch(zip: Path, species: List<String>): UUID {
+  private fun importQuizBatch(zip: Path, species: List<String>, onFailure: ((String) -> Unit)? = null): UUID {
     val batch = UUID.randomUUID()
     val source = DwcaZipReader()
     val store = QuizBatchStoreAdapter(JdbcClient.create(dataSource), JdbcTransactionManager(dataSource), 100, 1_000, 3_000_000)
@@ -177,7 +178,8 @@ class DwcaImportIntegrationTest {
     val unpacked = requireNotNull(source.unpack(zip, 3_000_000).getOrNull())
     runBlocking {
       val lease = requireNotNull(store.claimImport())
-      assertThat(useCase().importQuizBatch(lease, iNaturalist, unpacked, source).isRight()).isTrue() }
+      val result = useCase().importQuizBatch(lease, iNaturalist, unpacked, source)
+      if (onFailure == null) assertThat(result.isRight()).isTrue() else onFailure((result.leftOrNull() as? org.plantaludum.common.workflow.ServerError)?.msg.orEmpty()) }
     return batch
   }
 
@@ -416,5 +418,96 @@ class DwcaImportIntegrationTest {
     assertThat(second.observationsUpdated).isEqualTo(count)
     assertThat(count("SELECT count(*) FROM observation_media")).isEqualTo(count)
   }
-}
 
+  private fun quizZipBytes(name: String, occurrences: List<ByteArray>, medias: List<ByteArray>): Path {
+    val zip = dir.resolve(name)
+    ZipOutputStream(Files.newOutputStream(zip)).use { output ->
+      output.putNextEntry(ZipEntry("occurrence.txt"))
+      output.write("$OCCURRENCE_HEADER\toccurrenceStatus\n".toByteArray())
+      occurrences.forEach { output.write(it); output.write(10) }
+      output.closeEntry()
+      output.putNextEntry(ZipEntry("multimedia.txt"))
+      output.write("$MEDIA_HEADER\n".toByteArray())
+      medias.forEach { output.write(it); output.write(10) }
+      output.closeEntry()
+    }
+    return zip
+  }
+
+  /** A lone continuation byte is not UTF-8; the rest of the line stays readable ASCII. */
+  private fun corrupt(line: String) = line.replace("Susan Brown", "Susan ~").toByteArray()
+    .map { if (it == '~'.code.toByte()) 0x80.toByte() else it }.toByteArray()
+
+  private fun corruptOccurrence(line: String) = line.replace("Alex", "Al~").toByteArray()
+    .map { if (it == '~'.code.toByte()) 0x80.toByte() else it }.toByteArray()
+
+  @Test
+  fun `an unreadable media line is counted and neither deletes nor publishes what it names`() {
+    jdbc.update("INSERT INTO gbif_observation_dataset(dataset_key) VALUES (?) ON CONFLICT DO NOTHING", iNaturalist)
+    jdbc.update("INSERT INTO observation(taxon_id,species_taxon_id,gbif_id,event_date,dataset_id) SELECT 'SP1','SP1',700,'2024-05-01',id FROM gbif_observation_dataset WHERE dataset_key = ?", iNaturalist)
+    jdbc.update("INSERT INTO observation_media(observation_id,type,url,license_type) SELECT id,'STILL_IMAGE',u,'CC_BY' FROM observation, (VALUES ('https://bs.plantnet.org/700-1.jpg'),('https://bs.plantnet.org/700-2.jpg')) v(u) WHERE gbif_id = 700")
+    val zip = quizZipBytes(
+      "bad-media.zip",
+      listOf(inatOccurrence(700, "SP1").toByteArray()),
+      listOf(corrupt(media(700, n = 1)), media(700, n = 3, creator = "Zoé").toByteArray()),
+    )
+    val batch = importQuizBatch(zip, listOf("SP1"))
+    assertThat(jdbc.queryForList("SELECT m.url FROM observation_media m JOIN observation o ON o.id = m.observation_id WHERE o.gbif_id = 700 ORDER BY m.url", String::class.java))
+      .isEqualTo(listOf("https://bs.plantnet.org/700-1.jpg", "https://bs.plantnet.org/700-3.jpg"))
+    assertThat(value("SELECT license_rights_holder FROM observation_media WHERE url = 'https://bs.plantnet.org/700-3.jpg'")).isEqualTo("Zoé")
+    assertThat(count("SELECT unattributed_count FROM gbif_batch WHERE id = ?", batch)).isEqualTo(1L)
+  }
+
+  @Test
+  fun `an unreadable occurrence line is counted and leaves the stored observation untouched`() {
+    jdbc.update("INSERT INTO gbif_observation_dataset(dataset_key) VALUES (?) ON CONFLICT DO NOTHING", iNaturalist)
+    jdbc.update("INSERT INTO observation(taxon_id,species_taxon_id,gbif_id,event_date,dataset_id) SELECT 'SP1','SP1',701,'2020-01-01',id FROM gbif_observation_dataset WHERE dataset_key = ?", iNaturalist)
+    jdbc.update("INSERT INTO observation_media(observation_id,type,url,license_type) SELECT id,'STILL_IMAGE','https://bs.plantnet.org/701-1.jpg','CC_BY' FROM observation WHERE gbif_id = 701")
+    val zip = quizZipBytes(
+      "bad-occurrence.zip",
+      listOf(corruptOccurrence(inatOccurrence(701, "SP1")), inatOccurrence(702, "SP1").toByteArray()),
+      listOf(media(701).toByteArray(), media(702).toByteArray()),
+    )
+    val batch = importQuizBatch(zip, listOf("SP1"))
+    assertThat(value("SELECT event_date FROM observation WHERE gbif_id = 701")).isEqualTo("2020-01-01")
+    assertThat(count("SELECT count(*) FROM observation_media m JOIN observation o ON o.id = m.observation_id WHERE o.gbif_id = 701")).isEqualTo(1L)
+    assertThat(count("SELECT count(*) FROM observation WHERE gbif_id = 702")).isEqualTo(1L)
+    assertThat(count("SELECT unattributed_count FROM gbif_batch WHERE id = ?", batch)).isEqualTo(1L)
+  }
+
+  @Test
+  fun `a forbidden media on an unreadable line is still denied`() {
+    val zip = quizZipBytes(
+      "bad-forbidden.zip",
+      listOf(inatOccurrence(703, "SP1").toByteArray()),
+      listOf(corrupt(media(703, n = 1, license = "All rights reserved")), media(703, n = 2).toByteArray()),
+    )
+    importQuizBatch(zip, listOf("SP1"))
+    assertThat(count("SELECT count(*) FROM quiz_enrichment_media_denial WHERE gbif_id = 703")).isEqualTo(1L)
+  }
+
+  @Test
+  fun `a quiz archive keeps a variety under its species and skips an invalid date or a non web media`() {
+    val zip = quizZip(
+      "filters.zip",
+      listOf(
+        inatOccurrence(801, "VAR1"),
+        inatOccurrence(802, "SP1").replace("2024-05-01T10:20:00", "not-a-date"),
+        inatOccurrence(803, "SP1"),
+      ),
+      listOf(media(801), media(802), media(803, url = "ftp://example.org/803.jpg")),
+    )
+    importQuizBatch(zip, listOf("SP1"))
+    assertThat(value("SELECT taxon_id || ':' || species_taxon_id FROM observation WHERE gbif_id = 801")).isEqualTo("VAR1:SP1")
+    assertThat(count("SELECT count(*) FROM observation WHERE gbif_id IN (802, 803)")).isEqualTo(0L)
+  }
+
+  @Test
+  fun `a quiz archive made with the GBIF backbone is reported as a taxonomy mismatch`() {
+    val zip = quizZip("backbone.zip", listOf(inatOccurrence(901, "3152705")), listOf(media(901)))
+    var message: String? = null
+    importQuizBatch(zip, listOf("SP1")) { message = it }
+    assertThat(message).isEqualTo(QUIZ_ARCHIVE_TAXONOMY_MISMATCH)
+    assertThat(count("SELECT count(*) FROM observation WHERE gbif_id = 901")).isEqualTo(0L)
+  }
+}

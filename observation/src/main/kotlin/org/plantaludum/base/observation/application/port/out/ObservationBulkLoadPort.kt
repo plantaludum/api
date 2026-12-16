@@ -26,6 +26,9 @@ internal data class StagedOccurrence(
 )
 
 /** A still image with a web URL; [licenseType] is null when the media item declares no known licence. */
+/** Message of the error for an archive the referential cannot attribute: holding it is right, retrying is not. */
+internal const val QUIZ_ARCHIVE_TAXONOMY_MISMATCH = "QUIZ_ARCHIVE_TAXONOMY_MISMATCH"
+
 internal data class StagedMedia(
     val gbifId: Long,
     val url: String,
@@ -56,6 +59,9 @@ internal interface ObservationLoadSession {
     fun stageOccurrence(occurrence: StagedOccurrence)
     fun stageMedia(media: StagedMedia)
 
+    /** Freezes one media, or every media of the occurrence when [url] is null: the merge neither writes nor removes it. */
+    fun rejectMedia(gbifId: Long, url: String?)
+
     /** Ends the staging; the staged rows are committed and the taxon keys can be read. */
     fun endStaging()
 
@@ -79,5 +85,6 @@ internal interface ObservationLoadSession {
         datasetKey: String,
         acceptedLicenses: Set<String>,
         malformedRows: Long,
+        malformedMedia: Long,
     ): Either<WorkflowError, Unit> = error("This session does not support quiz archive imports")
 }

@@ -8,6 +8,7 @@ import org.plantaludum.base.observation.application.port.out.DownloadFailure
 import org.plantaludum.base.observation.application.port.out.DownloadProblem
 import org.plantaludum.base.observation.application.port.out.GbifOccurrenceFilter
 import org.plantaludum.base.observation.application.port.out.GbifTaxonSelection
+import org.plantaludum.base.observation.application.port.out.QUIZ_ARCHIVE_TAXONOMY_MISMATCH
 import org.plantaludum.base.observation.application.port.out.QuizArchiveWorkspacePort
 import org.plantaludum.base.observation.application.port.out.QuizBatchStorePort
 import org.plantaludum.base.observation.application.port.out.QuizDownloadPort
@@ -17,8 +18,14 @@ import org.plantaludum.base.observation.domain.EnrichmentOutcome
 import org.plantaludum.base.observation.domain.EnrichmentReason
 import org.plantaludum.common.ext.withContextIO
 import org.plantaludum.common.logging.LoggerDelegate
+import org.plantaludum.common.workflow.ServerError
 import java.time.Duration
 
+/**
+ * Turns a finished download into observations. The batch key is the only source of the archive: a
+ * lost or broken file is fetched again under it, never requested again, and its fingerprint must
+ * stay the same, because the import cursors are only meaningful for that exact file.
+ */
 internal class ImportQuizDownloadUseCase(
     private val store: QuizBatchStorePort,
     private val gbif: QuizDownloadPort,
@@ -68,7 +75,7 @@ internal class ImportQuizDownloadUseCase(
             is Either.Left -> handleFailure(lease, unpacked.value)
             is Either.Right -> when (val result = importer.importQuizBatch(lease, filter.datasetKey, unpacked.value, dwca)) {
                 is Either.Left -> {
-                    if (result.value.message == "QUIZ_ARCHIVE_TAXONOMY_MISMATCH") {
+                    if ((result.value as? ServerError)?.msg == QUIZ_ARCHIVE_TAXONOMY_MISMATCH) {
                         store.holdArchive(lease, EnrichmentReason.ARCHIVE_MISMATCH, EnrichmentOutcome.FAILED)
                     }
                     else retry(lease, "IMPORT_UNAVAILABLE", null)

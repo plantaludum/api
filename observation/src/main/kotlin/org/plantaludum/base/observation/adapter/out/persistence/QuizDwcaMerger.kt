@@ -2,6 +2,7 @@ package org.plantaludum.base.observation.adapter.out.persistence
 
 import arrow.core.Either
 import org.plantaludum.base.observation.application.port.out.BatchLease
+import org.plantaludum.base.observation.application.port.out.QUIZ_ARCHIVE_TAXONOMY_MISMATCH
 import org.plantaludum.base.observation.domain.EnrichmentOutcome
 import org.plantaludum.base.observation.domain.EnrichmentReason
 import org.plantaludum.base.observation.domain.ImportOutcome
@@ -17,6 +18,15 @@ import java.sql.Connection
 import java.util.HexFormat
 import java.util.UUID
 
+/**
+ * Merges a staged quiz archive on the connection that holds the staging tables, one species after
+ * the other in blocks of occurrences. A block and the cursor that records it commit together, so a
+ * resumed import neither repeats nor skips rows. Locks are taken in the order batch, species,
+ * occurrence id groups, rows, which the other writers of observations also follow.
+ *
+ * The fingerprint of a species' rows is kept from the first attempt: the cursor only means
+ * something for the same content, so a different one fails the species instead of resuming.
+ */
 internal class QuizDwcaMerger(private val connection: Connection) {
     private val jdbc = JdbcClient.create(SingleConnectionDataSource(connection, true))
     private val log by LoggerDelegate()
@@ -26,6 +36,7 @@ internal class QuizDwcaMerger(private val connection: Connection) {
         dataset: String,
         licenses: Set<String>,
         malformedRows: Long,
+        malformedMedia: Long,
     ): Either<WorkflowError, Unit> {
         buildProjection(lease, dataset, licenses)
         val unattributed = jdbc.sql(
@@ -36,12 +47,15 @@ internal class QuizDwcaMerger(private val connection: Connection) {
             .query(Boolean::class.javaObjectType).single()
         val hasRecords = jdbc.sql("SELECT EXISTS (SELECT FROM dwca_quiz_rows)").query(Boolean::class.javaObjectType).single()
         if ((hasRecords && !attributable) || (!hasRecords && malformedRows > 0)) {
-            return Either.Left(ServerError("QUIZ_ARCHIVE_TAXONOMY_MISMATCH"))
+            return Either.Left(ServerError(QUIZ_ARCHIVE_TAXONOMY_MISMATCH))
         }
 
+        if (malformedRows + malformedMedia > 0) {
+            log.warn("GBIF quiz batch {} rejected {} occurrence and {} media lines", lease.id, malformedRows, malformedMedia)
+        }
         assertLease(lease)
         jdbc.sql("UPDATE gbif_batch SET unattributed_count = :count WHERE $OWNED")
-            .params(lease.params() + ("count" to unattributed)).update().also(::requireLease)
+            .params(lease.params() + ("count" to unattributed + malformedMedia)).update().also(::requireLease)
         connection.commit()
 
         val due = jdbc.sql(
@@ -134,6 +148,9 @@ internal class QuizDwcaMerger(private val connection: Connection) {
             SELECT m.gbif_id, m.url, min(m.line) AS line, min(coalesce(m.license_type,o.license_type)) AS license_type,
               min(m.rights_holder) AS rights_holder, min(m.created_date) AS created_date
             FROM dwca_media m JOIN dwca_quiz_occurrence o USING(gbif_id)
+            WHERE NOT EXISTS (
+              SELECT FROM dwca_rejected_media r WHERE r.gbif_id = m.gbif_id AND (r.url IS NULL OR r.url = m.url)
+            )
             GROUP BY m.gbif_id, m.url
             HAVING count(DISTINCT (coalesce(m.license_type,o.license_type),m.rights_holder)) = 1
               AND bool_and(coalesce(m.license_type,o.license_type) IN (:licenses))
@@ -300,7 +317,15 @@ internal class QuizDwcaMerger(private val connection: Connection) {
             GROUP BY m.observation_id,m.url HAVING count(DISTINCT m.license_rights_holder) = 1
             """.trimIndent(),
         ).update()
-        jdbc.sql("DELETE FROM observation_media m USING dwca_written w WHERE m.observation_id = w.id").update()
+        // Replaces the media of the written observations, except those an unreadable line was about.
+        jdbc.sql(
+            """
+            DELETE FROM observation_media m USING dwca_written w
+            WHERE m.observation_id = w.id AND NOT EXISTS (
+              SELECT FROM dwca_rejected_media r WHERE r.gbif_id = w.gbif_id AND (r.url IS NULL OR r.url = m.url)
+            )
+            """.trimIndent(),
+        ).update()
         val media = jdbc.sql(
             """
             INSERT INTO observation_media(observation_id, type, url, license_type, license_rights_holder, created_date)

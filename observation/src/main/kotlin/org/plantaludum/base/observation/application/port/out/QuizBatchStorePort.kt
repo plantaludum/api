@@ -35,6 +35,13 @@ internal data class BatchLease(
     val zipSha256: String?,
 )
 
+/** Why a verified download key was, or was not, stored on the batch. */
+internal enum class AttachResult { ATTACHED, ACCOUNT_BUSY, KEY_IN_USE, LEASE_LOST }
+
+/**
+ * Durable state of the quiz download batches. Every write is fenced by the lease token: a holder
+ * whose lease expired, or was taken over, changes nothing.
+ */
 internal interface QuizBatchStorePort {
     suspend fun waiting(): List<String>
     suspend fun freeze(estimates: Map<String, SpeciesEstimate>, fingerprint: (List<String>) -> String): BatchLease?
@@ -43,7 +50,7 @@ internal interface QuizBatchStorePort {
     suspend fun claimDiagnostics(): BatchLease?
     suspend fun renew(lease: BatchLease): Boolean
     suspend fun owned(lease: BatchLease): Boolean
-    suspend fun attach(lease: BatchLease, key: String)
+    suspend fun attach(lease: BatchLease, key: String): AttachResult
     suspend fun defer(
         lease: BatchLease, state: BatchState, delay: Duration, error: String? = null,
         attempts: Int = lease.attempts, status: GbifDownloadStatus? = null,

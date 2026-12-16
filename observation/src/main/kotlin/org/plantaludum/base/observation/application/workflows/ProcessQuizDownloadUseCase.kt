@@ -9,6 +9,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.plantaludum.base.observation.application.port.`in`.RunQuizEnrichment
+import org.plantaludum.base.observation.application.port.out.AttachResult
 import org.plantaludum.base.observation.application.port.out.BatchLease
 import org.plantaludum.base.observation.application.port.out.BatchState
 import org.plantaludum.base.observation.application.port.out.DownloadFailure
@@ -25,6 +26,11 @@ import java.time.Clock
 import java.time.Duration
 import kotlin.random.Random
 
+/**
+ * Drives one batch through its remote life. The only POST is made from SUBMITTING, a state that is
+ * never re-entered: everything after it (timeouts, lost leases, restarts) goes through
+ * reconciliation against the account history, which can attach a key but never create one.
+ */
 internal class ProcessQuizDownloadUseCase(
     private val store: QuizBatchStorePort,
     private val prepare: PrepareQuizDownloadUseCase,
@@ -60,7 +66,7 @@ internal class ProcessQuizDownloadUseCase(
         }
         if (!store.owned(lease)) return
         when (val result = gbif.submit(filter)) {
-            is Either.Right -> store.attach(lease, result.value)
+            is Either.Right -> attach(lease, result.value)
             is Either.Left -> when (val problem = result.value.problem) {
                 DownloadProblem.MISSING_ACCOUNT -> store.fail(lease, EnrichmentReason.ACCOUNT_MISSING)
                 DownloadProblem.REFUSED -> store.fail(lease, EnrichmentReason.SUBMISSION_REFUSED)
@@ -80,19 +86,39 @@ internal class ProcessQuizDownloadUseCase(
             store.defer(lease, BatchState.UNCERTAIN, HISTORY_INTERVAL, "FILTER_MISMATCH")
             return
         }
-        when (val history = gbif.history(filter, lease.frozenAt, lease.frozenAt.plusSeconds(60))) {
+        when (val history = gbif.history(
+            filter, lease.frozenAt.minus(CLOCK_SKEW), lease.frozenAt.plus(SUBMIT_WINDOW).plus(CLOCK_SKEW),
+        )) {
             is Either.Left -> store.defer(lease, BatchState.UNCERTAIN, retryDelay(history.value, lease.attempts), "HISTORY_UNAVAILABLE",
                 (lease.attempts + 1).coerceAtMost(5))
             is Either.Right -> {
                 val key = history.value.matchingKeys.singleOrNull()
                 if (key != null) {
-                    store.attach(lease, key)
+                    attach(lease, key)
                     return
                 }
                 log.warn("GBIF quiz batch {} remains uncertain: {} verified matches", lease.id, history.value.matchingKeys.size)
                 store.grantAccountSlot(lease, if (history.value.active) Duration.ZERO else HISTORY_INTERVAL.plusSeconds(10))
                 store.defer(lease, BatchState.UNCERTAIN, HISTORY_INTERVAL, "SUBMISSION_UNVERIFIED")
             }
+        }
+    }
+
+    private suspend fun attach(lease: BatchLease, key: String) {
+        when (store.attach(lease, key)) {
+            AttachResult.ATTACHED -> Unit
+            AttachResult.ACCOUNT_BUSY -> {
+                log.warn("GBIF quiz batch {} waits to attach key {}: another download is active for the account", lease.id, key)
+                // Revokes any account grant, so that no further batch is frozen ahead of this existing request.
+                store.grantAccountSlot(lease, Duration.ZERO)
+                store.defer(lease, BatchState.UNCERTAIN, POLL_INTERVAL, "ATTACH_ACCOUNT_BUSY")
+            }
+            AttachResult.KEY_IN_USE -> {
+                log.warn("GBIF quiz batch {} key {} already belongs to another batch", lease.id, key)
+                store.defer(lease, BatchState.UNCERTAIN, HISTORY_INTERVAL, "DOWNLOAD_KEY_CONFLICT")
+            }
+            // Nothing can be written without the lease; the log keeps the key for the next reconciliation or the operator.
+            AttachResult.LEASE_LOST -> log.warn("GBIF quiz batch {} lost its lease before key {} was stored", lease.id, key)
         }
     }
 
@@ -135,6 +161,13 @@ internal class ProcessQuizDownloadUseCase(
 
     private companion object {
         val POLL_INTERVAL: Duration = Duration.ofSeconds(60)
+
+        /** From the freeze to the latest moment the single POST can still reach GBIF. */
+        val SUBMIT_WINDOW: Duration = Duration.ofSeconds(60)
+
+        // The window compares our database clock with GBIF's. Widening it cannot cause a second POST and
+        // cannot match an earlier batch with the same predicate, whose species wait at least 1 h.
+        val CLOCK_SKEW: Duration = Duration.ofMinutes(5)
         val HISTORY_INTERVAL: Duration = Duration.ofMinutes(5)
         val REMOTE_FAILURES = setOf("FAILED", "KILLED", "CANCELLED", "FILE_ERASED")
     }

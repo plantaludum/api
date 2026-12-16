@@ -67,6 +67,7 @@ internal class ObservationBulkLoader(
         private var line = 0L
         private val occurrences = Copy(connection, "COPY dwca_occurrence FROM STDIN")
         private val media = Copy(connection, "COPY dwca_media FROM STDIN")
+        private val rejected = Copy(connection, "COPY dwca_rejected_media FROM STDIN")
         private var current: Copy? = null
 
         init {
@@ -84,6 +85,7 @@ internal class ObservationBulkLoader(
                 statement.execute(
                     "CREATE TEMP TABLE dwca_media (line BIGINT, gbif_id BIGINT, url TEXT, license_type VARCHAR(30), rights_holder TEXT, created_date DATE)"
                 )
+                statement.execute("CREATE TEMP TABLE dwca_rejected_media (gbif_id BIGINT, url TEXT)")
                 statement.execute("CREATE TEMP TABLE dwca_taxon (taxon_key VARCHAR(64) PRIMARY KEY, species_key VARCHAR(32))")
                 statement.execute(
                     "CREATE TEMP TABLE dwca_written (id BIGINT, gbif_id BIGINT, inserted BOOLEAN, species_taxon_id VARCHAR(32), source_license VARCHAR(30))",
@@ -116,9 +118,14 @@ internal class ObservationBulkLoader(
             )
         }
 
+        override fun rejectMedia(gbifId: Long, url: String?) {
+            staging(rejected).write(gbifId.toString(), url)
+        }
+
         override fun endStaging() {
             occurrences.end()
             media.end()
+            rejected.end()
             connection.createStatement().use { statement ->
                 statement.execute("CREATE INDEX ON dwca_occurrence (line)")
                 statement.execute("CREATE INDEX ON dwca_occurrence (gbif_id)")
@@ -172,7 +179,9 @@ internal class ObservationBulkLoader(
             datasetKey: String,
             acceptedLicenses: Set<String>,
             malformedRows: Long,
-        ): Either<WorkflowError, Unit> = QuizDwcaMerger(connection).merge(lease, datasetKey, acceptedLicenses, malformedRows)
+            malformedMedia: Long,
+        ): Either<WorkflowError, Unit> =
+            QuizDwcaMerger(connection).merge(lease, datasetKey, acceptedLicenses, malformedRows, malformedMedia)
 
         override fun merge(batchSize: Int, acceptedLicenses: Set<String>): Either<WorkflowError, ObservationMergeCounts> {
             connection.commit()
@@ -354,7 +363,7 @@ internal class ObservationBulkLoader(
         fun dropStaging() {
             connection.createStatement().use { statement ->
                 statement.execute(
-                    "DROP TABLE IF EXISTS dwca_occurrence, dwca_media, dwca_taxon, dwca_written, " +
+                    "DROP TABLE IF EXISTS dwca_occurrence, dwca_media, dwca_rejected_media, dwca_taxon, dwca_written, " +
                         "dwca_quiz_rows, dwca_quiz_occurrence, dwca_quiz_media, dwca_quiz_denied, dwca_quiz_credit",
                 )
             }
