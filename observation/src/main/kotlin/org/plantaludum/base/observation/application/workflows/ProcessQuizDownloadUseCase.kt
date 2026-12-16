@@ -153,15 +153,17 @@ internal class ProcessQuizDownloadUseCase(
         store.defer(
             lease,
             if (suspend) BatchState.SUSPENDED else lease.state,
-            if (suspend) suspendedDelay(lease.attempts, failure.retryAfter) else retryDelay(failure, lease.attempts),
+            if (suspend) suspendedDelay(lease, failure.retryAfter) else retryDelay(failure, lease.attempts),
             error,
-            attempts.coerceAtMost(if (suspend) MAX_ATTEMPTS else SUSPEND_AFTER),
+            if (suspend) nextSuspendedAttempt(lease) else attempts.coerceAtMost(SUSPEND_AFTER),
         )
     }
 
-    /** [attempts] counts the failures before this one, so the fifth failure waits the first step. */
-    private fun suspendedDelay(attempts: Int, retryAfter: Duration?): Duration {
-        val minutes = listOf(15L, 30L, 60L)[(attempts - SUSPEND_AFTER + 1).coerceIn(0, 2)]
+    private fun nextSuspendedAttempt(lease: BatchLease): Int =
+        if (lease.state == BatchState.SUSPENDED) (lease.attempts.coerceIn(SUSPEND_AFTER, MAX_ATTEMPTS - 1) + 1) else SUSPEND_AFTER
+
+    private fun suspendedDelay(lease: BatchLease, retryAfter: Duration?): Duration {
+        val minutes = listOf(15L, 30L, 60L)[(nextSuspendedAttempt(lease) - SUSPEND_AFTER).coerceAtMost(2)]
         return Duration.ofMinutes(minutes).plusSeconds(Random.nextLong(1, 21)).coerceAtLeast(retryAfter ?: Duration.ZERO)
     }
 
@@ -179,8 +181,8 @@ internal class ProcessQuizDownloadUseCase(
             status.status == lease.remoteStatus && overdue(lease) -> {
                 log.warn("GBIF quiz batch {} key {} suspended without progress", lease.id, lease.key)
                 store.defer(
-                    lease, BatchState.SUSPENDED, suspendedDelay(lease.attempts, null), "POLL_STALLED",
-                    (lease.attempts + 1).coerceIn(SUSPEND_AFTER, MAX_ATTEMPTS), status,
+                    lease, BatchState.SUSPENDED, suspendedDelay(lease, null), "POLL_STALLED",
+                    nextSuspendedAttempt(lease), status,
                 )
             }
             else -> store.defer(lease, BatchState.POLLING, POLL_INTERVAL, attempts = 0, status = status)
@@ -234,7 +236,11 @@ internal suspend fun <T> keepBatchLease(store: QuizBatchStorePort, lease: BatchL
         withContext(NonCancellable) {
             runCatching {
                 val state = if (lease.state == BatchState.SUBMITTING) BatchState.UNCERTAIN else lease.state
-                store.defer(lease, state, Duration.ZERO, "LEASE_INTERRUPTED")
+                if (state == BatchState.SUSPENDED) {
+                    store.defer(lease, state, Duration.ofMinutes(60), lease.lastError)
+                } else {
+                    store.defer(lease, state, Duration.ZERO, "LEASE_INTERRUPTED")
+                }
             }
         }
         throw cancelled

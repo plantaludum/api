@@ -228,13 +228,13 @@ class ProcessQuizDownloadUseCaseTest {
 
     @Test
     fun `probes of a long outage space out to one per hour and never give up`() {
-        val expected = mapOf(4 to 15L, 5 to 30L, 6 to 60L, 10 to 60L)
+        val expected = mapOf(0 to 30L, 5 to 30L, 6 to 60L, 10 to 60L)
         for ((attempts, minutes) in expected) {
             val probe = deferred(suspended(attempts), unreachable())
             assertThat(probe.state).isEqualTo(BatchState.SUSPENDED)
             assertThat(probe.delay).isGreaterThanOrEqualTo(Duration.ofMinutes(minutes).plusSeconds(1))
             assertThat(probe.delay).isLessThanOrEqualTo(Duration.ofMinutes(minutes).plusSeconds(20))
-            assertThat(probe.attempts).isEqualTo((attempts + 1).coerceAtMost(10))
+            assertThat(probe.attempts).isEqualTo((attempts + 1).coerceIn(6, 10))
         }
         val limited = deferred(suspended(5), unreachable(DownloadProblem.QUOTA, Duration.ofHours(3)))
         assertThat(limited.delay).isEqualTo(Duration.ofHours(3))
@@ -251,6 +251,16 @@ class ProcessQuizDownloadUseCaseTest {
         val later = deferred(suspended(attempts = 6, lastError = "POLL_STALLED", lastProgressAt = stale), running)
         assertThat(later.state).isEqualTo(BatchState.SUSPENDED)
         assertThat(later.delay).isGreaterThanOrEqualTo(Duration.ofMinutes(30))
+    }
+
+    @Test
+    fun `a suspension due to age establishes the same persisted backoff as five failed reads`() {
+        val aged = batchLease(BatchState.POLLING, "KEY", lastProgressAt = now.minus(Duration.ofHours(25)))
+        val first = deferred(aged, unreachable())
+        assertThat(first.state).isEqualTo(BatchState.SUSPENDED)
+        assertThat(first.attempts).isEqualTo(5)
+        val next = deferred(suspended(attempts = first.attempts), unreachable())
+        assertThat(next.delay).isGreaterThanOrEqualTo(Duration.ofMinutes(30))
     }
 
     @Test

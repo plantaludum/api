@@ -16,6 +16,12 @@ to see the boot and progress logs (one line every 100,000 lines read).
 
 ## Operator order
 
+The GBIF `LICENSE` download predicate selects occurrence records. The importer checks each photo
+separately, using the occurrence licence only if the photo declares none. It accepts CC0, CC BY,
+CC BY-NC, CC BY-SA and CC BY-NC-SA. An explicit ND clause makes a photo ineligible even when its
+occurrence is reusable. See [the enrichment runbook](enrichment.md#licences-des-photos-et-données-historiques)
+for existing cached photos and the permanent denial registry.
+
 ```
 mvn -N liquibase:update                                   # schema (and, on an older database, the REF-01 purge)
 ./ingest coldp --path <ColDP directory>                   # taxon referential

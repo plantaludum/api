@@ -132,7 +132,7 @@ internal class QuizBatchStoreAdapter(
             claim(
                 """
                 account_slot = :account AND (state IN ('UNCERTAIN','POLLING')
-                  OR (state = 'SUSPENDED' AND error IS DISTINCT FROM '$POLL_REFUSED_FINAL')
+                  OR (state = 'SUSPENDED' AND download_key IS NOT NULL AND error IS DISTINCT FROM '$POLL_REFUSED_FINAL')
                   OR (state = 'DONE' AND doi IS NULL))
                 """.trimIndent(),
                 import = false,
@@ -229,7 +229,7 @@ internal class QuizBatchStoreAdapter(
                 WHERE $locked
                 """.trimIndent(),
             ).params(lease.parameters() + mapOf(
-                "state" to state.name, "seconds" to delay.toSeconds(), "error" to error, "attempts" to attempts,
+                "state" to state.name, "seconds" to (delay.seconds + if (delay.nano == 0) 0 else 1), "error" to error, "attempts" to attempts,
                 "status" to status?.status?.take(128), "link" to status?.downloadLink, "records" to status?.totalRecords,
                 "size" to status?.sizeBytes, "doi" to status?.doi,
             )).update()

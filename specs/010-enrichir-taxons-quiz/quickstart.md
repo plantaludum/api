@@ -110,3 +110,6 @@ Contrôle croisé de `spec.md`, `plan.md`, `tasks.md`, `data-model.md` et `contr
 
 `mvn -pl observation -am test` : `QuizBatchResumeIntegrationTest` simule une panne de dix sondes (1, 2, 4, 8, 15, 30 puis 60 min), vérifie qu’aucune lecture ne part entre deux échéances, puis la reprise vers `READY_TO_SAVE` sans aucun POST.
 
+Les témoins de FR-006 couvrent les variantes BY-ND et BY-NC-ND, les cinq licences admises, Search sous licence d’occurrence compatible, le DWCA quiz et `./ingest`, et la réévaluation d’une photo déjà stockée. Vérifier la stabilité de l’identifiant d’observation, l’exclusion de la photo au comptage et à la lecture, et l’absence d’interdiction permanente pour un ND isolé. Un doublon ND dont la ligne tronquée a perdu son crédit reste non affichable sans entrer au registre permanent. Un refresh peut conserver une nouvelle preuve ND même si aucune photo n’est affichable.
+
+Preuve Implement : le réacteur `mvn -o -fae -Dkotlin.compiler.incremental=false -Dmaven.repo.local=<dépôt-isolé> test` passe sous Java 21 avec PostgreSQL jetable et GBIF simulé : **862 tests, 0 échec, 0 erreur, 0 ignoré**. Les deux régressions ci-dessus échouaient avant correction dans la suite ciblée (53 tests). La revue humaine du diff reste ouverte (T039).

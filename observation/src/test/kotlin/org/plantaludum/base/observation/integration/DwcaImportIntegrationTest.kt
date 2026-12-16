@@ -627,6 +627,70 @@ class DwcaImportIntegrationTest {
   }
 
   @Test
+  fun `both archive imports reject ND without persisting a permanent denial`() {
+    listOf(false, true).forEach { quiz ->
+      val id = if (quiz) 930L else 931L
+      val occurrence = if (quiz) inatOccurrence(id, "SP1") else occurrence(id, "SP1") + "\tPRESENT"
+      val zip = quizZip(
+        "licenses-$quiz.zip",
+        listOf(occurrence),
+        listOf(media(id, n = 1, license = "CC BY-ND 4.0"), media(id, n = 2, license = "CC BY-NC-SA 4.0")),
+      )
+      if (quiz) importQuizBatch(zip, listOf("SP1")) else import(zip)
+      val reusable = "SELECT m.url FROM observation_media m JOIN observation o ON o.id = m.observation_id " +
+        "WHERE o.gbif_id = ? AND m.license_type NOT IN ('NO_DERIVATIVES','ALL_RIGHTS_RESERVED')"
+      assertThat(jdbc.queryForList(reusable, String::class.java, id)).isEqualTo(listOf("https://bs.plantnet.org/$id-2.jpg"))
+      assertThat(count("SELECT count(*) FROM quiz_enrichment_media_denial WHERE gbif_id = ?", id)).isEqualTo(0L)
+      val later = quizZip("no-licence-$quiz.zip", listOf(occurrence), listOf(media(id, n = 1, license = "")))
+      if (quiz) {
+        jdbc.execute("TRUNCATE gbif_batch_species, species_enrichment, gbif_batch")
+        importQuizBatch(later, listOf("SP1"))
+      } else {
+        import(later)
+      }
+      assertThat(jdbc.queryForList(reusable, String::class.java, id)).isEqualTo(listOf("https://bs.plantnet.org/$id-2.jpg"))
+    }
+  }
+
+  @Test
+  fun `a new ND declaration hides the cached photo even if the occurrence has no other photo`() {
+    listOf(false, true).forEach { quiz ->
+      val id = if (quiz) 932L else 933L
+      val url = "https://bs.plantnet.org/$id-1.jpg"
+      storedPhotos(id, url)
+      val previousId = count("SELECT id FROM observation WHERE gbif_id = ?", id)
+      val row = inatOccurrence(id, "SP1")
+      val zip = quizZip("recheck-$quiz.zip", listOf(row), listOf(media(id, license = "CC BY-NC-ND 4.0")))
+      if (quiz) importQuizBatch(zip, listOf("SP1")) else import(zip)
+      assertThat(value("SELECT license_type FROM observation_media WHERE url = ?", url)).isEqualTo("NO_DERIVATIVES")
+      assertThat(count("SELECT id FROM observation WHERE gbif_id = ?", id)).isEqualTo(previousId)
+      assertThat(count("SELECT count(*) FROM quiz_enrichment_media_denial WHERE gbif_id = ?", id)).isEqualTo(0L)
+      val omitted = quizZip("omitted-$quiz.zip", listOf(row), listOf(media(id, license = ""), media(id, n = 2)))
+      if (quiz) {
+        jdbc.execute("TRUNCATE gbif_batch_species, species_enrichment, gbif_batch")
+        importQuizBatch(omitted, listOf("SP1"))
+      } else {
+        import(omitted)
+      }
+      assertThat(value("SELECT license_type FROM observation_media WHERE url = ?", url)).isEqualTo("NO_DERIVATIVES")
+    }
+  }
+
+  @Test
+  fun `a damaged ND duplicate with a missing credit does not make the restriction permanent`() {
+    val id = 934L
+    val readableNd = media(id, license = "CC BY-ND 4.0", rightsHolder = "Credit")
+    val archive = quizZip(
+      "damaged-nd-credit.zip",
+      listOf(inatOccurrence(id, "SP1")),
+      listOf(readableNd, readableNd.substringBeforeLast('\t'), media(id, n = 2)),
+    )
+    val batch = importQuizBatch(archive, listOf("SP1"))
+    assertThat(count("SELECT unattributed_count FROM gbif_batch WHERE id = ?", batch)).isEqualTo(1L)
+    assertThat(count("SELECT count(*) FROM quiz_enrichment_media_denial WHERE gbif_id = ?", id)).isEqualTo(0L)
+  }
+
+  @Test
   fun `repeated imports of a known dataset consume no dataset identifier`() {
     fun consumed() = count("SELECT pg_sequence_last_value(pg_get_serial_sequence('gbif_observation_dataset','id')::regclass)")
     import(archive())

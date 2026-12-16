@@ -37,6 +37,7 @@ class RefreshTaxonMediaUseCaseTest {
     institutionCode: String? = null,
     eventTime: java.time.LocalTime? = null,
     locality: String? = null,
+    hasDeclaredLicense: Boolean = true,
   ): Observation = either {
     CachedObservation.of(
       id = id,
@@ -52,6 +53,7 @@ class RefreshTaxonMediaUseCaseTest {
           type = MediaType.STILL_IMAGE,
           url = url,
           license = License(type = licenseType),
+          hasDeclaredLicense = hasDeclaredLicense,
         )
       ),
     )
@@ -152,6 +154,51 @@ class RefreshTaxonMediaUseCaseTest {
       assertThat(refreshed.id.value).isEqualTo(10L)
       assertThat(refreshed.media.single().license.type).isEqualTo(LicenseType.CC_BY_NC)
     }
+  }
+
+  @Test
+  fun `refresh hides a contradictory ND URL and preserves another photo absent from the source response`() = runBlocking {
+    val old = anObservation(1L, id = 10L)
+    val other = anObservation(1L, url = "https://example.org/other.jpg").media.single()
+    val restricted = anObservation(1L, licenseType = LicenseType.NO_DERIVATIVES)
+    val store = FakeObservationStore().apply { seed(old.withMedia(old.media + other)) }
+    val gbif = FakeGbifOccurrenceClientPort(result = Either.Right(listOf(restricted.withMedia(old.media + restricted.media))))
+
+    useCase(gbif, store, FakeMediaRefreshStatePort()).execute(RefreshTaxonMediaCommand(taxonId = "1"))
+
+    assertThat(store.ofTaxon("1").single().reusableImages().map { it.url.value })
+      .isEqualTo(listOf(other.url.value))
+
+    val newPhoto = anObservation(1L, url = "https://example.org/new.jpg").media.single()
+    val withoutLicense = anObservation(1L, hasDeclaredLicense = false)
+    val later = FakeGbifOccurrenceClientPort(result = Either.Right(listOf(withoutLicense.withMedia(withoutLicense.media + newPhoto))))
+    useCase(later, store, FakeMediaRefreshStatePort()).execute(RefreshTaxonMediaCommand(taxonId = "1"))
+
+    assertThat(store.ofTaxon("1").single().reusableImages().map { it.url.value }.toSet())
+      .isEqualTo(setOf(other.url.value, newPhoto.url.value))
+  }
+
+  @Test
+  fun `refresh does not clear a source confirmed ND restriction using the occurrence fallback`() = runBlocking {
+    val old = anObservation(1L, id = 10L, licenseType = LicenseType.NO_DERIVATIVES)
+    val store = FakeObservationStore().apply { seed(old) }
+    val gbif = FakeGbifOccurrenceClientPort(result = Either.Right(listOf(anObservation(1L, hasDeclaredLicense = false))))
+
+    useCase(gbif, store, FakeMediaRefreshStatePort()).execute(RefreshTaxonMediaCommand(taxonId = "1"))
+
+    assertThat(store.ofTaxon("1").single().reusableImages()).isEqualTo(emptyList())
+  }
+
+  @Test
+  fun `refresh remembers a newly restricted URL even when no photo is displayable`() = runBlocking {
+    val old = anObservation(1L, id = 10L, licenseType = LicenseType.NO_DERIVATIVES)
+    val url = "https://example.org/new.jpg"
+    val store = FakeObservationStore().apply { seed(old) }
+    val fresh = anObservation(1L, url = url, licenseType = LicenseType.NO_DERIVATIVES)
+    val gbif = FakeGbifOccurrenceClientPort(result = Either.Right(listOf(fresh)))
+    useCase(gbif, store, FakeMediaRefreshStatePort()).execute(RefreshTaxonMediaCommand(taxonId = "1"))
+    assertThat(store.ofTaxon("1").single().media.associate { it.url.value to it.license.type }[url])
+      .isEqualTo(LicenseType.NO_DERIVATIVES)
   }
 
   @Test

@@ -105,3 +105,9 @@ Toutes les tâches sauf T032 sont cochées après des preuves Surefire (Java 21,
 - [X] T034 Réclamer et relire les lots `SUSPENDED` à l’échéance persistée ; marquer `POLL_REFUSED_FINAL` — `ProcessQuizDownloadUseCase.kt`, `QuizBatchStoreAdapter.kt`
 - [X] T035 Amender spec, plan, modèle, quickstart et procédure opérateur — `specs/010-enrichir-taxons-quiz/`, `docs/enrichment.md`
 
+## Phase 8 — Licences des photos et clôture de la reprise
+
+- [X] T036 Éprouver en rouge puis en vert les variantes ND explicites, la voie rapide, le DWCA quiz et `./ingest`, et la lecture d’une photo réévaluée.
+- [X] T037 Appliquer la même règle de validation photo aux chemins GBIF et PostgreSQL ; conserver les refus permanents et documenter les lignes historiques impossibles à reclassifier sans source.
+- [X] T038 Vérifier les délais et le runbook de reprise `SUSPENDED`, puis rejouer le réacteur complet.
+- [ ] T039 Revue humaine du diff après Implement.

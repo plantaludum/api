@@ -116,6 +116,7 @@ internal class ScriptedGbif(
         return submitResult
     }
     override suspend fun poll(key: String): Either<DownloadFailure, GbifDownloadStatus> {
+        pollKeys += key
         polled = key
         return pollResult
     }
@@ -125,6 +126,7 @@ internal class ScriptedGbif(
         return historyResult
     }
     var polled: String? = null
+    val pollKeys = mutableListOf<String>()
     var downloadResult: Either<DownloadFailure, SavedQuizArchive> = Either.Left(DownloadFailure(DownloadProblem.UNAVAILABLE))
     val downloads = mutableListOf<Pair<String, Long?>>()
     override suspend fun download(url: String, target: Path, expectedSize: Long?): Either<DownloadFailure, SavedQuizArchive> {

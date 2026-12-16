@@ -137,8 +137,9 @@ internal class ImportDwcaUseCase(
     val url = line.identifier?.takeIf(OccurrenceText::isWebUrl)
     // An empty address matches no media, so an unrecovered one blocks no readable line.
     session.rejectMedia(gbifId, url.orEmpty())
-    if (url != null && LicenseType.parse(line.license) == LicenseType.ALL_RIGHTS_RESERVED) {
-      session.stageMedia(StagedMedia(gbifId, url, LicenseType.ALL_RIGHTS_RESERVED.name, null, null))
+    val license = LicenseType.parse(line.license)
+    if (url != null && (license == LicenseType.ALL_RIGHTS_RESERVED || license == LicenseType.NO_DERIVATIVES)) {
+      session.stageMedia(StagedMedia(gbifId, url, license.name, null, null, recoveredFromMalformedLine = true))
     }
   }
 
@@ -197,7 +198,8 @@ internal class ImportDwcaUseCase(
     if (!row.type.equals(STILL_IMAGE, ignoreCase = true)) return tally.skipMedia(NOT_STILL_IMAGE)
     val url = row.identifier?.takeIf(OccurrenceText::isWebUrl) ?: return tally.skipMedia(NO_WEB_URL)
     tally.stageMedia()
-    session?.stageMedia(toStaged(row, url, LicenseType.parse(row.license)))
+    val declaredLicense = row.license?.let { LicenseType.parse(it) ?: LicenseType.UNKNOWN }
+    session?.stageMedia(toStaged(row, url, declaredLicense))
   }
 
   private fun toStaged(row: DwcaMultimediaRow, url: String, license: LicenseType?): StagedMedia =

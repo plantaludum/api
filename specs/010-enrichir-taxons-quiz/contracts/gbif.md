@@ -45,3 +45,5 @@ Le critère rapide reste `M < 20`, y compris si l’espèce est sous garde FR-00
 Conserver à la frontière le type de défaillance (quota et `Retry-After`, refus certain, transport incertain, métadonnées, flux, import) au lieu d’analyser un texte `ServerError`. Propager l’annulation de coroutine. Faux transport Ktor : vérifier corps, paramètres répétés, encodage, absence de secret journalisé, séquence de statuts et nombre de POST. Pas d’appel GBIF dans les tests. La politique de retry du téléchargement ne doit pas envelopper le POST ni Search rapide.
 
 Le lien d’archive peut rediriger : au plus trois redirections sont suivies, chacune vers un hôte GBIF (ou l’origine configurée) en HTTPS, sans identifiants. Le POST ne suit aucune redirection.
+
+`LICENSE` (DWCA) et `license` (Search) portent sur l’occurrence, selon la [référence GBIF](https://techdocs.gbif.org/openapi/occurrence.json). La licence photo provient de `multimedia.txt` ou de `media[].license` : GBIF [autorise qu’elle diffère](https://techdocs.gbif.org/en/data-publishing/multimedia-publishing#choose-a-license). Aucun filtre distant ne remplace le contrôle local de FR-006.

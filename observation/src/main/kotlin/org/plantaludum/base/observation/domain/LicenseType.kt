@@ -6,6 +6,7 @@ internal enum class LicenseType {
     CC_BY_NC,
     CC_BY_SA,
     CC_BY_NC_SA,
+    NO_DERIVATIVES,
     ALL_RIGHTS_RESERVED,
     UNKNOWN,
     ;
@@ -19,9 +20,6 @@ internal enum class LicenseType {
          * (`Susan Brown (cc-by-sa)`, the form Pl@ntNet media use). The parentheses are read first,
          * so that a name that happens to contain `by` cannot decide the licence. Null when the
          * text names no known licence, so that a caller can fall back to another source.
-         *
-         * NoDerivatives variants are read as their base licence: the app displays images and
-         * never derives from them.
          */
         fun parse(raw: String?): LicenseType? {
             val text = raw?.trim()?.ifBlank { null } ?: return null
@@ -32,6 +30,7 @@ internal enum class LicenseType {
         private fun match(text: String): LicenseType? {
             val normalized = text.trim().lowercase().replace('_', '-').replace(' ', '-')
             return when {
+                ND_TOKEN.containsMatchIn(normalized) || NO_DERIVATIVES_LABEL.containsMatchIn(normalized) -> NO_DERIVATIVES
                 "publicdomain" in normalized || "cc0" in normalized -> CC0
                 "by-nc-sa" in normalized -> CC_BY_NC_SA
                 "by-nc" in normalized -> CC_BY_NC
@@ -41,5 +40,8 @@ internal enum class LicenseType {
                 else -> null
             }
         }
+
+        private val ND_TOKEN = Regex("(?<![a-z0-9])nd(?![a-z0-9])")
+        private val NO_DERIVATIVES_LABEL = Regex("no-*deriv")
     }
 }

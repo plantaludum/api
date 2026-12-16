@@ -35,6 +35,7 @@ internal data class StagedMedia(
     val licenseType: String?,
     val rightsHolder: String?,
     val createdDate: LocalDate?,
+    val recoveredFromMalformedLine: Boolean = false,
 )
 
 internal data class ObservationMergeCounts(

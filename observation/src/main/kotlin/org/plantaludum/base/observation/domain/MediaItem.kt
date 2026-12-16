@@ -23,6 +23,7 @@ internal class MediaItem private constructor(
     val url: NonEmptyString,
     val license: License,
     val createdDate: LocalDate?,
+    val hasDeclaredLicense: Boolean,
 ) {
     fun isImage(): Boolean = type == MediaType.STILL_IMAGE
 
@@ -31,7 +32,7 @@ internal class MediaItem private constructor(
 
     /** Same media item with a refreshed licence; identity (id/url...) is preserved. */
     fun withLicense(newLicense: License): MediaItem =
-        MediaItem(id, taxonId, type, url, newLicense, createdDate)
+        MediaItem(id, taxonId, type, url, newLicense, createdDate, hasDeclaredLicense)
 
     fun attributionText(): String {
         val holder = license.rightsHolder ?: "Unknown"
@@ -50,9 +51,10 @@ internal class MediaItem private constructor(
             url: String,
             license: License,
             createdDate: LocalDate? = null,
+            hasDeclaredLicense: Boolean = true,
         ): MediaItem = ensure {
             validate(
-                MediaItem(id, TaxonId.of(taxonId), type, url.toNonEmptyString(), license, createdDate)
+                MediaItem(id, TaxonId.of(taxonId), type, url.toNonEmptyString(), license, createdDate, hasDeclaredLicense)
             ) {}
         }.bind()
     }

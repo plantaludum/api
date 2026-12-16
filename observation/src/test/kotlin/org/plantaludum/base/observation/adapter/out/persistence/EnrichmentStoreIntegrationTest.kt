@@ -475,7 +475,11 @@ class EnrichmentStoreIntegrationTest {
     fun `the operator runbook resumes a suspended poll with the same key`() {
         val resume = runbookBlocks()[0]
         val batch = operatorBatch("SUSPENDED", "SUS-KEY", "SUS")
-        runbook(resume, mapOf("batch_id" to batch.toString(), "download_key" to "SUS-KEY", "operator_actor" to "ops@example.test", "operator_proof" to "GBIF reachable again"))
+        val values = mapOf("batch_id" to batch.toString(), "download_key" to "SUS-KEY", "operator_actor" to "ops@example.test", "operator_proof" to "GBIF reachable again")
+        runbook(resume, values)
+        assertThat(jdbc.queryForObject("SELECT state FROM gbif_batch WHERE id = ?", String::class.java, batch)).isEqualTo("SUSPENDED")
+        jdbc.update("UPDATE gbif_batch SET error = 'POLL_REFUSED_FINAL' WHERE id = ?", batch)
+        runbook(resume, values)
         assertThat(jdbc.queryForObject("SELECT state || ':' || download_key FROM gbif_batch WHERE id = ?", String::class.java, batch))
             .isEqualTo("POLLING:SUS-KEY")
     }
@@ -502,6 +506,23 @@ class EnrichmentStoreIntegrationTest {
             String::class.java,
         )).isEqualTo("FAILED:true")
     }
+
+  @Test
+  fun `the rapid lane stops counting a cached photo whose source now says ND`() = runBlocking {
+    val species = "ND-CHECK"
+    val gbifId = 8_405_001L
+    val original = photoObservation(gbifId, species, 1)
+    assertThat(rapidAdded(species, 0, listOf(gbifId to 1)).second).isEqualTo(1L)
+    jdbc.update("UPDATE species_enrichment SET fast_last_get_at = NULL")
+    val store = QuizMediaFillStoreAdapter(client, manager)
+    val lease = requireNotNull(store.claim())
+    val nd = requireNotNull(LicenseType.parse("CC BY-ND 4.0"))
+    val corrected = original.withMedia(original.media.map { it.withLicense(License(nd)) })
+    store.apply(lease, RawOccurrencePage(listOf(corrected), 1, true))
+    assertThat(speciesCoverage(client, listOf(species)).getValue(species)).isEqualTo(SpeciesCoverage(0, 0))
+    assertThat(jdbc.queryForObject("SELECT count(*) FROM quiz_enrichment_media_denial WHERE gbif_id = ?", Long::class.java, gbifId))
+      .isEqualTo(0L)
+  }
 
   @Test
   fun `the rapid lane does not consume a dataset identifier for a dataset it already knows`() = runBlocking {

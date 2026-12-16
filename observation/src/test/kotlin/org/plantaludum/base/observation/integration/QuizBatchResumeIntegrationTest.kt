@@ -61,23 +61,22 @@ class QuizBatchResumeIntegrationTest {
                 "VALUES (?,ARRAY['SP'],repeat('a',64),100,1000,'slot','POLLING','KEY')",
             UUID.randomUUID(),
         )
-        var reads = 0
         val gbif = ScriptedGbif().apply { pollResult = Either.Left(DownloadFailure(DownloadProblem.UNAVAILABLE, 503)) }
         val waits = (1..10).map {
             makeDue()
             assertThat(pass(gbif)).isEqualTo(true)
-            reads++
             repeat(3) { assertThat(pass(gbif)).isEqualTo(false) }
             waitMinutes()
         }
         assertThat(waits).isEqualTo(listOf<Long>(1, 2, 4, 8, 15, 30, 60, 60, 60, 60))
         assertThat(row()).isEqualTo("SUSPENDED:10:POLL_UNAVAILABLE")
-        assertThat(reads).isEqualTo(10)
+        assertThat(gbif.pollKeys).isEqualTo(List(10) { "KEY" })
 
         gbif.pollResult = Either.Right(GbifDownloadStatus("KEY", "SUCCEEDED", 10, 100, "https://api.gbif.org/k.zip", "10.15468/x"))
         makeDue()
         assertThat(pass(gbif)).isEqualTo(true)
         assertThat(row()).isEqualTo("READY_TO_SAVE:0:-")
+        assertThat(gbif.pollKeys).isEqualTo(List(11) { "KEY" })
         assertThat(gbif.submits).isEqualTo(0)
     }
 }

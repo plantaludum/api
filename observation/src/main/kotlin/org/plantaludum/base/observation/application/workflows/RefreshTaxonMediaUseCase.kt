@@ -145,9 +145,9 @@ internal class RefreshTaxonMediaUseCase(
       val merged = mergeMedia(old.media, incoming.media)
       val licenceChanges = countLicenseChanges(old.media, merged)
       val mediaChanged = licenceChanges > 0 || hasMediaChanges(old.media, merged)
-      // The store refuses an observation without a displayable image, and dropping a cached row
-      // here could orphan a quiz pin, so such media are not applied and the stored ones stay.
-      val applyMedia = mediaChanged && old.withMedia(merged).hasUsableMedia()
+      // An explicit restriction can hide the last photo without orphaning a quiz pin.
+      val updatedMedia = old.withMedia(merged)
+      val applyMedia = mediaChanged && (updatedMedia.hasUsableMedia() || updatedMedia.addsNdEvidenceTo(old))
       if (mediaChanged && !applyMedia) {
         log.info("Kept the media of observation ${old.gbifRef.gbifId} of taxonId=$taxonId: the refreshed media have no displayable image")
       }
@@ -157,7 +157,7 @@ internal class RefreshTaxonMediaUseCase(
         continue
       }
       val refreshed = old.withMedia(if (applyMedia) merged else old.media).withOccurrenceDetail(incoming)
-      if (!refreshed.hasUsableMedia()) {
+      if (!refreshed.hasUsableMedia() && !applyMedia) {
         // A row stored before the media-only rule (no displayable image left) cannot be written
         // again; it stays as it is.
         notRefreshed++
@@ -212,16 +212,26 @@ internal class RefreshTaxonMediaUseCase(
    */
   private fun mergeMedia(cached: List<MediaItem>, incoming: List<MediaItem>): List<MediaItem> {
     val previousByUrl = cached.associateBy { it.url.value }
-    return incoming.map { fresh ->
+    val incomingByUrl = incoming.groupBy { it.url.value }
+    val selected = incomingByUrl.values.flatMap { photos ->
+      photos.firstOrNull { it.license.type == LicenseType.NO_DERIVATIVES }?.let(::listOf) ?: photos
+    }
+    val refreshed = selected.map { fresh ->
       val previous = previousByUrl[fresh.url.value] ?: return@map fresh
       val previousLicense = previous.license
       val freshLicense = fresh.license
+      val keepPrevious = freshLicense.type == LicenseType.UNKNOWN ||
+        previousLicense.type == LicenseType.NO_DERIVATIVES && !fresh.hasDeclaredLicense
       fresh.withLicense(
         License(
-          type = if (freshLicense.type == LicenseType.UNKNOWN) previousLicense.type else freshLicense.type,
+          type = if (keepPrevious) previousLicense.type else freshLicense.type,
           rightsHolder = freshLicense.rightsHolder ?: previousLicense.rightsHolder,
         )
       )
+    }
+    val containsNd = refreshed.any { it.license.type == LicenseType.NO_DERIVATIVES }
+    return refreshed + cached.filter {
+      it.url.value !in incomingByUrl && (containsNd || it.license.type == LicenseType.NO_DERIVATIVES)
     }
   }
 

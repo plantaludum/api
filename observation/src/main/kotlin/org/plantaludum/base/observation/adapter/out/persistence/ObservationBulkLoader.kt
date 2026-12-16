@@ -83,7 +83,7 @@ internal class ObservationBulkLoader(
                     """.trimIndent()
                 )
                 statement.execute(
-                    "CREATE TEMP TABLE dwca_media (line BIGINT, gbif_id BIGINT, url TEXT, license_type VARCHAR(30), rights_holder TEXT, created_date DATE)"
+                    "CREATE TEMP TABLE dwca_media (line BIGINT, gbif_id BIGINT, url TEXT, license_type VARCHAR(30), rights_holder TEXT, created_date DATE, recovered BOOLEAN)"
                 )
                 statement.execute("CREATE TEMP TABLE dwca_rejected_media (gbif_id BIGINT, url TEXT)")
                 statement.execute("CREATE TEMP TABLE dwca_taxon (taxon_key VARCHAR(64) PRIMARY KEY, species_key VARCHAR(32))")
@@ -115,6 +115,7 @@ internal class ObservationBulkLoader(
         override fun stageMedia(media: StagedMedia) {
             staging(this.media).write(
                 (++line).toString(), media.gbifId.toString(), media.url, media.licenseType, media.rightsHolder, media.createdDate?.toString(),
+                media.recoveredFromMalformedLine.toString(),
             )
         }
 
@@ -279,6 +280,18 @@ internal class ObservationBulkLoader(
                 )
                 sql.execute(
                     """
+                    UPDATE observation_media stored SET license_type = 'NO_DERIVATIVES'
+                    FROM observation p
+                    WHERE p.id = stored.observation_id AND stored.license_type NOT IN ('NO_DERIVATIVES','ALL_RIGHTS_RESERVED')
+                      AND (p.gbif_id, stored.url) IN (
+                        SELECT o.gbif_id, m.url FROM dwca_occurrence o JOIN dwca_media m USING(gbif_id)
+                        WHERE o.line BETWEEN ? AND ? AND coalesce(m.license_type,o.license_type) = 'NO_DERIVATIVES'
+                      )
+                    """.trimIndent(),
+                    from, to,
+                )
+                sql.execute(
+                    """
                     WITH source AS (
                         SELECT DISTINCT ON (o.gbif_id) o.*, d.id AS dataset_id,
                                coalesce(k1.taxon_key, k2.taxon_key) AS exact_taxon,
@@ -298,6 +311,14 @@ internal class ObservationBulkLoader(
                         FROM source s WHERE EXISTS (
                             SELECT FROM dwca_media m WHERE m.gbif_id = s.gbif_id
                               AND coalesce(m.license_type,s.license_type) IN ($licenses)
+                              AND (m.license_type IS NOT NULL OR NOT EXISTS (
+                                SELECT FROM observation cached JOIN observation_media nd ON nd.observation_id = cached.id
+                                WHERE cached.gbif_id = m.gbif_id AND nd.url = m.url AND nd.license_type = 'NO_DERIVATIVES'
+                              ))
+                              AND NOT EXISTS (
+                                SELECT FROM dwca_media nd WHERE nd.gbif_id = m.gbif_id AND nd.url = m.url
+                                  AND nd.license_type = 'NO_DERIVATIVES'
+                              )
                               AND NOT EXISTS (
                                 SELECT FROM quiz_enrichment_media_denial denied WHERE denied.gbif_id = m.gbif_id AND denied.url = m.url
                               )
@@ -322,7 +343,19 @@ internal class ObservationBulkLoader(
                     """.trimIndent(),
                     from, to,
                 )
-                sql.execute("DELETE FROM observation_media m USING dwca_written w WHERE m.observation_id = w.id")
+                sql.execute(
+                    """
+                    DELETE FROM observation_media stored USING dwca_written w
+                    WHERE stored.observation_id = w.id AND (
+                      stored.license_type <> 'NO_DERIVATIVES' OR (
+                        EXISTS (SELECT FROM dwca_media m WHERE m.gbif_id = w.gbif_id AND m.url = stored.url
+                          AND m.license_type IN ($licenses))
+                        AND NOT EXISTS (SELECT FROM dwca_media m WHERE m.gbif_id = w.gbif_id AND m.url = stored.url
+                          AND m.license_type = 'NO_DERIVATIVES')
+                      )
+                    )
+                    """.trimIndent(),
+                )
                 // The media keep the order of the file, so that an observation shows its first image first.
                 mediaWritten += sql.update(
                     """
@@ -332,10 +365,29 @@ internal class ObservationBulkLoader(
                     JOIN dwca_media m ON m.gbif_id = w.gbif_id
                     WHERE coalesce(m.license_type, w.source_license) IN ($licenses)
                       AND NOT EXISTS (
+                          SELECT FROM observation_media kept WHERE kept.observation_id = w.id AND kept.url = m.url
+                            AND kept.license_type = 'NO_DERIVATIVES'
+                      )
+                      AND NOT EXISTS (
+                          SELECT FROM dwca_media nd WHERE nd.gbif_id = m.gbif_id AND nd.url = m.url
+                            AND nd.license_type = 'NO_DERIVATIVES'
+                      )
+                      AND NOT EXISTS (
                           SELECT FROM quiz_enrichment_media_denial denied WHERE denied.gbif_id = w.gbif_id AND denied.url = m.url
                       )
                     ORDER BY w.id, m.line
                     """.trimIndent()
+                )
+                sql.execute(
+                    """
+                    INSERT INTO observation_media(observation_id,type,url,license_type)
+                    SELECT DISTINCT p.id, 'STILL_IMAGE', m.url, 'NO_DERIVATIVES'
+                    FROM dwca_occurrence o JOIN dwca_media m USING(gbif_id) JOIN observation p USING(gbif_id)
+                    WHERE o.line BETWEEN ? AND ? AND coalesce(m.license_type,o.license_type) = 'NO_DERIVATIVES'
+                      AND NOT EXISTS (SELECT FROM observation_media stored WHERE stored.observation_id = p.id AND stored.url = m.url)
+                      AND NOT EXISTS (SELECT FROM quiz_enrichment_media_denial d WHERE d.gbif_id = o.gbif_id AND d.url = m.url)
+                    """.trimIndent(),
+                    from, to,
                 )
                 inserted += sql.long("SELECT count(*) FROM dwca_written WHERE inserted")
                 updated += sql.long("SELECT count(*) FROM dwca_written WHERE NOT inserted")
@@ -366,7 +418,7 @@ internal class ObservationBulkLoader(
             connection.createStatement().use { statement ->
                 statement.execute(
                     "DROP TABLE IF EXISTS dwca_occurrence, dwca_media, dwca_rejected_media, dwca_taxon, dwca_written, " +
-                        "dwca_quiz_rows, dwca_quiz_occurrence, dwca_quiz_media, dwca_quiz_denied, dwca_quiz_credit",
+                        "dwca_quiz_rows, dwca_quiz_occurrence, dwca_quiz_media, dwca_quiz_denied, dwca_quiz_credit, dwca_quiz_nd",
                 )
             }
             connection.commit()

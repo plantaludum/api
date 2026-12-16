@@ -67,3 +67,6 @@ Pas de dérogation. La double écriture locale intention/réception évite le co
 
 Un lot `SUSPENDED` a une clé connue : la voie du lot le réclame à l’échéance persistée et relit cette clé, sans POST ni migration. Les délais (15, 30, 60 min) bornent la charge à une lecture par heure pendant une panne longue. Un refus répété reste à l’opérateur. Règles dans [data-model](data-model.md).
 
+## Validation des licences photo
+
+Le décodage de la licence distingue ND avant de reconnaître les familles autorisées. Les deux transports GBIF et les imports DWCA utilisent ce décodage ; la sélection SQL et le domaine écartent les photos explicitement ND. Une preuve relue à la source permet d’écarter la photo correspondante sans effacer l’observation ni ses épingles. Les libellés historiques sont conservés sans preuve, et le registre des interdictions permanentes reste distinct de la validation de la licence du jour. T036–T038 couvrent Implement et ses validations ; T039 correspond à la revue humaine.

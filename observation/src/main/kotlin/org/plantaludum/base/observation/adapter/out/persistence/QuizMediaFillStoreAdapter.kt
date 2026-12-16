@@ -5,6 +5,7 @@ import org.plantaludum.base.observation.application.port.out.FastFillOutcome
 import org.plantaludum.base.observation.application.port.out.QuizMediaFillStorePort
 import org.plantaludum.base.observation.application.port.out.RawOccurrencePage
 import org.plantaludum.base.observation.domain.MediaItem
+import org.plantaludum.base.observation.domain.LicenseType
 import org.plantaludum.base.observation.domain.Observation
 import org.plantaludum.base.observation.domain.SpeciesCoverage
 import org.plantaludum.common.ext.withContextIO
@@ -93,12 +94,14 @@ internal class QuizMediaFillStoreAdapter(
                 finishPage(lease, outcome, lease.offset, initial.media)
                 return@withOwned
             }
-            val missing = (SpeciesCoverage.FAST_MEDIA_TARGET - initial.media).coerceAtLeast(0).toInt()
+            lockOccurrenceIds(jdbc, page.observations.map { it.gbifRef.gbifId })
+            page.observations.forEach { markRestrictedPhotos(lease.species, it) }
+            val missing = (SpeciesCoverage.FAST_MEDIA_TARGET - coverage(lease).media).coerceAtLeast(0).toInt()
             var inserted = 0
-            if (missing > 0) lockOccurrenceIds(jdbc, page.observations.map { it.gbifRef.gbifId })
             for (record in page.observations) {
                 if (inserted == missing) break
                 inserted += appendMedia(lease.species, record, missing - inserted)
+                markRestrictedPhotos(lease.species, record)
             }
             val latest = coverage(lease)
             val nextOffset = (lease.offset + page.rawSize).coerceAtMost(SEARCH_CAP)
@@ -127,6 +130,32 @@ internal class QuizMediaFillStoreAdapter(
         }
     }
 
+    private fun markRestrictedPhotos(species: String, record: Observation) {
+        val urls = record.media.filter { it.license.type == LicenseType.NO_DERIVATIVES }.map { it.url.value }
+        val dataset = record.gbifRef.datasetKey ?: return
+        if (urls.isEmpty() || record.speciesTaxonId?.value != species) return
+        jdbc.sql(
+            """
+            UPDATE observation_media m SET license_type = 'NO_DERIVATIVES'
+            FROM observation o JOIN gbif_observation_dataset d ON d.id = o.dataset_id
+            WHERE m.observation_id = o.id AND o.gbif_id = :gbifId AND d.dataset_key = :dataset
+              AND coalesce(o.species_taxon_id,o.taxon_id) = :species AND m.url IN (:urls)
+              AND m.license_type NOT IN ('NO_DERIVATIVES','ALL_RIGHTS_RESERVED')
+            """.trimIndent(),
+        ).params(mapOf("gbifId" to record.gbifRef.gbifId, "dataset" to dataset, "species" to species, "urls" to urls)).update()
+        jdbc.sql(
+            """
+            INSERT INTO observation_media(observation_id, type, url, license_type)
+            SELECT o.id, 'STILL_IMAGE', nd.url, 'NO_DERIVATIVES'
+            FROM observation o JOIN gbif_observation_dataset d ON d.id = o.dataset_id
+            CROSS JOIN unnest(CAST(:urls AS varchar[])) AS nd(url)
+            WHERE o.gbif_id = :gbifId AND d.dataset_key = :dataset AND coalesce(o.species_taxon_id,o.taxon_id) = :species
+              AND NOT EXISTS (SELECT FROM observation_media m WHERE m.observation_id = o.id AND m.url = nd.url)
+              AND NOT EXISTS (SELECT FROM quiz_enrichment_media_denial blocked WHERE blocked.gbif_id = o.gbif_id AND blocked.url = nd.url)
+            """.trimIndent(),
+        ).params(mapOf("gbifId" to record.gbifRef.gbifId, "dataset" to dataset, "species" to species, "urls" to urls.distinct().sqlArray())).update()
+    }
+
     private fun appendMedia(species: String, record: Observation, maximum: Int): Int {
         val dataset = record.gbifRef.datasetKey ?: return 0
         if (record.speciesTaxonId?.value != species) return 0
@@ -150,12 +179,21 @@ internal class QuizMediaFillStoreAdapter(
         ).params(parentArgs).query(Long::class.javaObjectType).optional().orElse(null) ?: return 0
         val alreadyKnown = jdbc.sql(
             """
-            SELECT url FROM observation_media WHERE observation_id = :id
+            SELECT url, bool_and(license_type = 'NO_DERIVATIVES') AS only_nd
+            FROM observation_media WHERE observation_id = :id GROUP BY url
             """.trimIndent(),
         )
-            .param("id", id).query { row, _ -> row.getString(1) }.list().toHashSet()
-        val additions = images.asSequence().filterNot { it.url.value in alreadyKnown }.take(maximum)
-        return additions.sumOf { insertImage(id, it) }
+            .param("id", id).query { row, _ -> row.getString(1) to row.getBoolean(2) }.list().toMap()
+        val additions = images.asSequence().filter {
+            it.url.value !in alreadyKnown || alreadyKnown[it.url.value] == true && it.hasDeclaredLicense
+        }.take(maximum)
+        return additions.sumOf { image ->
+            if (alreadyKnown[image.url.value] == true) {
+                jdbc.sql("DELETE FROM observation_media WHERE observation_id = :id AND url = :url AND license_type = 'NO_DERIVATIVES'")
+                    .param("id", id).param("url", image.url.value).update()
+            }
+            insertImage(id, image)
+        }
     }
 
     private fun datasetId(dataset: String): Short {

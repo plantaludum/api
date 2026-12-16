@@ -73,6 +73,26 @@ class GbifQuizPageTest {
     }
 
     @Test
+    fun `an occurrence with a reusable licence does not make its ND photo reusable`() = runBlocking {
+        val media = listOf(
+            photo("https://e.test/restricted.jpg", "https://creativecommons.org/licenses/by-nc-nd/4.0/"),
+            photo("https://e.test/accepted.jpg", "CC BY-SA 4.0"),
+        ).joinToString(",")
+        val body = """{"endOfRecords":true,"results":[${occurrence(6, media = media).replace("\"media\":", "\"license\":\"CC_BY_4_0\",\"media\":")}]}"""
+        val record = adapter(body = body).fetchQuizPage("SP", 100, 0).getOrNull()!!.observations.single()
+        assertThat(record.reusableImages().map { it.url.value }).isEqualTo(listOf("https://e.test/accepted.jpg"))
+    }
+
+    @Test
+    fun `unknown declared rights on a duplicate URL do not allow rapid fill to use the other copy`() = runBlocking {
+        val url = "https://e.test/conflict.jpg"
+        val media = photo(url, "CC BY 4.0") + "," + photo(url, "permission not specified")
+        val body = """{"endOfRecords":true,"results":[${occurrence(7, media = media)}]}"""
+        val records = adapter(body = body).fetchQuizPage("SP", 100, 0).getOrNull()!!.observations
+        assertThat(records.flatMap { it.reusableImages() }).isEqualTo(emptyList())
+    }
+
+    @Test
     fun `429 reports its delay and a single request is made`() = runBlocking {
         val failure = adapter(HttpStatusCode.TooManyRequests, Headers.build { append(HttpHeaders.RetryAfter, "30") }, "").fetchQuizPage("SP", 100, 0)
         assertThat(failure.leftOrNull()!!.problem).isEqualTo(DownloadProblem.QUOTA)

@@ -386,6 +386,20 @@ Une espèce indivisible dépassant le plafond reste `OVERSIZE`, observable dans 
 une archive qui dépasse le plafond réel conserve sa clé et son motif. Aucune relance automatique
 du POST n’a lieu pour ces dépassements. La voie rapide reste indépendante.
 
+### Licences des photos et données historiques
+
+Les paramètres `license` de Search et `LICENSE` de Download sélectionnent des occurrences, pas les licences de leurs photos. Le lot et `./ingest` lisent `multimedia.txt` ; Search lit `media[].license`. Les cinq familles de licences photo admises sont CC0, CC BY, CC BY-NC, CC BY-SA et CC BY-NC-SA. Une clause ND explicite exclut la photo et reste distincte d’un refus permanent. Les refus permanents déjà inscrits restent sans expiration.
+
+Les anciens libellés, par exemple `CC_BY` ou `CC_BY_NC`, ne distinguent pas une photo réellement publiée sous ces licences d’une photo ND mal classée. Ne pas les déduire par requête SQL : il faut une preuve de la licence donnée par la source pour la même occurrence et la même URL. Aucun retrait global ni réimport automatique n’est prévu. Quand une nouvelle lecture établit ND pour une photo déjà stockée, sa licence peut passer à `NO_DERIVATIVES` sans perte de l’observation ni de son identifiant ; la photo cesse d’être servie et comptée comme réutilisable.
+
+La colonne existante accepte `NO_DERIVATIVES` sans migration de schéma. Les anciennes versions ne comprennent pas ce libellé : faire démarrer tous les lecteurs avec la nouvelle version avant de produire ces lignes ; un retour à une ancienne version demande un plan de compatibilité pour ces lignes attestées.
+
+Une licence omise par la source ne lève pas un ND déjà attesté. En cas de mise à jour pendant l’import d’un lot, une projection modifiée par la politique ND peut déclencher `ARCHIVE_MISMATCH` : utiliser la procédure par clé connue plutôt que relancer un POST.
+
+Quand l’occurrence est stockée, une photo ND nouvellement découverte peut être enregistrée comme preuve non affichable, même si sa photo n’avait jamais été mise en cache. Une occurrence entièrement rejetée sans parent local ne crée pas de ligne de cache ni de preuve ND dans PostgreSQL ; le registre permanent reste réservé aux interdictions permanentes.
+
+Les anciennes lignes `UNKNOWN` restent lisibles selon la politique du cache historique ; elles ne sont ni converties en ND ni prises pour une preuve de licence. Les nouveaux médias des deux voies d’enrichissement dont la licence effective n’est pas reconnue sont écartés.
+
 ### Lots `SUSPENDED` : reprise automatique
 
 Après 5 lectures consécutives en échec, ou 24 h sans progrès, le lot passe à `SUSPENDED`. Il
@@ -480,7 +494,7 @@ WITH resumed AS (
       operator_decision = 'RESUME_KNOWN_KEY', operator_decided_at = clock_timestamp(),
       operator_actor = :'operator_actor', operator_proof = :'operator_proof'
   WHERE id = :'batch_id'::uuid AND download_key = :'download_key'
-    AND state IN ('SUSPENDED', 'ARCHIVE_HELD')
+    AND (state = 'ARCHIVE_HELD' OR (state = 'SUSPENDED' AND error = 'POLL_REFUSED_FINAL'))
     AND (lease_until IS NULL OR lease_until <= clock_timestamp())
     AND length(btrim(:'operator_actor')) > 0 AND length(btrim(:'operator_proof')) > 0
   RETURNING id

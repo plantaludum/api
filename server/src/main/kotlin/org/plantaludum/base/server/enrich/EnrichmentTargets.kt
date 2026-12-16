@@ -92,7 +92,7 @@ class EnrichmentTargets(
                   select 1 from observation_media m
                    where m.observation_id = o.id
                      and m.type = 'STILL_IMAGE'
-                     and m.license_type <> 'ALL_RIGHTS_RESERVED'))
+                     and m.license_type not in ('ALL_RIGHTS_RESERVED', 'NO_DERIVATIVES')))
                 as observations_without_displayable_media
         """.trimIndent()
     ).query { rs, _ ->

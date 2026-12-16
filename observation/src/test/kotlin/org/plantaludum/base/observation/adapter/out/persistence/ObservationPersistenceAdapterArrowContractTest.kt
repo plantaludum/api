@@ -219,6 +219,25 @@ class ObservationPersistenceAdapterArrowContractTest {
   }
 
   @Test
+  fun `a cached observation is retained but its only reusable photo is hidden after ND evidence`() = runBlocking {
+    val gbifId = 9192L
+    val before = requireNotNull(observationPersistenceAdapter.saveAll(listOf(observationFixture(gbifId, "NDFIX"))).getOrNull()).single()
+    val type = requireNotNull(LicenseType.parse("CC BY-ND 4.0"))
+    val corrected = before.withMedia(before.reusableImages().map { it.withLicense(License(type)) })
+    assertThat(observationPersistenceAdapter.refreshIfUnchanged(before, corrected).getOrNull()).isEqualTo(true)
+    assertThat(observationPersistenceAdapter.findByGbifId(gbifId).getOrNull()?.id?.value).isEqualTo(before.id.value)
+    assertThat(observationPersistenceAdapter.findImagesByTaxonId("NDFIX", 5, MediaReusePolicy.REUSABLE_ONLY).getOrNull())
+      .isEqualTo(emptyList())
+    val hidden = requireNotNull(observationPersistenceAdapter.findByGbifId(gbifId).getOrNull())
+    val second = observationFixture(gbifId + 100, "NDFIX").reusableImages().single().withLicense(License(type))
+    assertThat(observationPersistenceAdapter.refreshIfUnchanged(hidden, hidden.withMedia(hidden.media + second)).getOrNull())
+      .isEqualTo(true)
+    val reloaded = requireNotNull(observationPersistenceAdapter.findByGbifId(gbifId).getOrNull())
+    assertThat(reloaded.media.map { it.url.value }.toSet()).isEqualTo(setOf(corrected.media.single().url.value, second.url.value))
+    assertThat(reloaded.reusableImages()).isEqualTo(emptyList())
+  }
+
+  @Test
   fun `refreshAll keeps the observation id and replaces its media rows`() {
     runBlocking {
       val gbifId = 9100L

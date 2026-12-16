@@ -172,7 +172,7 @@ internal class ObservationPersistenceAdapter(
     override suspend fun refreshIfUnchanged(before: Observation, after: Observation): Either<WorkflowError, Boolean> =
         withContextIO {
             either {
-                ensureDisplayableMedia(listOf(after)).bind()
+                if (!after.addsNdEvidenceTo(before)) ensureDisplayableMedia(listOf(after)).bind()
                 workflowBoundary {
                     transaction.execute {
                         val species = before.speciesTaxonId?.value ?: before.taxonId.value
@@ -189,7 +189,7 @@ internal class ObservationPersistenceAdapter(
                             )
                         ) return@execute false
                         val allowed = excludeDeniedMedia(after)
-                        if (!allowed.hasUsableMedia()) return@execute false
+                        if (!allowed.hasUsableMedia() && !allowed.addsNdEvidenceTo(before)) return@execute false
                         observationRepository.save(allowed.toEntity(before.id.value))
                         jdbcClient.sql("UPDATE species_enrichment SET batch_media_revision = batch_media_revision + 1 WHERE species_id = :species")
                             .param("species", species).update()
@@ -284,7 +284,8 @@ internal class ObservationPersistenceAdapter(
 }
 
 /** SQL form of [MediaItem.isReusableImage]; `License.allowsReuse` and this clause change together. */
-internal const val REUSABLE_MEDIA_PREDICATE = "m.type = 'STILL_IMAGE' AND m.license_type <> 'ALL_RIGHTS_RESERVED'"
+internal const val REUSABLE_MEDIA_PREDICATE =
+    "m.type = 'STILL_IMAGE' AND m.license_type NOT IN ('ALL_RIGHTS_RESERVED', 'NO_DERIVATIVES')"
 
 private const val REUSABLE_IMAGE =
     "EXISTS (SELECT 1 FROM observation_media m WHERE m.observation_id = o.id AND $REUSABLE_MEDIA_PREDICATE)"

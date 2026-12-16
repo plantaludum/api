@@ -119,11 +119,20 @@ internal class QuizDwcaMerger(private val connection: Connection) {
               SELECT FROM dwca_occurrence o WHERE o.gbif_id = m.gbif_id AND o.license_type = 'ALL_RIGHTS_RESERVED'
             ))
         """.trimIndent()
-        val ids = jdbc.sql("SELECT DISTINCT m.gbif_id $forbidden").query { row, _ -> row.getLong(1) }.list()
+        val ids = jdbc.sql("SELECT m.gbif_id $forbidden UNION SELECT gbif_id FROM dwca_quiz_nd").query { row, _ -> row.getLong(1) }.list()
         if (ids.isNotEmpty()) {
             assertLease(lease)
             lockOccurrenceIds(jdbc, ids)
             jdbc.sql("INSERT INTO quiz_enrichment_media_denial(gbif_id,url) SELECT m.gbif_id, m.url $forbidden ON CONFLICT DO NOTHING").update()
+            jdbc.sql(
+                """
+                UPDATE observation_media stored SET license_type = 'NO_DERIVATIVES'
+                FROM observation o
+                WHERE stored.observation_id = o.id AND stored.license_type NOT IN ('NO_DERIVATIVES', 'ALL_RIGHTS_RESERVED')
+                  AND (o.gbif_id, stored.url) IN (SELECT gbif_id,url FROM dwca_quiz_nd)
+                """.trimIndent(),
+            ).update()
+            insertNdMarkers("observation")
             jdbc.sql(
                 """
                 DELETE FROM observation_media m USING observation o, quiz_enrichment_media_denial denied
@@ -136,7 +145,29 @@ internal class QuizDwcaMerger(private val connection: Connection) {
         connection.commit()
     }
 
+    private fun insertNdMarkers(parents: String) {
+        jdbc.sql(
+            """
+            INSERT INTO observation_media(observation_id, type, url, license_type)
+            SELECT o.id, 'STILL_IMAGE', nd.url, 'NO_DERIVATIVES'
+            FROM $parents o JOIN dwca_quiz_nd nd USING(gbif_id)
+            WHERE NOT EXISTS (SELECT FROM observation_media m WHERE m.observation_id = o.id AND m.url = nd.url)
+              AND NOT EXISTS (SELECT FROM quiz_enrichment_media_denial d WHERE d.gbif_id = nd.gbif_id AND d.url = nd.url)
+            """.trimIndent(),
+        ).update()
+    }
+
     private fun buildProjection(lease: BatchLease, dataset: String, licenses: Set<String>) {
+        jdbc.sql(
+            """
+            CREATE TEMP TABLE dwca_quiz_nd AS
+            SELECT DISTINCT m.gbif_id, m.url FROM dwca_media m
+            WHERE m.license_type = 'NO_DERIVATIVES' OR (m.license_type IS NULL AND EXISTS (
+              SELECT FROM dwca_occurrence o WHERE o.gbif_id = m.gbif_id AND o.license_type = 'NO_DERIVATIVES'
+            ))
+            """.trimIndent(),
+        ).update()
+        jdbc.sql("CREATE INDEX ON dwca_quiz_nd(gbif_id,url)").update()
         jdbc.sql(
             """
             CREATE TEMP TABLE dwca_quiz_rows AS
@@ -176,7 +207,8 @@ internal class QuizDwcaMerger(private val connection: Connection) {
             """
             CREATE TEMP TABLE dwca_quiz_media AS
             SELECT m.gbif_id, m.url, min(m.line) AS line, min(coalesce(m.license_type,o.license_type)) AS license_type,
-              min(m.rights_holder) AS rights_holder, min(m.created_date) AS created_date
+              min(m.rights_holder) AS rights_holder, min(m.created_date) AS created_date,
+              bool_or(m.license_type IS NOT NULL) AS declared_license
             FROM dwca_media m JOIN dwca_quiz_occurrence o USING(gbif_id)
             WHERE NOT EXISTS (
               SELECT FROM dwca_rejected_media r WHERE r.gbif_id = m.gbif_id AND (r.url IS NULL OR r.url = m.url)
@@ -187,13 +219,15 @@ internal class QuizDwcaMerger(private val connection: Connection) {
             """.trimIndent(),
         ).param("licenses", licenses).update()
         jdbc.sql("CREATE INDEX ON dwca_quiz_media(gbif_id)").update()
+        // A missing credit on a damaged line is not evidence that two publishers disagree.
         jdbc.sql(
             """
             CREATE TEMP TABLE dwca_quiz_denied AS
             SELECT m.gbif_id, m.url FROM dwca_media m JOIN dwca_quiz_occurrence o USING(gbif_id)
             GROUP BY m.gbif_id, m.url
             HAVING bool_or(m.license_type = 'ALL_RIGHTS_RESERVED')
-              OR count(DISTINCT (coalesce(m.license_type,o.license_type),m.rights_holder)) > 1
+              OR count(DISTINCT (coalesce(m.license_type,o.license_type),m.rights_holder))
+                FILTER (WHERE NOT m.recovered) > 1
             """.trimIndent(),
         ).update()
         jdbc.sql("CREATE INDEX ON dwca_quiz_denied(gbif_id)").update()
@@ -321,6 +355,10 @@ internal class QuizDwcaMerger(private val connection: Connection) {
                   SELECT FROM dwca_quiz_media m WHERE m.gbif_id = q.gbif_id AND NOT EXISTS (
                     SELECT FROM quiz_enrichment_media_denial denied WHERE denied.gbif_id = q.gbif_id AND denied.url = m.url
                   )
+                  AND (m.declared_license OR NOT EXISTS (
+                    SELECT FROM observation cached JOIN observation_media nd ON nd.observation_id = cached.id
+                    WHERE cached.gbif_id = q.gbif_id AND nd.url = m.url AND nd.license_type = 'NO_DERIVATIVES'
+                  ))
                 )
               ORDER BY q.gbif_id
               ON CONFLICT (gbif_id) DO UPDATE SET
@@ -351,6 +389,7 @@ internal class QuizDwcaMerger(private val connection: Connection) {
             """
             DELETE FROM observation_media m USING dwca_written w
             WHERE m.observation_id = w.id
+              AND m.license_type <> 'NO_DERIVATIVES'
               AND NOT EXISTS (SELECT FROM dwca_rejected_media r WHERE r.gbif_id = w.gbif_id)
             """.trimIndent(),
         ).update()
@@ -362,6 +401,8 @@ internal class QuizDwcaMerger(private val connection: Connection) {
               created_date = coalesce(q.created_date, m.created_date)
             FROM dwca_written w JOIN dwca_quiz_media q USING(gbif_id)
             WHERE m.observation_id = w.id AND m.url = q.url
+              AND (m.license_type <> 'NO_DERIVATIVES' OR q.declared_license)
+              AND NOT EXISTS (SELECT FROM quiz_enrichment_media_denial denied WHERE denied.gbif_id = w.gbif_id AND denied.url = m.url)
             """.trimIndent(),
         ).update()
         val media = jdbc.sql(
@@ -375,6 +416,7 @@ internal class QuizDwcaMerger(private val connection: Connection) {
             ORDER BY w.id, m.line
             """.trimIndent(),
         ).update()
+        insertNdMarkers("dwca_written")
         checkLease(lease)
         jdbc.sql(
             """
@@ -397,7 +439,7 @@ internal class QuizDwcaMerger(private val connection: Connection) {
               SELECT o.gbif_id, 0 AS kind, '' AS url,
                 (to_jsonb(o) - 'line')::text AS datum FROM dwca_quiz_occurrence o WHERE o.member = ?
               UNION ALL
-              SELECT m.gbif_id, 1, m.url, (to_jsonb(m) - 'line')::text
+              SELECT m.gbif_id, 1, m.url, (to_jsonb(m) - 'line' - 'declared_license')::text
               FROM dwca_quiz_media m JOIN dwca_quiz_occurrence o USING(gbif_id) WHERE o.member = ?
               UNION ALL
               SELECT m.gbif_id, 2, m.url, to_jsonb(m)::text FROM dwca_quiz_denied m

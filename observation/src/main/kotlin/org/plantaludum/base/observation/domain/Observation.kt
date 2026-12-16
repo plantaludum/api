@@ -47,6 +47,11 @@ internal sealed class Observation : ObservationFields {
     /** Images the app is allowed to re-display (see [MediaItem.isReusableImage]). */
     fun reusableImages(): List<MediaItem> = media.filter { it.isReusableImage() }
 
+    fun addsNdEvidenceTo(previous: Observation): Boolean {
+        val known = previous.media.filter { it.license.type == LicenseType.NO_DERIVATIVES }.map { it.url.value }.toSet()
+        return media.any { it.isImage() && it.license.type == LicenseType.NO_DERIVATIVES && it.url.value !in known }
+    }
+
     /** Same observation (same id, same GBIF identity) with its media list replaced by a refresh. */
     abstract fun withMedia(media: List<MediaItem>): Observation
 

@@ -149,14 +149,13 @@ internal class GbifOccurrenceClientAdapter(
     private fun Occurrence.toObservation(requestedTaxonId: String, strict: Boolean = false): Observation? {
         val gbifId = key ?: return null
         val taxonId = exactTaxonId() ?: requestedTaxonId
-        val images = if (strict) {
-            media.orEmpty().mapNotNull { it.toMediaItem(taxonId, license, strict = true) }
-                .groupBy { it.url.value }.values.mapNotNull { candidates ->
-                    val rights = candidates.distinctBy { it.license.type to it.license.rightsHolder }
-                    rights.singleOrNull()?.takeIf { it.isReusableImage() && it.license.type != LicenseType.UNKNOWN }
-                }
-        } else {
-            media.orEmpty().mapNotNull { it.toMediaItem(taxonId, license) }
+        val images = media.orEmpty().mapNotNull { it.toMediaItem(taxonId, license, strict) }
+            .groupBy { it.url.value }.values.flatMap { candidates ->
+                val nd = candidates.firstOrNull { it.license.type == LicenseType.NO_DERIVATIVES }
+                if (nd != null) listOf(nd)
+                else if (strict) candidates.distinctBy { it.license.type to it.license.rightsHolder }
+                    .singleOrNull()?.takeIf { it.isReusableImage() && it.license.type != LicenseType.UNKNOWN }?.let(::listOf).orEmpty()
+                else candidates
         }
         if (images.isEmpty()) return null
         val date = eventDate?.from?.toLocalDateOrNull() ?: if (strict) return null else LocalDate.now()
@@ -198,11 +197,9 @@ internal class GbifOccurrenceClientAdapter(
         // GBIF exposes the media licence as a verbatim string, almost always a Creative Commons URL
         // (e.g. http://creativecommons.org/licenses/by-nc/4.0/). It is the real, per-image licence,
         // so prefer it; fall back to the occurrence-level licence only when the media declares none.
-        val resolvedLicense = LicenseType.parse(license) ?: if (strict && !license.isNullOrBlank()) {
-            LicenseType.UNKNOWN
-        } else {
-            occurrenceLicense.toLicenseType()
-        }
+        val hasDeclaredLicense = !license.isNullOrBlank()
+        val resolvedLicense = if (!hasDeclaredLicense) occurrenceLicense.toLicenseType()
+            else LicenseType.parse(license) ?: if (strict) LicenseType.UNKNOWN else return null
 
         return either<ValidationErrors, MediaItem> {
             MediaItem.of(
@@ -212,6 +209,7 @@ internal class GbifOccurrenceClientAdapter(
                 url = mediaUrl,
                 license = License(type = resolvedLicense, rightsHolder = rightsHolder ?: creator),
                 createdDate = created?.toLocalDateOrNull(),
+                hasDeclaredLicense = hasDeclaredLicense,
             )
         }.getOrNull()
     }
