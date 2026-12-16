@@ -101,3 +101,7 @@ Revue indépendante : une revue neuve de `e4199c4..1f77d3d` n’a trouvé aucun 
 ## Analyse finale (`/speckit.analyze`)
 
 Contrôle croisé de `spec.md`, `plan.md`, `tasks.md`, `data-model.md` et `contracts/gbif.md` : 9 FR et 6 SC tous référencés par au moins une tâche et une preuve ; 32 tâches sur 32 cochées ; aucun écart de contrat ouvert. Les écarts de noms de fichiers et les décisions d'activation sont consignés dans `tasks.md` (flow-back) et `docs/enrichment.md`.
+
+## Clôture après correction des risques moyens
+
+`mvn -o -fae test` sur l'arbre de `7416720` (Java 21, `postgres:17-alpine`, GBIF simulé) : BUILD SUCCESS, 842 tests, 0 échec, 0 erreur, 0 ignoré. Seul ce fichier change ensuite. Cinq relectures indépendantes en lecture seule ; la cinquième ne relève aucun défaut critique ni important. Ses mineurs figurent dans les limites connues de `docs/enrichment.md`.
