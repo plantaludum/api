@@ -358,6 +358,7 @@ internal class ObservationBulkLoader(
         fun abort() {
             occurrences.cancel()
             media.cancel()
+            rejected.cancel()
         }
 
         fun dropStaging() {

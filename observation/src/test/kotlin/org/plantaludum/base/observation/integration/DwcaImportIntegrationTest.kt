@@ -68,7 +68,7 @@ class DwcaImportIntegrationTest {
 
   private val dataSource = DriverManagerDataSource(postgres.jdbcUrl, postgres.username, postgres.password)
   private val jdbc = JdbcTemplate(dataSource)
-  private val referential = FakeTaxonResolutionPort(mapOf("SP1" to "SP1", "VAR1" to "SP1", "SP2" to "SP2", "GEN1" to null))
+  private val referential = FakeTaxonResolutionPort(mapOf("SP1" to "SP1", "VAR1" to "SP1", "SP2" to "SP2", "GEN1" to null, "38228" to "38228"))
 
   private fun useCase(batchSize: Int = 30) = ImportDwcaUseCase(DwcaZipReader(), ObservationBulkLoader(dataSource), referential, batchSize)
 
@@ -442,7 +442,7 @@ class DwcaImportIntegrationTest {
     .map { if (it == '~'.code.toByte()) 0x80.toByte() else it }.toByteArray()
 
   @Test
-  fun `an unreadable media line is counted and neither deletes nor publishes what it names`() {
+  fun `an unreadable media line is counted, deletes no stored photo and does not publish its own address`() {
     jdbc.update("INSERT INTO gbif_observation_dataset(dataset_key) VALUES (?) ON CONFLICT DO NOTHING", iNaturalist)
     jdbc.update("INSERT INTO observation(taxon_id,species_taxon_id,gbif_id,event_date,dataset_id) SELECT 'SP1','SP1',700,'2024-05-01',id FROM gbif_observation_dataset WHERE dataset_key = ?", iNaturalist)
     jdbc.update("INSERT INTO observation_media(observation_id,type,url,license_type) SELECT id,'STILL_IMAGE',u,'CC_BY' FROM observation, (VALUES ('https://bs.plantnet.org/700-1.jpg'),('https://bs.plantnet.org/700-2.jpg')) v(u) WHERE gbif_id = 700")
@@ -453,7 +453,7 @@ class DwcaImportIntegrationTest {
     )
     val batch = importQuizBatch(zip, listOf("SP1"))
     assertThat(jdbc.queryForList("SELECT m.url FROM observation_media m JOIN observation o ON o.id = m.observation_id WHERE o.gbif_id = 700 ORDER BY m.url", String::class.java))
-      .isEqualTo(listOf("https://bs.plantnet.org/700-1.jpg", "https://bs.plantnet.org/700-3.jpg"))
+      .isEqualTo(listOf("https://bs.plantnet.org/700-1.jpg", "https://bs.plantnet.org/700-2.jpg", "https://bs.plantnet.org/700-3.jpg"))
     assertThat(value("SELECT license_rights_holder FROM observation_media WHERE url = 'https://bs.plantnet.org/700-3.jpg'")).isEqualTo("Zoé")
     assertThat(count("SELECT unattributed_count FROM gbif_batch WHERE id = ?", batch)).isEqualTo(1L)
   }
@@ -482,8 +482,9 @@ class DwcaImportIntegrationTest {
       listOf(inatOccurrence(703, "SP1").toByteArray()),
       listOf(corrupt(media(703, n = 1, license = "All rights reserved")), media(703, n = 2).toByteArray()),
     )
-    importQuizBatch(zip, listOf("SP1"))
+    val batch = importQuizBatch(zip, listOf("SP1"))
     assertThat(count("SELECT count(*) FROM quiz_enrichment_media_denial WHERE gbif_id = 703")).isEqualTo(1L)
+    assertThat(count("SELECT unattributed_count FROM gbif_batch WHERE id = ?", batch)).isEqualTo(1L)
   }
 
   @Test
@@ -509,5 +510,60 @@ class DwcaImportIntegrationTest {
     importQuizBatch(zip, listOf("SP1")) { message = it }
     assertThat(message).isEqualTo(QUIZ_ARCHIVE_TAXONOMY_MISMATCH)
     assertThat(count("SELECT count(*) FROM observation WHERE gbif_id = 901")).isEqualTo(0L)
+  }
+
+  private fun storedPhotos(gbifId: Long, vararg urls: String) {
+    jdbc.update("INSERT INTO gbif_observation_dataset(dataset_key) VALUES (?) ON CONFLICT DO NOTHING", iNaturalist)
+    jdbc.update("INSERT INTO observation(taxon_id,species_taxon_id,gbif_id,event_date,dataset_id) SELECT 'SP1','SP1',?,'2024-05-01',id FROM gbif_observation_dataset WHERE dataset_key = ?", gbifId, iNaturalist)
+    urls.forEach { jdbc.update("INSERT INTO observation_media(observation_id,type,url,license_type) SELECT id,'STILL_IMAGE',?,'CC_BY' FROM observation WHERE gbif_id = ?", it, gbifId) }
+  }
+
+  private fun photoUrls(gbifId: Long) = jdbc.queryForList(
+    "SELECT m.url FROM observation_media m JOIN observation o ON o.id = m.observation_id WHERE o.gbif_id = ? ORDER BY m.url",
+    String::class.java, gbifId,
+  )
+
+  @Test
+  fun `a truncated media line never removes the photo whose address it cut`() {
+    storedPhotos(704, "https://bs.plantnet.org/704-1.jpg", "https://bs.plantnet.org/704-2.jpg")
+    val zip = quizZipBytes(
+      "truncated.zip",
+      listOf(inatOccurrence(704, "SP1").toByteArray()),
+      listOf("704\tStillImage\timage/jpeg\thttps://bs.plantnet.org/70".toByteArray(), media(704, n = 2).toByteArray()),
+    )
+    importQuizBatch(zip, listOf("SP1"))
+    assertThat(photoUrls(704)).isEqualTo(listOf("https://bs.plantnet.org/704-1.jpg", "https://bs.plantnet.org/704-2.jpg"))
+  }
+
+  @Test
+  fun `a prohibition is recorded even when the occurrence line itself is unreadable`() {
+    storedPhotos(705, "https://bs.plantnet.org/705-1.jpg")
+    val zip = quizZipBytes(
+      "bad-occurrence-forbidden.zip",
+      listOf(corruptOccurrence(inatOccurrence(705, "SP1")), inatOccurrence(706, "SP1").toByteArray()),
+      listOf(media(705, license = "All rights reserved").toByteArray(), media(706).toByteArray()),
+    )
+    importQuizBatch(zip, listOf("SP1"))
+    assertThat(count("SELECT count(*) FROM quiz_enrichment_media_denial WHERE gbif_id = 705")).isEqualTo(1L)
+    assertThat(photoUrls(705)).isEqualTo(emptyList())
+  }
+
+  @Test
+  fun `a quiz species whose Catalogue of Life id is all digits is imported`() {
+    val zip = quizZip("numeric.zip", listOf(inatOccurrence(902, "38228")), listOf(media(902)))
+    importQuizBatch(zip, listOf("38228"))
+    assertThat(value("SELECT species_taxon_id FROM observation WHERE gbif_id = 902")).isEqualTo("38228")
+  }
+
+  @Test
+  @Timeout(value = 60, unit = TimeUnit.SECONDS, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
+  fun `a load abandoned while rejected lines are being copied still returns`() {
+    val result = runBlocking {
+      ObservationBulkLoader(dataSource).load<Unit> { session ->
+        repeat(10_000) { session.rejectMedia(it.toLong(), "https://bs.plantnet.org/$it.jpg") }
+        arrow.core.Either.Left(org.plantaludum.common.workflow.ServerError("abandoned"))
+      }
+    }
+    assertThat(result.isLeft()).isTrue()
   }
 }

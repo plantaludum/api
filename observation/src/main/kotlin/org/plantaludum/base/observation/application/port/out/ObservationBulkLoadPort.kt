@@ -59,7 +59,10 @@ internal interface ObservationLoadSession {
     fun stageOccurrence(occurrence: StagedOccurrence)
     fun stageMedia(media: StagedMedia)
 
-    /** Freezes one media, or every media of the occurrence when [url] is null: the merge neither writes nor removes it. */
+    /**
+     * Declares an unreadable line about an occurrence: the merge removes none of its stored media.
+     * It also does not write the media at [url], or any media when [url] is null.
+     */
     fun rejectMedia(gbifId: Long, url: String?)
 
     /** Ends the staging; the staged rows are committed and the taxon keys can be read. */

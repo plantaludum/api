@@ -39,6 +39,7 @@ internal class QuizDwcaMerger(private val connection: Connection) {
         malformedMedia: Long,
     ): Either<WorkflowError, Unit> {
         buildProjection(lease, dataset, licenses)
+        denyFromUnreadableOccurrences(lease)
         val unattributed = jdbc.sql(
             "SELECT count(DISTINCT gbif_id) FROM dwca_quiz_rows r WHERE NOT EXISTS " +
                 "(SELECT FROM dwca_quiz_rows own WHERE own.gbif_id = r.gbif_id AND own.member IS NOT NULL)",
@@ -104,6 +105,32 @@ internal class QuizDwcaMerger(private val connection: Connection) {
         ).params(lease.params() + ("state" to state)).update().also(::requireLease)
         connection.commit()
         return Either.Right(Unit)
+    }
+
+    /**
+     * An occurrence whose own line is unreadable is not projected, so the blocks never see its
+     * prohibitions. They are recorded first, even when the archive is then refused.
+     */
+    private fun denyFromUnreadableOccurrences(lease: BatchLease) {
+        val forbidden = """
+            FROM dwca_media m WHERE m.license_type = 'ALL_RIGHTS_RESERVED'
+              AND EXISTS (SELECT FROM dwca_rejected_media r WHERE r.gbif_id = m.gbif_id AND r.url IS NULL)
+        """.trimIndent()
+        val ids = jdbc.sql("SELECT DISTINCT m.gbif_id $forbidden").query { row, _ -> row.getLong(1) }.list()
+        if (ids.isNotEmpty()) {
+            assertLease(lease)
+            lockOccurrenceIds(jdbc, ids)
+            jdbc.sql("INSERT INTO quiz_enrichment_media_denial(gbif_id,url) SELECT m.gbif_id, m.url $forbidden ON CONFLICT DO NOTHING").update()
+            jdbc.sql(
+                """
+                DELETE FROM observation_media m USING observation o, quiz_enrichment_media_denial denied
+                WHERE o.id = m.observation_id AND denied.gbif_id = o.gbif_id AND denied.url = m.url
+                  AND o.gbif_id IN (SELECT m.gbif_id $forbidden)
+                """.trimIndent(),
+            ).update()
+            checkLease(lease)
+        }
+        connection.commit()
     }
 
     private fun buildProjection(lease: BatchLease, dataset: String, licenses: Set<String>) {
@@ -318,13 +345,12 @@ internal class QuizDwcaMerger(private val connection: Connection) {
             GROUP BY m.observation_id,m.url HAVING count(DISTINCT m.license_rights_holder) = 1
             """.trimIndent(),
         ).update()
-        // Replaces the media of the written observations, except those an unreadable line was about.
+        // An occurrence with an unreadable line keeps its stored media: the archive is not a complete list for it.
         jdbc.sql(
             """
             DELETE FROM observation_media m USING dwca_written w
-            WHERE m.observation_id = w.id AND NOT EXISTS (
-              SELECT FROM dwca_rejected_media r WHERE r.gbif_id = w.gbif_id AND (r.url IS NULL OR r.url = m.url)
-            )
+            WHERE m.observation_id = w.id
+              AND NOT EXISTS (SELECT FROM dwca_rejected_media r WHERE r.gbif_id = w.gbif_id)
             """.trimIndent(),
         ).update()
         val media = jdbc.sql(
@@ -334,6 +360,7 @@ internal class QuizDwcaMerger(private val connection: Connection) {
             FROM dwca_written w JOIN dwca_quiz_media m USING(gbif_id)
             LEFT JOIN dwca_quiz_credit c ON c.observation_id = w.id AND c.url = m.url
             WHERE NOT EXISTS (SELECT FROM quiz_enrichment_media_denial denied WHERE denied.gbif_id = w.gbif_id AND denied.url = m.url)
+              AND NOT EXISTS (SELECT FROM observation_media kept WHERE kept.observation_id = w.id AND kept.url = m.url)
             ORDER BY w.id, m.line
             """.trimIndent(),
         ).update()

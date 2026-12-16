@@ -121,20 +121,22 @@ internal class ImportDwcaUseCase(
           true
         }.bind()
         session.endStaging()
-        checkTaxonomy(session) { ServerError(QUIZ_ARCHIVE_TAXONOMY_MISMATCH) }.bind()
+        // The frozen predicate names the checklist, and some Catalogue of Life ids are all digits.
+        checkTaxonomy(session, numericKeysAreBackbone = false) { ServerError(QUIZ_ARCHIVE_TAXONOMY_MISMATCH) }.bind()
         resolveTaxa(session).bind()
         session.mergeQuizBatch(lease, datasetKey, ACCEPTED_LICENSES, malformedRows, malformedMedia).bind()
       }
     }
 
   /**
-   * The media an unreadable line names is neither written nor removed. A recovered prohibition is
-   * still recorded: it is the one statement that must not be lost with the line.
+   * A damaged line may name a truncated address, so the stored media of the whole occurrence are
+   * kept. A recovered prohibition is still recorded: it must not be lost with the line.
    */
   private fun rejectMedia(line: DwcaLine.Malformed, session: ObservationLoadSession) {
     val gbifId = line.gbifId ?: return
     val url = line.identifier?.takeIf(OccurrenceText::isWebUrl)
-    session.rejectMedia(gbifId, url)
+    // An empty address matches no media, so an unrecovered one blocks no readable line.
+    session.rejectMedia(gbifId, url.orEmpty())
     if (url != null && LicenseType.parse(line.license) == LicenseType.ALL_RIGHTS_RESERVED) {
       session.stageMedia(StagedMedia(gbifId, url, LicenseType.ALL_RIGHTS_RESERVED.name, null, null))
     }
@@ -209,12 +211,13 @@ internal class ImportDwcaUseCase(
 
   private suspend fun checkTaxonomy(
     session: ObservationLoadSession,
+    numericKeysAreBackbone: Boolean = true,
     mismatch: (String) -> WorkflowError = ::ServerError,
   ): Either<WorkflowError, Unit> = either {
     val sample = session.sampleTaxonKeys(GUARD_SAMPLE)
     if (sample.isEmpty()) return@either
     val backboneMessage = "the archive looks like a download made without the Catalogue of Life checklistKey"
-    if (sample.all { key -> key.all(Char::isDigit) }) raise(mismatch("$backboneMessage: every taxon key is numeric"))
+    if (numericKeysAreBackbone && sample.all { key -> key.all(Char::isDigit) }) raise(mismatch("$backboneMessage: every taxon key is numeric"))
     val distinct = sample.distinct()
     val known = taxonResolutionPort.speciesOf(distinct).bind().keys
     val unknownShare = sample.count { it !in known }.toDouble() / sample.size
