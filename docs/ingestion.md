@@ -157,8 +157,9 @@ download.
 
 ## Quiz-triggered downloads
 
-The quiz worker freezes a disjoint, species-scoped iNaturalist selection after the coordination
-window. It uses the same Catalogue of Life checklist semantics as the CLI. The interactive CLI
+The quiz worker freezes a disjoint, species-scoped selection of `HUMAN_OBSERVATION` occurrences,
+from any dataset, after the coordination window. How the whole mechanism works is explained in
+[taxon-observations-enrichment.md](taxon-observations-enrichment.md). It uses the same Catalogue of Life checklist semantics as the CLI. The interactive CLI
 keeps its existing root and dataset defaults. Quiz archive bodies do not include a per-species
 target or an import-only filter.
 
@@ -166,7 +167,7 @@ Quiz import verifies the archive, stages source identity before applying local f
 one species at a time. Each database block preserves the observation ID and advances the member
 cursor and inserted counts in the same commit as the observations and their media. A resumed
 worker stages the same archive again and verifies the stored ZIP and species projection hashes
-before advancing that cursor. See the [operations notes](enrichment.md#enrichissement-à-la-création-dun-quiz-plant-66).
+before advancing that cursor. See the [operations notes](enrichment.md#exploitation-de-lenrichissement-à-la-création-dun-quiz).
 
 ## Attributions
 

@@ -573,7 +573,8 @@ The durable workers are driven by `adapter.in.scheduling` because the server's r
 periodic wakeups initiate incoming application work through ports. The preview scheduler in
 `adapter.out.async` remains an outgoing queue used by existing observation workflows. ArchUnit
 declares the new incoming package and continues to enforce adapter, workflow and module-registry
-boundaries. See [activation and reconciliation](enrichment.md#enrichissement-à-la-création-dun-quiz-plant-66).
+boundaries. See [how the enrichment works](taxon-observations-enrichment.md) and its
+[activation and reconciliation](enrichment.md#exploitation-de-lenrichissement-à-la-création-dun-quiz).
 
 ## Architectural Enforcement
 

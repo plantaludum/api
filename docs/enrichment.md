@@ -13,6 +13,12 @@ from `./ingest` (`docs/ingestion.md`); `./enrich` repairs what remains.
 A and C share one use case and one GBIF round trip per taxon, so they cannot
 diverge.
 
+> Enrichment that starts when a quiz is created (outbox, rapid lane, GBIF download batches) is a
+> separate mechanism, explained in
+> [`taxon-observations-enrichment.md`](taxon-observations-enrichment.md). Its operator runbook
+> is the last part of this file, [Exploitation de l’enrichissement à la création d’un
+> quiz](#exploitation-de-lenrichissement-à-la-création-dun-quiz).
+
 Nothing here is a scheduled job: there is no `@Scheduled` in this repository.
 A backfill is an execution, never committed data.
 
@@ -318,20 +324,20 @@ To see the backfill immediately on a device that already browsed: clear the app
 cache (logout clears the DB, or "clear storage"/reinstall), then open the feed.
 Otherwise the new data appears as entries cross the 30-day TTL.
 
-## Enrichissement à la création d’un quiz (PLANT-66)
+## Exploitation de l’enrichissement à la création d’un quiz
 
-La création enregistrée ajoute une intention à `quiz_taxons_observations_enrichment_outbox` dans la transaction du quiz.
-Après le commit, le serveur livre l’intention au module observation ; le reçu
-`taxon_observations_enrichment_request` rend inoffensif un rejeu, même longtemps après la première livraison.
-Aucun statut supplémentaire n’est exposé par les routes de quiz.
+Cette partie est le manuel d’exploitation : activation, contrôles, reprise, procédures
+d’opérateur. Le fonctionnement (déclencheur, parcours d’une demande, voie rapide et lot, tables et
+décisions de conception) est expliqué dans
+[`taxon-observations-enrichment.md`](taxon-observations-enrichment.md) ; le lire d’abord.
 
-Les espèces seules sont évaluées. Le seuil du lot compte les **observations illustrées** distinctes
-(100 par défaut). Sa cible locale après import est de 1 000 observations par espèce. Les deux
-valeurs sont configurables indépendamment sous `observation.taxon-observations-enrichment`. La voie rapide
-compte les **médias** par couple occurrence–URL et vise 20 médias locaux. Le compte inclut toutes
-les sources affichables, y compris les droits historiques `UNKNOWN` conformément à la politique
-de lecture. Le lot et la voie rapide ont chacun leur état ; leur déclenchement ne dépend pas de
-`taxon_media_refresh`.
+Repères utiles ici : la création d’un quiz écrit une intention dans
+`quiz_taxons_observations_enrichment_outbox`, dans la transaction du quiz ; le module observation
+l’accepte avec un reçu `taxon_observations_enrichment_request` ; la voie rapide vise 20 médias
+locaux par espèce, le lot s’adresse aux espèces de moins de 100 observations illustrées
+(`observation.taxon-observations-enrichment.observation-threshold`), et la cible de 1 000
+(`observation-target`) mesure le manque local après import sans limiter l’import. Le lot et la
+voie rapide ont chacun leur état ; ni l’un ni l’autre ne dépend de `taxon_media_refresh`.
 
 ### Migration et activation
 
@@ -567,19 +573,3 @@ SELECT (SELECT count(*) FROM closed) AS transitioned,
 - Les lots `QUOTA` ne sont pas purgés ; un refus 420/429 persistant en ajoute environ un par minute. Surveiller leur nombre.
 - Le volume d’un lot est borné par le comptage groupé : si une espèce comptée sort de la sélection au gel, les autres espèces de sa page comptent pour 0 et un lot proche du plafond peut finir en `LIMIT`.
 - Une URL de média interdit de plus de 2,7 Ko environ dépasse la limite de l’index du registre et ferait échouer le bloc.
-
-## Transition de la base d’essai PLANT-66
-
-Pour une base qui a déjà appliqué `observation-9-quiz-enrichment` et `quiz-9-enrichment-outbox` dans leur première forme. Les identifiants de changeset sont inchangés mais leur contenu a été réécrit ; le script `docs/specs/plant-66-transition-essai.sql` aligne le schéma et vide les checksums des deux changesets, que `liquibase:update` recalcule ensuite.
-
-Le script refuse de s’exécuter si les checksums attendus, le lot d’essai `28898cc5-…` (état `DONE`, clé `0006517-261214114630708`, ZIP `ee236c8f…`) ou les cinq espèces ne correspondent pas. Il conserve le quiz, le lot et le reçu, renomme les tables, ajoute la traçabilité, remet le lot connu en `READY_TO_SAVE` (décision `RESUME_KNOWN_KEY`, sans POST) et remet en file la voie rapide des cinq espèces.
-
-```bash
-cd api
-docker exec plantaludum-postgres pg_dump -U plantaludum -d plantaludum -Fc > ../_backups/plantaludum-avant-transition-$(date +%Y%m%d-%H%M).dump
-# arrêter l'application
-docker exec -i plantaludum-postgres psql -X -v ON_ERROR_STOP=1 -U plantaludum -d plantaludum < docs/specs/plant-66-transition-essai.sql
-mvn -N liquibase:update   # applique observation-10-dataset-id-int et recalcule les deux checksums
-```
-
-Les sous-espèces et la présence `DETECTED` sont traitées à la reprise. Aucun nouveau POST n’est émis : la clé connue est relue puis son archive publique est importée.

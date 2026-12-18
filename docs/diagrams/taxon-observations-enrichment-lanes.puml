@@ -1,0 +1,55 @@
+@startuml taxon-observations-enrichment-lanes
+' Les deux voies de travail, indépendantes, déclenchées par les lignes de species_enrichment.
+' Rendu : plantuml -tsvg docs/diagrams/taxon-observations-enrichment-lanes.puml
+skinparam backgroundColor white
+skinparam defaultFontName Helvetica
+skinparam defaultFontSize 12
+skinparam shadowing false
+skinparam ArrowColor #475569
+skinparam activity {
+  BackgroundColor #F1F5F9
+  BorderColor #64748B
+  FontColor #0f172a
+  DiamondBackgroundColor #FEF9C3
+  DiamondBorderColor #A16207
+}
+skinparam swimlane {
+  BorderColor #94a3b8
+}
+skinparam note {
+  BackgroundColor #FFFBEB
+  BorderColor #D97706
+}
+
+|#E0F2FE|Réception (species_enrichment)|
+start
+:Une espèce de quiz est mesurée sous le seuil :\nM < 20 médias et/ou O < 100 observations;
+fork
+|#FEF3C7|Voie rapide : Occurrence Search|
+:fast_state = READY (si M < 20);
+:Une espèce à la fois pour tout le déploiement\n(index unique sur RUNNING, bail de 60 s)\n350 ms au moins entre deux GET;
+repeat
+  :GET /v1/occurrence/search\npar espèce CoL, 1 page de 100 au plus,\noffset persistant (plafond 100 000);
+  :Verrou court : insère au plus 20 − M images\nrecevables nouvelles, jamais une observation\nsans image, puis recompte;
+repeat while (encore sous 20 médias, résultats restants ?) is (oui : READY, page suivante)
+-> non;
+:Fin : REACHED (20 atteints), EXHAUSTED (plus de résultats),\nLIMITED (offset 100 000) ou FAILED (erreur, 429);
+note right
+  Aucune relance automatique après la fin.
+  Seule une nouvelle création de quiz peut
+  remettre l'espèce en READY si M < 20.
+end note
+fork again
+|#FCE7F3|Lot : GBIF Download|
+:batch_waiting_since renseigné (si O < 100,\nhors garde et sans lot actif);
+:Fenêtre fixe de 60 s depuis la première espèce en attente\n(regroupe les espèces de tous les quiz de la fenêtre);
+:Compte chez GBIF le nombre d'occurrences\n(hors transaction; 50 espèces par requête);
+:**Gel atomique** sous verrou de coordination : retire les espèces\ndevenues complètes, actives ou sous garde, crée gbif_batch\net gbif_batch_species (état SUBMITTING);
+:**Un seul POST** /occurrence/download/request\n(un seul lot SUBMITTING ou POLLING par compte GBIF);
+:Attente de GBIF : POLLING, parfois SUSPENDED ou UNCERTAIN;
+:READY_TO_SAVE : télécharge le ZIP DwC-A avec la clé,\nvérifie taille et SHA-256;
+:IMPORTING : un seul import à la fois, blocs de 500 occurrences\npar espèce, curseur last_gbif_id commité avec le bloc;
+:Issue par espèce : REACHED, PARTIAL, EMPTY, FAILED, OVERSIZE\net garde batch_eligible_at (30 jours, 1 h après un échec);
+end fork
+stop
+@enduml

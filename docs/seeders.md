@@ -154,4 +154,6 @@ other modules only through their `*-api` contracts.
 - `docs/enrichment.md` — `./enrich` maintenance CLI (media backfill, licence
   repair) and its anti-retry guards. Seeders create data; `./enrich` repairs
   data already in the database.
+- `docs/taxon-observations-enrichment.md` — how the enrichment started by quiz creation
+  works (outbox, rapid lane, GBIF download batches, tables).
 
