@@ -19,6 +19,10 @@ import liquibase.database.jvm.JdbcConnection
 import liquibase.resource.ClassLoaderResourceAccessor
 import org.junit.jupiter.api.BeforeAll
 import org.junit.jupiter.api.Test
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import org.plantaludum.base.taxon.application.port.`in`.EnsureColSubspeciesCommand
 import org.plantaludum.base.taxon.TaxonId
 import org.plantaludum.base.taxon.application.port.`in`.ClassificationDtoIn
 import org.plantaludum.base.taxon.application.port.`in`.ScientificNameDtoIn
@@ -465,5 +469,25 @@ class TaxonPersistenceAdapterArrowContractTest {
 
     assertThat(page.items).isEmpty()
     assertThat(page.totalElements).isEqualTo(3L)
+  }
+
+  @Test
+  fun `a subspecies is created under its species once, even when two writers race, and resolves to that species`() {
+      runBlocking {
+          val species = taxonDtoInFixture(1L).copy(id = "SPEC1")
+          taxonPersistenceAdapter.handle(TaxonRegisteredEvent(taxonId = species.id, taxonDto = species))
+          val other = taxonDtoInFixture(1L).copy(id = "SPEC2")
+          taxonPersistenceAdapter.handle(TaxonRegisteredEvent(taxonId = other.id, taxonDto = other))
+          val command = EnsureColSubspeciesCommand("SUBS1", "SPEC1", "Papaver rhoeas subsp. test", "Auth.")
+
+          val results = (1..4).map { async(Dispatchers.Default) { taxonPersistenceAdapter.ensureColSubspecies(command) } }.awaitAll()
+
+          assertThat(results.all { it == Either.Right(true) }).isTrue()
+          assertThat(jdbcClient.sql("SELECT count(*) FROM taxon WHERE id = 'SUBS1'").query(Long::class.java).single()).isEqualTo(1L)
+          val resolved = (taxonPersistenceAdapter.resolveSpecies(listOf(either { TaxonId.of("SUBS1") }.getOrNull()!!)) as Either.Right).value
+          assertThat(resolved.values.map { it?.value }).isEqualTo(listOf("SPEC1"))
+          assertThat(taxonPersistenceAdapter.ensureColSubspecies(command.copy(speciesId = "SPEC2"))).isEqualTo(Either.Right(false))
+          assertThat(taxonPersistenceAdapter.ensureColSubspecies(command.copy(taxonId = "SUBS2", speciesId = "MISSING"))).isEqualTo(Either.Right(false))
+      }
   }
 }

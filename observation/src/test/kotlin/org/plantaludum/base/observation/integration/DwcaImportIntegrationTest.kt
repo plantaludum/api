@@ -1,5 +1,6 @@
 package org.plantaludum.base.observation.integration
 
+import arrow.core.Either
 import assertk.assertThat
 import assertk.assertions.contains
 import assertk.assertions.isEqualTo
@@ -24,6 +25,10 @@ import org.plantaludum.base.observation.adapter.out.persistence.TaxonObservation
 import org.plantaludum.base.observation.application.workflows.FakeTaxonResolutionPort
 import org.plantaludum.base.observation.application.port.out.QUIZ_ARCHIVE_TAXONOMY_MISMATCH
 import org.plantaludum.base.observation.application.workflows.ImportDwcaUseCase
+import org.plantaludum.base.observation.application.port.out.ConfirmedColSubspecies
+import org.plantaludum.base.observation.application.port.out.DownloadFailure
+import org.plantaludum.base.observation.application.port.out.TaxonResolutionPort
+import org.plantaludum.common.workflow.WorkflowError
 import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.jdbc.datasource.DriverManagerDataSource
 import org.springframework.jdbc.core.simple.JdbcClient
@@ -165,7 +170,11 @@ class DwcaImportIntegrationTest {
     return zip
   }
 
-  private fun importTaxonObservationsEnrichmentBatch(zip: Path, species: List<String>, onFailure: ((String) -> Unit)? = null): UUID {
+  private fun importTaxonObservationsEnrichmentBatch(
+    zip: Path, species: List<String>, onFailure: ((String) -> Unit)? = null,
+    dataset: String? = iNaturalist, taxa: TaxonResolutionPort = referential,
+    confirm: suspend (String, String) -> Either<DownloadFailure, ConfirmedColSubspecies?> = { _, _ -> Either.Right(null) },
+  ): UUID {
     val batch = UUID.randomUUID()
     val source = DwcaZipReader()
     val store = TaxonObservationsEnrichmentBatchStoreAdapter(JdbcClient.create(dataSource), JdbcTransactionManager(dataSource), 100, 1_000, 3_000_000)
@@ -179,7 +188,8 @@ class DwcaImportIntegrationTest {
     val unpacked = requireNotNull(source.unpack(zip, 3_000_000).getOrNull())
     runBlocking {
       val lease = requireNotNull(store.claimImport())
-      val result = useCase().importTaxonObservationsEnrichmentBatch(lease, iNaturalist, unpacked, source)
+      val importer = ImportDwcaUseCase(DwcaZipReader(), ObservationBulkLoader(dataSource), taxa, 30)
+      val result = importer.importTaxonObservationsEnrichmentBatch(lease, dataset, unpacked, source, confirm)
       if (onFailure == null) assertThat(result.isRight()).isTrue() else onFailure((result.leftOrNull() as? org.plantaludum.common.workflow.ServerError)?.msg.orEmpty()) }
     return batch
   }
@@ -508,7 +518,7 @@ class DwcaImportIntegrationTest {
   fun `a quiz archive made with the GBIF backbone is reported as a taxonomy mismatch`() {
     val zip = quizZip("backbone.zip", listOf(inatOccurrence(901, "3152705")), listOf(media(901)))
     var message: String? = null
-    importTaxonObservationsEnrichmentBatch(zip, listOf("SP1")) { message = it }
+    importTaxonObservationsEnrichmentBatch(zip, listOf("SP1"), onFailure = { message = it })
     assertThat(message).isEqualTo(QUIZ_ARCHIVE_TAXONOMY_MISMATCH)
     assertThat(count("SELECT count(*) FROM observation WHERE gbif_id = 901")).isEqualTo(0L)
   }
@@ -708,5 +718,87 @@ class DwcaImportIntegrationTest {
     jdbc.execute("TRUNCATE gbif_batch_species, species_enrichment, gbif_batch CASCADE")
     importTaxonObservationsEnrichmentBatch(quizZip("second.zip", listOf(inatOccurrence(904, "SP1")), listOf(media(904))), listOf("SP1"))
     assertThat(consumed()).isEqualTo(before)
+  }
+
+  private val otherDataset = "11111111-aaaa-bbbb-cccc-000000000001"
+
+  private fun richZip(name: String, rows: List<List<String>>, medias: List<String>): Path {
+    val zip = dir.resolve(name)
+    ZipOutputStream(Files.newOutputStream(zip)).use { output ->
+      output.putNextEntry(ZipEntry("occurrence.txt"))
+      val header = "$OCCURRENCE_HEADER\toccurrenceStatus\tbasisOfRecord\tspeciesKey\ttaxonRank"
+      output.write((listOf(header) + rows.map { it.joinToString("\t") }).joinToString("\n", postfix = "\n").toByteArray())
+      output.closeEntry()
+      output.putNextEntry(ZipEntry("multimedia.txt"))
+      output.write((listOf(MEDIA_HEADER) + medias).joinToString("\n", postfix = "\n").toByteArray())
+      output.closeEntry()
+    }
+    return zip
+  }
+
+  private fun rich(
+    id: Long, taxon: String, status: String = "PRESENT", basis: String = "HUMAN_OBSERVATION", species: String = "",
+    rank: String = "", dataset: String = iNaturalist,
+  ) = listOf(occurrence(id, taxon, taxon).replace("7a3679ef-5582-4aaa-81f0-8c2545cafc81", dataset), status, basis, species, rank)
+
+  private fun diagnostics(batch: UUID, species: String, column: String) =
+    jdbc.queryForObject("SELECT $column::text FROM gbif_batch_species WHERE batch_id = ? AND species_id = ?", String::class.java, batch, species)
+
+  @Test
+  fun `every dataset of human observations is imported and each rejection and raw status is counted`() {
+    val zip = richZip(
+      "datasets.zip",
+      listOf(
+        rich(951, "SP1", status = "DETECTED"),
+        rich(952, "SP1", dataset = otherDataset),
+        rich(953, "SP1", basis = "PRESERVED_SPECIMEN"),
+        rich(954, "SP1", status = "ABSENT"),
+      ),
+      (951L..954L).map { media(it) },
+    )
+    val batch = importTaxonObservationsEnrichmentBatch(zip, listOf("SP1"), dataset = null)
+    assertThat(photoUrls(951)).isEqualTo(listOf("https://bs.plantnet.org/951-1.jpg"))
+    assertThat(photoUrls(952)).isEqualTo(listOf("https://bs.plantnet.org/952-1.jpg"))
+    assertThat(count("SELECT count(*) FROM observation WHERE gbif_id IN (953, 954)")).isEqualTo(0L)
+    assertThat(count("SELECT count(DISTINCT dataset_id) FROM observation WHERE gbif_id IN (951, 952)")).isEqualTo(2L)
+    assertThat(diagnostics(batch, "SP1", "rejection_counts->'BASIS_OF_RECORD'")).isEqualTo("1")
+    assertThat(diagnostics(batch, "SP1", "rejection_counts->'OCCURRENCE_STATUS'")).isEqualTo("1")
+    assertThat(diagnostics(batch, "SP1", "raw_status_counts")).isEqualTo("{\"ABSENT\": 1, \"PRESENT\": 2, \"DETECTED\": 1}")
+  }
+
+  private class GrowingReferential(known: Map<String, String?>) : TaxonResolutionPort {
+    val species = known.toMutableMap()
+    val created = mutableListOf<ConfirmedColSubspecies>()
+    override suspend fun speciesOf(taxonIds: Collection<String>): Either<WorkflowError, Map<String, String?>> =
+      Either.Right(species.filterKeys { it in taxonIds })
+    override suspend fun ensureSubspecies(taxon: ConfirmedColSubspecies): Either<WorkflowError, Boolean> {
+      created += taxon
+      species[taxon.key] = taxon.speciesKey
+      return Either.Right(true)
+    }
+  }
+
+  @Test
+  fun `a subspecies missing locally is created once from GBIF confirmation and attached to its species`() {
+    val referential = GrowingReferential(mapOf("SP1" to "SP1", "SP2" to "SP2", "VAR1" to "SP1"))
+    val zip = richZip(
+      "subspecies.zip",
+      listOf(
+        rich(961, "SUB1", species = "SP1", rank = "SUBSPECIES"),
+        rich(962, "SUB1", species = "SP1", rank = "SUBSPECIES"),
+        rich(963, "SUB2", species = "SP1", rank = "SUBSPECIES"),
+        rich(964, "VAR1", species = "SP2", rank = "VARIETY"),
+      ),
+      (961L..964L).map { media(it) },
+    )
+    val batch = importTaxonObservationsEnrichmentBatch(zip, listOf("SP1", "SP2"), dataset = null, taxa = referential) { key, species ->
+      Either.Right(if (key == "SUB1") ConfirmedColSubspecies(key, species, "Genus species subsp. one", "Auth.") else null)
+    }
+    assertThat(referential.created.map { it.key }).isEqualTo(listOf("SUB1"))
+    assertThat(value("SELECT taxon_id || ':' || species_taxon_id FROM observation WHERE gbif_id = 961")).isEqualTo("SUB1:SP1")
+    assertThat(value("SELECT taxon_id || ':' || species_taxon_id FROM observation WHERE gbif_id = 962")).isEqualTo("SUB1:SP1")
+    assertThat(count("SELECT count(*) FROM observation WHERE gbif_id IN (963, 964)")).isEqualTo(0L)
+    assertThat(diagnostics(batch, "SP1", "rejection_counts->'TAXON_NOT_CONFIRMED'")).isEqualTo("1")
+    assertThat(diagnostics(batch, "SP2", "rejection_counts->'TAXON_CONFLICT'")).isEqualTo("1")
   }
 }

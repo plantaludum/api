@@ -47,6 +47,21 @@ class GbifEnrichmentPageTest {
     }
 
     @Test
+    fun `raw statuses, including ones the SDK does not know, and each rejection reason are counted`() = runBlocking {
+        val rows = listOf(
+            occurrence(1, "DETECTED", photo("https://e.test/1.jpg")),
+            occurrence(2, "PRESENT", photo("https://e.test/2.jpg")),
+            occurrence(3, "ABSENT", photo("https://e.test/3.jpg")),
+            occurrence(4, "SIGHTED", photo("https://e.test/4.jpg")),
+            occurrence(5, "PRESENT", photo("https://e.test/5.jpg", license = "CC BY-ND 4.0")),
+        )
+        val page = adapter(body = """{"endOfRecords":true,"results":[${rows.joinToString(",")}]}""")
+            .fetchEnrichmentPage("SP", 100, 0).getOrNull()!!
+        assertThat(page.rawStatuses).isEqualTo(mapOf("DETECTED" to 1, "PRESENT" to 2, "ABSENT" to 1, "SIGHTED" to 1))
+        assertThat(page.rejects).isEqualTo(mapOf("OCCURRENCE_STATUS" to 2, "NO_REUSABLE_MEDIA" to 1))
+    }
+
+    @Test
     fun `the request is single species, in the Catalogue of Life, without a dataset and with the three licences`() = runBlocking {
         adapter(body = """{"endOfRecords":true,"results":[]}""").fetchEnrichmentPage("3W7ZK", 100, 200)
         val parameters = requests.single().url.parameters

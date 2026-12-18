@@ -7,7 +7,9 @@ import assertk.assertions.isEqualTo
 import assertk.assertions.isNull
 import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.Test
+import org.plantaludum.base.observation.application.port.out.ConfirmedColSubspecies
 import org.plantaludum.base.observation.application.port.out.DownloadFailure
+import org.plantaludum.base.observation.application.port.out.TaxonResolutionPort
 import org.plantaludum.base.observation.application.port.out.DownloadProblem
 import org.plantaludum.base.observation.application.port.out.FastFillLease
 import org.plantaludum.base.observation.application.port.out.GbifOccurrenceClientPort
@@ -104,5 +106,39 @@ class FillQuizMediaUseCaseTest {
         val store = Store(lease()).apply { applyFails = true }
         fill(store, Gbif(Either.Right(RawOccurrencePage(emptyList(), 0, true))))
         assertThat(store.failed).isEqualTo(true)
+    }
+
+    private class Referential(known: Map<String, String?>) : TaxonResolutionPort {
+        val species = known.toMutableMap()
+        val created = mutableListOf<String>()
+        override suspend fun speciesOf(taxonIds: Collection<String>): Either<WorkflowError, Map<String, String?>> =
+            Either.Right(species.filterKeys { it in taxonIds })
+        override suspend fun ensureSubspecies(taxon: ConfirmedColSubspecies): Either<WorkflowError, Boolean> {
+            created += taxon.key
+            species[taxon.key] = taxon.speciesKey
+            return Either.Right(true)
+        }
+    }
+
+    @Test
+    fun `a confirmed subspecies is created once and kept, while conflicting and unconfirmed ones are counted and dropped`() {
+        val page = RawOccurrencePage(
+            observations = listOf(observation(1, "SUB1"), observation(2, "SUB1"), observation(3, "SUB2"), observation(4, "OSUB")),
+            rawSize = 4, endOfRecords = true, rejects = mapOf("NO_REUSABLE_MEDIA" to 1),
+            speciesHints = mapOf(1L to "SP", 2L to "SP", 3L to "SP", 4L to "OTHER"),
+            subspeciesIds = setOf("SUB1", "SUB2"),
+        )
+        val referential = Referential(mapOf("SP" to "SP", "OTHER" to "OTHER", "OSUB" to "OTHER"))
+        val store = Store(lease())
+        runBlocking {
+            FillQuizMediaUseCase(store, Gbif(Either.Right(page)), referential) { key, species ->
+                Either.Right(if (key == "SUB1") ConfirmedColSubspecies(key, species, "Genus species subsp. one", null) else null)
+            }.processNext()
+        }
+        val applied = store.applied!!
+        assertThat(referential.created).isEqualTo(listOf("SUB1"))
+        assertThat(applied.observations.map { it.gbifRef.gbifId }).isEqualTo(listOf(1L, 2L))
+        assertThat(applied.observations.map { it.speciesTaxonId?.value }).isEqualTo(listOf("SP", "SP"))
+        assertThat(applied.rejects).isEqualTo(mapOf("NO_REUSABLE_MEDIA" to 1, "TAXON_NOT_CONFIRMED" to 1, "TAXON_CONFLICT" to 1))
     }
 }
