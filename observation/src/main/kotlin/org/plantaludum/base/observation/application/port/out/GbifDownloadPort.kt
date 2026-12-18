@@ -6,15 +6,18 @@ import java.nio.file.Path
 
 /** The occurrences a download selects; the same filter drives the count and the request. */
 internal data class GbifOccurrenceFilter(
-    val datasetKey: String,
+    val datasetKey: String?,
     val selection: GbifTaxonSelection,
     val checklistKey: String,
     val licenses: List<String>,
+    val humanObservationsOnly: Boolean = false,
 ) {
     constructor(datasetKey: String, rootTaxonKey: String, checklistKey: String, licenses: List<String>) :
         this(datasetKey, GbifTaxonSelection.Root(rootTaxonKey), checklistKey, licenses)
 
 }
+
+internal const val LEGACY_ENRICHMENT_DATASET = "50c9509d-22c7-4a22-a47d-8c48425ef4a7"
 
 internal sealed interface GbifTaxonSelection {
     val keys: List<String>

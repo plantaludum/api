@@ -78,7 +78,7 @@ internal class ObservationBulkLoader(
                         line BIGINT, gbif_id BIGINT, taxon_key VARCHAR(64), accepted_taxon_key VARCHAR(64), dataset_key TEXT,
                         event_date DATE, event_time TIME, recorded_by TEXT, decimal_latitude DOUBLE PRECISION,
                         decimal_longitude DOUBLE PRECISION, country_code TEXT, locality TEXT, institution_code TEXT,
-                        source_url TEXT, license_type VARCHAR(30), occurrence_status TEXT
+                        source_url TEXT, license_type VARCHAR(30), occurrence_status TEXT, basis_of_record TEXT, species_hint TEXT
                     )
                     """.trimIndent()
                 )
@@ -109,6 +109,8 @@ internal class ObservationBulkLoader(
                 occurrence.datasetKey, occurrence.eventDate?.toString(), occurrence.eventTime?.toString(), occurrence.recordedBy,
                 occurrence.decimalLatitude?.toString(), occurrence.decimalLongitude?.toString(), occurrence.countryCode,
                 occurrence.locality, occurrence.institutionCode, occurrence.sourceUrl, occurrence.licenseType, occurrence.occurrenceStatus,
+                occurrence.basisOfRecord,
+                occurrence.speciesHint,
             )
         }
 
@@ -175,14 +177,14 @@ internal class ObservationBulkLoader(
             copy.end()
         }
 
-        override fun mergeQuizBatch(
+        override fun mergeTaxonObservationsEnrichmentBatch(
             lease: BatchLease,
-            datasetKey: String,
+            datasetKey: String?,
             acceptedLicenses: Set<String>,
             malformedRows: Long,
             malformedMedia: Long,
         ): Either<WorkflowError, Unit> =
-            QuizDwcaMerger(connection).merge(lease, datasetKey, acceptedLicenses, malformedRows, malformedMedia)
+            TaxonObservationsEnrichmentDwcaMerger(connection).merge(lease, datasetKey, acceptedLicenses, malformedRows, malformedMedia)
 
         override fun merge(batchSize: Int, acceptedLicenses: Set<String>): Either<WorkflowError, ObservationMergeCounts> {
             connection.commit()
@@ -259,7 +261,7 @@ internal class ObservationBulkLoader(
                 )
                 sql.execute(
                     """
-                    INSERT INTO quiz_enrichment_media_denial(gbif_id,url)
+                    INSERT INTO observation_media_permanent_denial(gbif_id,url)
                     SELECT o.gbif_id,m.url FROM dwca_occurrence o JOIN dwca_media m USING(gbif_id)
                     WHERE o.line BETWEEN ? AND ? AND coalesce(m.license_type,o.license_type) = 'ALL_RIGHTS_RESERVED'
                     UNION
@@ -272,7 +274,7 @@ internal class ObservationBulkLoader(
                 )
                 sql.execute(
                     """
-                    DELETE FROM observation_media m USING observation p, quiz_enrichment_media_denial denied
+                    DELETE FROM observation_media m USING observation p, observation_media_permanent_denial denied
                     WHERE p.id = m.observation_id AND denied.gbif_id = p.gbif_id AND denied.url = m.url
                       AND p.gbif_id IN (SELECT o.gbif_id FROM dwca_occurrence o WHERE o.line BETWEEN ? AND ?)
                     """.trimIndent(),
@@ -320,7 +322,7 @@ internal class ObservationBulkLoader(
                                   AND nd.license_type = 'NO_DERIVATIVES'
                               )
                               AND NOT EXISTS (
-                                SELECT FROM quiz_enrichment_media_denial denied WHERE denied.gbif_id = m.gbif_id AND denied.url = m.url
+                                SELECT FROM observation_media_permanent_denial denied WHERE denied.gbif_id = m.gbif_id AND denied.url = m.url
                               )
                         ) ORDER BY gbif_id
                         ON CONFLICT (gbif_id) DO UPDATE SET
@@ -373,7 +375,7 @@ internal class ObservationBulkLoader(
                             AND nd.license_type = 'NO_DERIVATIVES'
                       )
                       AND NOT EXISTS (
-                          SELECT FROM quiz_enrichment_media_denial denied WHERE denied.gbif_id = w.gbif_id AND denied.url = m.url
+                          SELECT FROM observation_media_permanent_denial denied WHERE denied.gbif_id = w.gbif_id AND denied.url = m.url
                       )
                     ORDER BY w.id, m.line
                     """.trimIndent()
@@ -385,7 +387,7 @@ internal class ObservationBulkLoader(
                     FROM dwca_occurrence o JOIN dwca_media m USING(gbif_id) JOIN observation p USING(gbif_id)
                     WHERE o.line BETWEEN ? AND ? AND coalesce(m.license_type,o.license_type) = 'NO_DERIVATIVES'
                       AND NOT EXISTS (SELECT FROM observation_media stored WHERE stored.observation_id = p.id AND stored.url = m.url)
-                      AND NOT EXISTS (SELECT FROM quiz_enrichment_media_denial d WHERE d.gbif_id = o.gbif_id AND d.url = m.url)
+                      AND NOT EXISTS (SELECT FROM observation_media_permanent_denial d WHERE d.gbif_id = o.gbif_id AND d.url = m.url)
                     """.trimIndent(),
                     from, to,
                 )
@@ -418,7 +420,7 @@ internal class ObservationBulkLoader(
             connection.createStatement().use { statement ->
                 statement.execute(
                     "DROP TABLE IF EXISTS dwca_occurrence, dwca_media, dwca_rejected_media, dwca_taxon, dwca_written, " +
-                        "dwca_quiz_rows, dwca_quiz_occurrence, dwca_quiz_media, dwca_quiz_denied, dwca_quiz_credit, dwca_quiz_nd",
+                        "dwca_enrichment_rows, dwca_enrichment_occurrence, dwca_enrichment_media, dwca_enrichment_denied, dwca_enrichment_credit, dwca_enrichment_nd, dwca_enrichment_diagnostic",
                 )
             }
             connection.commit()

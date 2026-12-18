@@ -10,6 +10,6 @@ import org.plantaludum.common.workflow.WorkflowError
  */
 internal interface GbifOccurrenceClientPort {
     suspend fun fetchObservations(taxonId: String, limit: Int, offset: Int = 0): Either<WorkflowError, List<Observation>>
-    suspend fun fetchQuizPage(taxonId: String, limit: Int, offset: Int): Either<DownloadFailure, RawOccurrencePage> =
+    suspend fun fetchEnrichmentPage(taxonId: String, limit: Int, offset: Int): Either<DownloadFailure, RawOccurrencePage> =
         Either.Left(DownloadFailure(DownloadProblem.UNAVAILABLE))
 }

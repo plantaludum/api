@@ -67,7 +67,7 @@ class ObservationImportConfig {
   }
 
   @Bean
-  internal fun dwcaSourcePort(properties: QuizEnrichmentProperties): DwcaZipReader = DwcaZipReader(properties.maxExpandedBytes)
+  internal fun dwcaSourcePort(properties: TaxonObservationsEnrichmentProperties): DwcaZipReader = DwcaZipReader(properties.maxExpandedBytes)
 
   @Bean
   internal fun observationBulkLoadPort(dataSource: DataSource): ObservationBulkLoadPort = ObservationBulkLoader(dataSource)
@@ -78,7 +78,7 @@ class ObservationImportConfig {
     clientProperties: GbifClientProperties,
     ingestProperties: ObservationIngestProperties,
     @Qualifier("quizDownloadHttpClient") quizDownloadHttpClient: HttpClient,
-    quizProperties: QuizEnrichmentProperties,
+    quizProperties: TaxonObservationsEnrichmentProperties,
   ): GbifDownloadAdapter = GbifDownloadAdapter(
     gbifClient, clientProperties.baseUrl, ingestProperties.username, ingestProperties.password, quizDownloadHttpClient,
     quizProperties.maxCompressedBytes, quizProperties.maxExpandedBytes,

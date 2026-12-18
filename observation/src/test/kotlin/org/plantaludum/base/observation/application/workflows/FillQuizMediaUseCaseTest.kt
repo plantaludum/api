@@ -11,7 +11,7 @@ import org.plantaludum.base.observation.application.port.out.DownloadFailure
 import org.plantaludum.base.observation.application.port.out.DownloadProblem
 import org.plantaludum.base.observation.application.port.out.FastFillLease
 import org.plantaludum.base.observation.application.port.out.GbifOccurrenceClientPort
-import org.plantaludum.base.observation.application.port.out.QuizMediaFillStorePort
+import org.plantaludum.base.observation.application.port.out.TaxonObservationsEnrichmentFastFillStorePort
 import org.plantaludum.base.observation.application.port.out.RawOccurrencePage
 import org.plantaludum.base.observation.domain.CachedObservation
 import org.plantaludum.base.observation.domain.GbifReference
@@ -28,7 +28,7 @@ import java.time.LocalDate
 import java.util.UUID
 
 class FillQuizMediaUseCaseTest {
-    private class Store(var lease: FastFillLease?, var search: Boolean = true) : QuizMediaFillStorePort {
+    private class Store(var lease: FastFillLease?, var search: Boolean = true) : TaxonObservationsEnrichmentFastFillStorePort {
         var applied: RawOccurrencePage? = null
         var failedWith: Duration? = null
         var failed = false
@@ -48,7 +48,7 @@ class FillQuizMediaUseCaseTest {
         val requests = mutableListOf<Triple<String, Int, Int>>()
         override suspend fun fetchObservations(taxonId: String, limit: Int, offset: Int): Either<WorkflowError, List<Observation>> =
             error("the rapid lane never uses the historic list")
-        override suspend fun fetchQuizPage(taxonId: String, limit: Int, offset: Int): Either<DownloadFailure, RawOccurrencePage> {
+        override suspend fun fetchEnrichmentPage(taxonId: String, limit: Int, offset: Int): Either<DownloadFailure, RawOccurrencePage> {
             requests += Triple(taxonId, limit, offset)
             return answer
         }

@@ -6,7 +6,7 @@ import assertk.assertions.isFalse
 import assertk.assertions.isTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
-import org.plantaludum.base.observation.config.QuizEnrichmentProperties
+import org.plantaludum.base.observation.config.TaxonObservationsEnrichmentProperties
 import org.springframework.boot.context.properties.bind.Bindable
 import org.springframework.boot.context.properties.bind.Binder
 import org.springframework.boot.context.properties.source.MapConfigurationPropertySource
@@ -37,11 +37,11 @@ class SpeciesCoverageTest {
 
     @Test
     fun `binding rejects nonpositive and fractional values without ordering the two properties`() {
-        val prefix = "observation.quiz-enrichment"
-        fun bind(vararg values: Pair<String, String>): QuizEnrichmentProperties =
+        val prefix = "observation.taxon-observations-enrichment"
+        fun bind(vararg values: Pair<String, String>): TaxonObservationsEnrichmentProperties =
             Binder(MapConfigurationPropertySource(values.associate { (key, value) -> "$prefix.$key" to value }))
-                .bind(prefix, Bindable.of(QuizEnrichmentProperties::class.java))
-                .orElseGet { QuizEnrichmentProperties() }
+                .bind(prefix, Bindable.of(TaxonObservationsEnrichmentProperties::class.java))
+                .orElseGet { TaxonObservationsEnrichmentProperties() }
 
         assertThat(bind().observationThreshold).isEqualTo(100)
         assertThat(bind().observationTarget).isEqualTo(1_000)

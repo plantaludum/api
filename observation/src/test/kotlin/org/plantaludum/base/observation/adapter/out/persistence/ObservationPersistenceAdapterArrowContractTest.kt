@@ -206,7 +206,7 @@ class ObservationPersistenceAdapterArrowContractTest {
       importer.autoCommit = false
       importer.createStatement().use {
         it.execute("SELECT pg_advisory_xact_lock(-1 - ($gbifId % 256))")
-        it.execute("INSERT INTO quiz_enrichment_media_denial(gbif_id,url) VALUES ($gbifId, '$forbidden')")
+        it.execute("INSERT INTO observation_media_permanent_denial(gbif_id,url) VALUES ($gbifId, '$forbidden')")
         it.execute("DELETE FROM observation_media WHERE url = '$forbidden'")
       }
       val refresh = async(Dispatchers.IO) { observationPersistenceAdapter.refreshIfUnchanged(before, before) }

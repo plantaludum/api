@@ -8,6 +8,7 @@ import org.plantaludum.base.taxon.application.port.`in`.TaxaByCanonicalNameRetri
 import org.plantaludum.base.taxon.application.port.`in`.TaxaRetrievedEvent
 import org.plantaludum.base.taxon.application.port.`in`.TaxonDtoIn
 import org.plantaludum.base.taxon.application.port.`in`.TaxonEvent
+import org.plantaludum.base.taxon.application.port.`in`.EnsureColSubspeciesCommand
 import org.plantaludum.base.taxon.application.port.`in`.TaxonRegisteredEvent
 import org.plantaludum.base.taxon.application.port.`in`.TaxonRetrievedEvent
 import org.plantaludum.base.taxon.application.port.out.FindTaxonPort
@@ -37,6 +38,27 @@ internal class TaxonPersistenceAdapter(
     private val jdbcAggregateOperations: JdbcAggregateOperations,
     private val jdbcClient: JdbcClient,
 ) : FindTaxonPort, TaxonEventPort {
+
+    override suspend fun ensureColSubspecies(command: EnsureColSubspeciesCommand): Either<WorkflowError, Boolean> = withContextIO {
+        either {
+            workflowBoundary {
+                val args = mapOf("id" to command.taxonId, "species" to command.speciesId,
+                    "canonical" to command.scientificName, "full" to listOfNotNull(command.scientificName, command.authorship).joinToString(" "))
+                jdbcClient.sql(
+                    """
+                    INSERT INTO taxon (id, scientific_name_full, scientific_name_canonical, rank, status, parent_id,
+                      kingdom, phylum, clazz, "order", family, genus)
+                    SELECT :id, :full, :canonical, 'subspecies', 'accepted', p.id,
+                      p.kingdom, p.phylum, p.clazz, p."order", p.family, p.genus
+                    FROM taxon p WHERE p.id = :species AND p.rank = 'species' AND p.id <> :id
+                    ON CONFLICT (id) DO NOTHING
+                    """.trimIndent(),
+                ).params(args).update()
+                jdbcClient.sql("SELECT EXISTS (SELECT FROM taxon WHERE id = :id AND parent_id = :species AND rank = 'subspecies')")
+                    .params(args).query(Boolean::class.javaObjectType).single()
+            }
+        }
+    }
 
     override suspend fun findById(id: TaxonId, language: LanguagePreference): Either<WorkflowError, Taxon?> = withContextIO {
         either {

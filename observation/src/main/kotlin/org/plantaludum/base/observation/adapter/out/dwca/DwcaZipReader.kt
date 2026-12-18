@@ -7,8 +7,8 @@ import org.plantaludum.base.observation.application.port.out.DwcaOccurrenceRow
 import org.plantaludum.base.observation.application.port.out.DwcaSourcePort
 import org.plantaludum.base.observation.application.port.out.DownloadFailure
 import org.plantaludum.base.observation.application.port.out.DownloadProblem
-import org.plantaludum.base.observation.application.port.out.QuizDwcaSourcePort
-import org.plantaludum.base.observation.application.port.out.UnpackedQuizArchive
+import org.plantaludum.base.observation.application.port.out.TaxonObservationsEnrichmentDwcaSourcePort
+import org.plantaludum.base.observation.application.port.out.UnpackedTaxonObservationsEnrichmentArchive
 import org.plantaludum.common.workflow.ServerError
 import org.plantaludum.common.workflow.WorkflowError
 import java.io.IOException
@@ -26,7 +26,7 @@ import java.util.zip.ZipFile
  * by line, without extracting the zip. GBIF writes these files tab-separated with a header line
  * and no quoting (values never contain a tab or a newline), so columns are found by header name.
  */
-internal class DwcaZipReader(private val maxExpandedBytes: Long = 50L * 1024 * 1024 * 1024) : DwcaSourcePort, QuizDwcaSourcePort {
+internal class DwcaZipReader(private val maxExpandedBytes: Long = 50L * 1024 * 1024 * 1024) : DwcaSourcePort, TaxonObservationsEnrichmentDwcaSourcePort {
 
     override fun readOccurrences(zipPath: String, onLine: (DwcaLine<DwcaOccurrenceRow>) -> Boolean): Either<WorkflowError, Unit> =
         read(zipPath, OCCURRENCE_ENTRY, required = true, onLine, ::occurrence)
@@ -52,6 +52,9 @@ internal class DwcaZipReader(private val maxExpandedBytes: Long = 50L * 1024 * 1
                 occurrenceId = cell("occurrenceID"),
                 license = cell("license"),
                 occurrenceStatus = cell("occurrenceStatus"),
+                basisOfRecord = cell("basisOfRecord"),
+                speciesKey = cell("speciesKey"),
+                taxonRank = cell("taxonRank"),
             )
         }
 
@@ -71,7 +74,7 @@ internal class DwcaZipReader(private val maxExpandedBytes: Long = 50L * 1024 * 1
             )
         }
 
-    override fun unpack(zip: Path, maxRows: Long): Either<DownloadFailure, UnpackedQuizArchive> = try {
+    override fun unpack(zip: Path, maxRows: Long): Either<DownloadFailure, UnpackedTaxonObservationsEnrichmentArchive> = try {
         ZipFile(zip.toFile()).use { file ->
             val entries = file.entries().asSequence().filter { it.name == OCCURRENCE_ENTRY || it.name == MULTIMEDIA_ENTRY }.toList()
             if (entries.map { it.name }.toSet().size != entries.size || entries.none { it.name == OCCURRENCE_ENTRY }) {
@@ -126,17 +129,17 @@ internal class DwcaZipReader(private val maxExpandedBytes: Long = 50L * 1024 * 1
                 return Either.Left(DownloadFailure(DownloadProblem.INVALID_ARCHIVE))
             }
             Either.Right(
-                UnpackedQuizArchive(occurrenceFile, zip.resolveSibling(MULTIMEDIA_ENTRY).takeIf(Files::exists)),
+                UnpackedTaxonObservationsEnrichmentArchive(occurrenceFile, zip.resolveSibling(MULTIMEDIA_ENTRY).takeIf(Files::exists)),
             )
         }
     } catch (_: IOException) {
         Either.Left(DownloadFailure(DownloadProblem.INVALID_ARCHIVE))
     }
 
-    override fun readQuizOccurrences(archive: UnpackedQuizArchive, onLine: (DwcaLine<DwcaOccurrenceRow>) -> Boolean) =
+    override fun readQuizOccurrences(archive: UnpackedTaxonObservationsEnrichmentArchive, onLine: (DwcaLine<DwcaOccurrenceRow>) -> Boolean) =
         readUnpacked(archive.occurrences, onLine, ::occurrence)
 
-    override fun readQuizMultimedia(archive: UnpackedQuizArchive, onLine: (DwcaLine<DwcaMultimediaRow>) -> Boolean) =
+    override fun readQuizMultimedia(archive: UnpackedTaxonObservationsEnrichmentArchive, onLine: (DwcaLine<DwcaMultimediaRow>) -> Boolean) =
         readUnpacked(archive.multimedia, onLine, ::multimedia)
 
     private fun <T> readUnpacked(

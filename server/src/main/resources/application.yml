@@ -35,8 +35,8 @@ spring:
           issuer-uri: http://localhost:8095/realms/plantaludum
 
 observation:
-  quiz-enrichment:
-    enabled: ${QUIZ_ENRICHMENT_ENABLED:false}
+  taxon-observations-enrichment:
+    enabled: ${TAXON_OBSERVATIONS_ENRICHMENT_ENABLED:false}
     observation-threshold: 100
     observation-target: 1000
   enrichment:

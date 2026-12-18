@@ -6,6 +6,8 @@ import org.plantaludum.base.observation.application.port.`in`.DwcaImportCounters
 import org.plantaludum.base.observation.application.port.`in`.DwcaImportedEvent
 import org.plantaludum.base.observation.application.port.`in`.ImportDwcaCommand
 import org.plantaludum.base.observation.application.port.out.DwcaLine
+import org.plantaludum.base.observation.application.port.out.ConfirmedColSubspecies
+import org.plantaludum.base.observation.application.port.out.DownloadFailure
 import org.plantaludum.base.observation.application.port.out.BatchLease
 import org.plantaludum.base.observation.application.port.out.DwcaMultimediaRow
 import org.plantaludum.base.observation.application.port.out.DwcaOccurrenceRow
@@ -13,11 +15,11 @@ import org.plantaludum.base.observation.application.port.out.DwcaSourcePort
 import org.plantaludum.base.observation.application.port.out.ObservationBulkLoadPort
 import org.plantaludum.base.observation.application.port.out.ObservationLoadSession
 import org.plantaludum.base.observation.application.port.out.QUIZ_ARCHIVE_TAXONOMY_MISMATCH
-import org.plantaludum.base.observation.application.port.out.QuizDwcaSourcePort
+import org.plantaludum.base.observation.application.port.out.TaxonObservationsEnrichmentDwcaSourcePort
 import org.plantaludum.base.observation.application.port.out.StagedMedia
 import org.plantaludum.base.observation.application.port.out.StagedOccurrence
 import org.plantaludum.base.observation.application.port.out.TaxonResolutionPort
-import org.plantaludum.base.observation.application.port.out.UnpackedQuizArchive
+import org.plantaludum.base.observation.application.port.out.UnpackedTaxonObservationsEnrichmentArchive
 import org.plantaludum.base.observation.domain.License
 import org.plantaludum.base.observation.domain.LicenseType
 import org.plantaludum.base.observation.domain.OccurrenceText
@@ -82,15 +84,17 @@ internal class ImportDwcaUseCase(
     DwcaImportedEvent(counters.copy(durationMillis = now() - startedAt))
   }
 
-  suspend fun importQuizBatch(
+  suspend fun importTaxonObservationsEnrichmentBatch(
     lease: BatchLease,
-    datasetKey: String,
-    verified: UnpackedQuizArchive,
-    uncompressed: QuizDwcaSourcePort,
+    datasetKey: String?,
+    verified: UnpackedTaxonObservationsEnrichmentArchive,
+    uncompressed: TaxonObservationsEnrichmentDwcaSourcePort,
+    confirm: suspend (String, String) -> Either<DownloadFailure, ConfirmedColSubspecies?> = { _, _ -> Either.Right(null) },
   ): Either<WorkflowError, Unit> =
     bulkLoad.load { session ->
       either {
         var malformedRows = 0L
+        val candidates = mutableMapOf<String, MutableSet<String>>()
         uncompressed.readQuizOccurrences(verified) {
           when (it) {
             is DwcaLine.Malformed -> {
@@ -99,6 +103,11 @@ internal class ImportDwcaUseCase(
             }
             is DwcaLine.Row -> {
               val row = it.value
+              val key = row.taxonKey
+              val species = row.speciesKey
+              if (key != null && key == row.acceptedTaxonKey && row.taxonRank == "SUBSPECIES" && species in lease.species) {
+                candidates.getOrPut(key, ::mutableSetOf).add(checkNotNull(species))
+              }
               session.stageOccurrence(toStaged(row, OccurrenceText.eventDate(row.eventDate)))
             }
           }
@@ -121,10 +130,17 @@ internal class ImportDwcaUseCase(
           true
         }.bind()
         session.endStaging()
+        val local = taxonResolutionPort.speciesOf(candidates.keys + lease.species).bind()
+        for ((key, speciesKeys) in candidates) {
+          val species = speciesKeys.singleOrNull() ?: continue
+          if (local.containsKey(key) || local[species] != species) continue
+          val verifiedTaxon = confirm(key, species).mapLeft { ServerError("GBIF subspecies lookup: ${it.problem}") }.bind()
+          if (verifiedTaxon != null) taxonResolutionPort.ensureSubspecies(verifiedTaxon).bind()
+        }
         // The frozen predicate names the checklist, and some Catalogue of Life ids are all digits.
         checkTaxonomy(session, numericKeysAreBackbone = false) { ServerError(QUIZ_ARCHIVE_TAXONOMY_MISMATCH) }.bind()
         resolveTaxa(session).bind()
-        session.mergeQuizBatch(lease, datasetKey, ACCEPTED_LICENSES, malformedRows, malformedMedia).bind()
+        session.mergeTaxonObservationsEnrichmentBatch(lease, datasetKey, ACCEPTED_LICENSES, malformedRows, malformedMedia).bind()
       }
     }
 
@@ -192,6 +208,8 @@ internal class ImportDwcaUseCase(
         sourceUrl = OccurrenceText.sourceUrl(row.references, row.occurrenceId),
         licenseType = LicenseType.parse(row.license)?.name,
         occurrenceStatus = row.occurrenceStatus,
+        basisOfRecord = row.basisOfRecord,
+        speciesHint = row.speciesKey,
       )
 
   private fun stageMedia(row: DwcaMultimediaRow, tally: Tally, session: ObservationLoadSession?) {

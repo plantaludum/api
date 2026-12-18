@@ -23,6 +23,8 @@ internal data class StagedOccurrence(
     /** Licence of the record, the fallback of a media item that declares none; null when unknown. */
     val licenseType: String?,
     val occurrenceStatus: String? = null,
+    val basisOfRecord: String? = null,
+    val speciesHint: String? = null,
 )
 
 /** A still image with a web URL; [licenseType] is null when the media item declares no known licence. */
@@ -84,9 +86,9 @@ internal interface ObservationLoadSession {
      */
     fun merge(batchSize: Int, acceptedLicenses: Set<String>): Either<WorkflowError, ObservationMergeCounts>
 
-    fun mergeQuizBatch(
+    fun mergeTaxonObservationsEnrichmentBatch(
         lease: BatchLease,
-        datasetKey: String,
+        datasetKey: String?,
         acceptedLicenses: Set<String>,
         malformedRows: Long,
         malformedMedia: Long,

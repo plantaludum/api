@@ -7,7 +7,9 @@ import io.ktor.client.request.parameter
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.HttpHeaders
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.coroutines.CancellationException
@@ -102,7 +104,7 @@ internal class GbifOccurrenceClientAdapter(
             }
         }
 
-    override suspend fun fetchQuizPage(taxonId: String, limit: Int, offset: Int): Either<DownloadFailure, RawOccurrencePage> =
+    override suspend fun fetchEnrichmentPage(taxonId: String, limit: Int, offset: Int): Either<DownloadFailure, RawOccurrencePage> =
         withContextIO {
             either {
                 try {
@@ -129,14 +131,55 @@ internal class GbifOccurrenceClientAdapter(
                     val ended = (body["endOfRecords"] as? JsonPrimitive)?.booleanOrNull
                         ?: raise(DownloadFailure(DownloadProblem.UNAVAILABLE))
                     if (rows.size > limit) raise(DownloadFailure(DownloadProblem.UNAVAILABLE))
-                    val observations = rows.mapNotNull { item ->
-                        runCatching { gbifClient.json.decodeFromJsonElement(Occurrence.serializer(), item) }.getOrNull()
-                            ?.takeIf { it.occurrenceStatus == Occurrence.OccurrenceStatus.PRESENT &&
-                                it.basisOfRecord == Occurrence.BasisOfRecord.HUMAN_OBSERVATION }
-                            ?.takeIf { record -> record.datasetKey?.let { runCatching { UUID.fromString(it) }.isSuccess } == true }
-                            ?.toObservation(taxonId, strict = true)
+                    val statuses = mutableMapOf<String, Int>()
+                    val rejects = mutableMapOf<String, Int>()
+                    val speciesHints = mutableMapOf<Long, String>()
+                    val subspeciesIds = mutableSetOf<String>()
+                    val observations = buildList {
+                        for (item in rows) {
+                            val raw = item as? JsonObject
+                            val status = (raw?.get("occurrenceStatus") as? JsonPrimitive)?.contentOrNull ?: "<missing>"
+                            statuses.merge(status, 1, Int::plus)
+                            val record = raw?.let {
+                                val normalized = if (status == "DETECTED") {
+                                    JsonObject(it + ("occurrenceStatus" to JsonPrimitive("PRESENT")))
+                                } else it
+                                runCatching { gbifClient.json.decodeFromJsonElement(Occurrence.serializer(), normalized) }.getOrNull()
+                            }
+                            val classification = (raw?.get("classifications") as? JsonObject)?.get(checklistKey) as? JsonObject
+                            val accepted = classification?.get("acceptedUsage") as? JsonObject
+                            val exact = (accepted?.get("key") as? JsonPrimitive)?.contentOrNull
+                            val rank = (accepted?.get("rank") as? JsonPrimitive)?.contentOrNull
+                            val ancestry = classification?.get("classification") as? JsonArray
+                            val species = ancestry.orEmpty().filterIsInstance<JsonObject>()
+                                .firstOrNull { (it["rank"] as? JsonPrimitive)?.contentOrNull == "SPECIES" }
+                                ?.get("key") as? JsonPrimitive
+                            if (record?.key != null && rank == "SUBSPECIES" && exact != null) subspeciesIds.add(exact)
+                            if (record?.key != null) {
+                                (if (rank == "SPECIES") exact else species?.contentOrNull)?.let { speciesHints[record.key!!] = it }
+                            }
+                            val rejected = when {
+                                raw == null -> "MALFORMED_RECORD"
+                                status != "PRESENT" && status != "DETECTED" -> "OCCURRENCE_STATUS"
+                                record == null || record.key == null -> "MALFORMED_RECORD"
+                                record.basisOfRecord != Occurrence.BasisOfRecord.HUMAN_OBSERVATION -> "BASIS_OF_RECORD"
+                                record.datasetKey?.let { runCatching { UUID.fromString(it) }.isSuccess } != true -> "DATASET"
+                                record.eventDate?.from?.toLocalDateOrNull() == null -> "EVENT_DATE"
+                                else -> {
+                                    val observation = record.toObservation(taxonId, strict = true)
+                                    if (observation?.hasUsableMedia() != true) {
+                                        if (observation != null) add(observation)
+                                        "NO_REUSABLE_MEDIA"
+                                    } else {
+                                        add(observation)
+                                        null
+                                    }
+                                }
+                            }
+                            if (rejected != null) rejects.merge(rejected, 1, Int::plus)
+                        }
                     }
-                    RawOccurrencePage(observations, rows.size, ended)
+                    RawOccurrencePage(observations, rows.size, ended, statuses, rejects, speciesHints, subspeciesIds)
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (failure: Exception) {

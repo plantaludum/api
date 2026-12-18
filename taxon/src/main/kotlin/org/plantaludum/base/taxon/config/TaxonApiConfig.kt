@@ -2,6 +2,8 @@ package org.plantaludum.base.taxon.config
 
 import org.plantaludum.base.taxon.adapter.out.coldp.ColdpFileReader
 import org.plantaludum.base.taxon.application.port.`in`.GetTaxaByCanonicalNamesQuery
+import org.plantaludum.base.taxon.application.port.`in`.EnsureColSubspeciesCommand
+import org.plantaludum.common.application.error.ApplicationError
 import org.plantaludum.base.taxon.application.port.`in`.ImportColdpCommand
 import org.plantaludum.base.taxon.application.port.`in`.TaxonImportApi
 import org.plantaludum.base.taxon.application.port.out.ColdpSourcePort
@@ -63,6 +65,9 @@ class TaxonApiConfig {
     val resolveObservationTaxaUseCase = ResolveObservationTaxaUseCase(findTaxonPort)
 
     return ModuleApiRegistry.register(TaxonApi::class, object : TaxonApi {
+      override suspend fun ensureColSubspecies(command: EnsureColSubspeciesCommand) =
+        taxonEventPort.ensureColSubspecies(command).mapLeft { ApplicationError.Validation(message = it.message) }
+
       override suspend fun getTaxonWithId(query: GetTaxonWithIdQuery) =
         getTaxonUseCase.execute(query)
 

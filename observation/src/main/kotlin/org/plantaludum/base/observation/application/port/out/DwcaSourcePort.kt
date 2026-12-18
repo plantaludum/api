@@ -24,6 +24,9 @@ internal data class DwcaOccurrenceRow(
     val occurrenceId: String?,
     val license: String?,
     val occurrenceStatus: String? = null,
+    val basisOfRecord: String? = null,
+    val speciesKey: String? = null,
+    val taxonRank: String? = null,
 )
 
 /** One line of `multimedia.txt`. */
@@ -48,12 +51,12 @@ internal sealed interface DwcaLine<out T> {
     data class Malformed(val gbifId: Long? = null, val identifier: String? = null, val license: String? = null) : DwcaLine<Nothing>
 }
 
-internal data class UnpackedQuizArchive(val occurrences: Path, val multimedia: Path?)
+internal data class UnpackedTaxonObservationsEnrichmentArchive(val occurrences: Path, val multimedia: Path?)
 
-internal interface QuizDwcaSourcePort {
-    fun unpack(zip: Path, maxRows: Long): Either<DownloadFailure, UnpackedQuizArchive>
-    fun readQuizOccurrences(archive: UnpackedQuizArchive, onLine: (DwcaLine<DwcaOccurrenceRow>) -> Boolean): Either<WorkflowError, Unit>
-    fun readQuizMultimedia(archive: UnpackedQuizArchive, onLine: (DwcaLine<DwcaMultimediaRow>) -> Boolean): Either<WorkflowError, Unit>
+internal interface TaxonObservationsEnrichmentDwcaSourcePort {
+    fun unpack(zip: Path, maxRows: Long): Either<DownloadFailure, UnpackedTaxonObservationsEnrichmentArchive>
+    fun readQuizOccurrences(archive: UnpackedTaxonObservationsEnrichmentArchive, onLine: (DwcaLine<DwcaOccurrenceRow>) -> Boolean): Either<WorkflowError, Unit>
+    fun readQuizMultimedia(archive: UnpackedTaxonObservationsEnrichmentArchive, onLine: (DwcaLine<DwcaMultimediaRow>) -> Boolean): Either<WorkflowError, Unit>
 }
 
 /**

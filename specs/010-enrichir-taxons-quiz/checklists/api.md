@@ -22,7 +22,7 @@
 
 - [x] CHK006 - [FR-001/US1.5](../spec.md) excluent abandon, rejet, aperçu et consultation ; [quickstart §Création](../quickstart.md) ajoute seed. Le [modèle §Propriété/§Éligibilité](../data-model.md) fixe le point `QuizCreatedEvent`, la sélection distincte et un seul gagnant par réception ; les seeders quiz actuels insèrent directement (`EditorialQuizzesSeeder.kt:117`, `DemoQuizzesSeeder.kt:126`).
 - [x] CHK007 - [Modèle §Éligibilité, 1–2](../data-model.md) : même datasource, transaction unique, erreur traduite après rollback ; la panne du stockage local fait échouer la sauvegarde, le worker ne voit que le commit.
-- [x] CHK008 - [Plan §Carte](../plan.md) : signature `QuizEnrichmentApi` interne, commande ID + sélection, ACK ID seul ; [modèle §Propriété/§Éligibilité](../data-model.md) : clés distinctes, ACK durable, aucun FK ni accès SQL inter-contexte.
+- [x] CHK008 - [Plan §Carte](../plan.md) : signature `TaxonObservationsEnrichmentApi` interne, commande ID + sélection, ACK ID seul ; [modèle §Propriété/§Éligibilité](../data-model.md) : clés distinctes, ACK durable, aucun FK ni accès SQL inter-contexte.
 - [x] CHK009 - [Modèle §Voie rapide](../data-model.md) : circuit ouvert sans effet dans les deux sens ; [quickstart §Recherche](../quickstart.md) inverse les barrières pour prouver que Search et lot progressent indépendamment. FR-008/US3.4 ne lient ni leur succès ni leur disponibilité.
 
 ## Seuils, compteurs et indépendance

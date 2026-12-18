@@ -29,7 +29,7 @@ import org.plantaludum.base.quiz.application.port.`in`.QuizSortField
 import org.plantaludum.base.quiz.application.port.`in`.QuizSpeciesDtoOut
 import org.plantaludum.base.quiz.application.port.`in`.QuizType
 import org.plantaludum.base.quiz.application.port.out.QuizSearchCriteria
-import org.plantaludum.base.quiz.application.port.out.QuizEnrichmentOutboxPort
+import org.plantaludum.base.quiz.application.port.out.QuizTaxonsObservationsEnrichmentOutboxPort
 import org.plantaludum.base.quiz.adapter.out.persistence.ranking.CompletedGamesPopularity
 import org.plantaludum.base.quiz.adapter.out.persistence.ranking.QuizPopularityMetric
 import org.plantaludum.base.quiz.domain.EditorialQuiz
@@ -62,8 +62,8 @@ import java.util.UUID
 @EnableJdbcRepositories(basePackages = ["org.plantaludum.base.quiz.adapter.out.persistence"])
 internal class TestPersistenceConfig {
   @Bean
-  fun quizEnrichmentOutbox(jdbc: NamedParameterJdbcTemplate): QuizEnrichmentOutboxPort =
-      QuizEnrichmentOutboxAdapter(jdbc)
+  fun quizTaxonsObservationsEnrichmentOutbox(jdbc: NamedParameterJdbcTemplate): QuizTaxonsObservationsEnrichmentOutboxPort =
+      QuizTaxonsObservationsEnrichmentOutboxAdapter(jdbc)
 
   @Bean
   fun quizPersistenceAdapter(
@@ -136,7 +136,7 @@ class QuizPersistenceAdapterArrowContractTest {
     // quiz_game has no FK to quiz, so it would otherwise leak between tests.
     namedParameterJdbcTemplate.jdbcTemplate.execute("DELETE FROM quiz_game")
     namedParameterJdbcTemplate.jdbcTemplate.execute("DELETE FROM quiz_like")
-    namedParameterJdbcTemplate.jdbcTemplate.execute("DELETE FROM quiz_enrichment_outbox")
+    namedParameterJdbcTemplate.jdbcTemplate.execute("DELETE FROM quiz_taxons_observations_enrichment_outbox")
     namedParameterJdbcTemplate.jdbcTemplate.execute("DELETE FROM quiz")
   }
 
@@ -216,7 +216,7 @@ class QuizPersistenceAdapterArrowContractTest {
 
     assertThat(outcome.isRight()).isTrue()
     val keys = namedParameterJdbcTemplate.queryForList(
-        "SELECT unnest(taxon_ids) FROM quiz_enrichment_outbox WHERE quiz_id = :id",
+        "SELECT unnest(taxon_ids) FROM quiz_taxons_observations_enrichment_outbox WHERE quiz_id = :id",
         mapOf("id" to id),
         String::class.java,
     )
@@ -235,7 +235,7 @@ class QuizPersistenceAdapterArrowContractTest {
     )
     jdbc.execute(
         """
-        CREATE CONSTRAINT TRIGGER reject_enrichment_commit AFTER INSERT ON quiz_enrichment_outbox
+        CREATE CONSTRAINT TRIGGER reject_enrichment_commit AFTER INSERT ON quiz_taxons_observations_enrichment_outbox
         DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION reject_enrichment_commit()
         """.trimIndent(),
     )
@@ -246,10 +246,10 @@ class QuizPersistenceAdapterArrowContractTest {
           .isEqualTo(0L)
       assertThat(jdbc.queryForObject("SELECT count(*) FROM quiz_species WHERE quiz_id = ?", Long::class.java, id))
           .isEqualTo(0L)
-      assertThat(jdbc.queryForObject("SELECT count(*) FROM quiz_enrichment_outbox WHERE quiz_id = ?", Long::class.java, id))
+      assertThat(jdbc.queryForObject("SELECT count(*) FROM quiz_taxons_observations_enrichment_outbox WHERE quiz_id = ?", Long::class.java, id))
           .isEqualTo(0L)
     } finally {
-      jdbc.execute("DROP TRIGGER reject_enrichment_commit ON quiz_enrichment_outbox")
+      jdbc.execute("DROP TRIGGER reject_enrichment_commit ON quiz_taxons_observations_enrichment_outbox")
       jdbc.execute("DROP FUNCTION reject_enrichment_commit()")
     }
   }
@@ -266,7 +266,7 @@ class QuizPersistenceAdapterArrowContractTest {
     )
     jdbc.execute(
         """
-        CREATE CONSTRAINT TRIGGER defer_enrichment_commit AFTER INSERT ON quiz_enrichment_outbox
+        CREATE CONSTRAINT TRIGGER defer_enrichment_commit AFTER INSERT ON quiz_taxons_observations_enrichment_outbox
         DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION defer_enrichment_commit()
         """.trimIndent(),
     )
@@ -287,24 +287,24 @@ class QuizPersistenceAdapterArrowContractTest {
           }
           assertThat(jdbc.queryForObject("SELECT count(*) FROM quiz WHERE id = ?", Long::class.java, id))
               .isEqualTo(0L)
-          assertThat(jdbc.queryForObject("SELECT count(*) FROM quiz_enrichment_outbox WHERE quiz_id = ?", Long::class.java, id))
+          assertThat(jdbc.queryForObject("SELECT count(*) FROM quiz_taxons_observations_enrichment_outbox WHERE quiz_id = ?", Long::class.java, id))
               .isEqualTo(0L)
         } finally {
           blocker.rollback()
         }
         assertThat(outcome.await().isRight()).isTrue()
-        assertThat(jdbc.queryForObject("SELECT count(*) FROM quiz_enrichment_outbox WHERE quiz_id = ?", Long::class.java, id))
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM quiz_taxons_observations_enrichment_outbox WHERE quiz_id = ?", Long::class.java, id))
             .isEqualTo(1L)
       }
     } finally {
-      jdbc.execute("DROP TRIGGER defer_enrichment_commit ON quiz_enrichment_outbox")
+      jdbc.execute("DROP TRIGGER defer_enrichment_commit ON quiz_taxons_observations_enrichment_outbox")
       jdbc.execute("DROP FUNCTION defer_enrichment_commit()")
     }
   }
 
   @Test
   fun `outbox skips a row locked by another session and fences an expired lease`() = runBlocking {
-    val registered = applicationContext.getBeansOfType(QuizEnrichmentOutboxPort::class.java).values
+    val registered = applicationContext.getBeansOfType(QuizTaxonsObservationsEnrichmentOutboxPort::class.java).values
     assertThat(registered).hasSize(1)
     val outbox = registered.single()
     val jdbc = namedParameterJdbcTemplate.jdbcTemplate
@@ -313,7 +313,7 @@ class QuizPersistenceAdapterArrowContractTest {
 
     val old = DriverManager.getConnection(postgres.jdbcUrl, postgres.username, postgres.password).use { other ->
       other.autoCommit = false
-      other.prepareStatement("SELECT FROM quiz_enrichment_outbox WHERE quiz_id = ? FOR UPDATE").use {
+      other.prepareStatement("SELECT FROM quiz_taxons_observations_enrichment_outbox WHERE quiz_id = ? FOR UPDATE").use {
         it.setString(1, first)
         it.execute()
       }
@@ -323,8 +323,8 @@ class QuizPersistenceAdapterArrowContractTest {
       lease
     }
 
-    jdbc.update("UPDATE quiz_enrichment_outbox SET lease_until = clock_timestamp() - interval '1 second' WHERE quiz_id = ?", second)
-    jdbc.update("UPDATE quiz_enrichment_outbox SET next_attempt_at = clock_timestamp() + interval '1 minute' WHERE quiz_id = ?", first)
+    jdbc.update("UPDATE quiz_taxons_observations_enrichment_outbox SET lease_until = clock_timestamp() - interval '1 second' WHERE quiz_id = ?", second)
+    jdbc.update("UPDATE quiz_taxons_observations_enrichment_outbox SET next_attempt_at = clock_timestamp() + interval '1 minute' WHERE quiz_id = ?", first)
     val replacement = requireNotNull(outbox.claim())
     assertThat(replacement.quizId).isEqualTo(second)
     assertThat(old.token == replacement.token).isFalse()
@@ -339,7 +339,7 @@ class QuizPersistenceAdapterArrowContractTest {
 
   @Test
   fun `outbox advances the durable retry schedule from five seconds to five minutes`() = runBlocking {
-    val registered = applicationContext.getBeansOfType(QuizEnrichmentOutboxPort::class.java).values
+    val registered = applicationContext.getBeansOfType(QuizTaxonsObservationsEnrichmentOutboxPort::class.java).values
     assertThat(registered).hasSize(1)
     val outbox = registered.single()
     val jdbc = namedParameterJdbcTemplate.jdbcTemplate
@@ -349,26 +349,26 @@ class QuizPersistenceAdapterArrowContractTest {
       val lease = requireNotNull(outbox.claim())
       assertThat(outbox.retry(lease)).isEqualTo(index + 1)
       val storedDelay = jdbc.queryForObject(
-          "SELECT ceil(extract(epoch FROM next_attempt_at - clock_timestamp()))::integer FROM quiz_enrichment_outbox WHERE quiz_id = ?",
+          "SELECT ceil(extract(epoch FROM next_attempt_at - clock_timestamp()))::integer FROM quiz_taxons_observations_enrichment_outbox WHERE quiz_id = ?",
           Int::class.java,
           quiz,
       )
       assertThat(storedDelay).isEqualTo(seconds)
       assertThat(outbox.claim()).isEqualTo(null)
-      jdbc.update("UPDATE quiz_enrichment_outbox SET next_attempt_at = clock_timestamp() WHERE quiz_id = ?", quiz)
+      jdbc.update("UPDATE quiz_taxons_observations_enrichment_outbox SET next_attempt_at = clock_timestamp() WHERE quiz_id = ?", quiz)
     }
   }
 
   @Test
   fun `outbox cannot acknowledge after expiry while waiting for an unchanged row lock`() = runBlocking {
-    val outbox = applicationContext.getBean(QuizEnrichmentOutboxPort::class.java)
+    val outbox = applicationContext.getBean(QuizTaxonsObservationsEnrichmentOutboxPort::class.java)
     val quiz = persist("Late acknowledgment", "GLOBAL", "author")
     val lease = requireNotNull(outbox.claim())
     val jdbc = namedParameterJdbcTemplate.jdbcTemplate
-    jdbc.update("UPDATE quiz_enrichment_outbox SET lease_until = clock_timestamp() + interval '1 second' WHERE quiz_id = ?", quiz)
+    jdbc.update("UPDATE quiz_taxons_observations_enrichment_outbox SET lease_until = clock_timestamp() + interval '1 second' WHERE quiz_id = ?", quiz)
     DriverManager.getConnection(postgres.jdbcUrl, postgres.username, postgres.password).use { other ->
       other.autoCommit = false
-      other.prepareStatement("SELECT FROM quiz_enrichment_outbox WHERE quiz_id = ? FOR UPDATE").use {
+      other.prepareStatement("SELECT FROM quiz_taxons_observations_enrichment_outbox WHERE quiz_id = ? FOR UPDATE").use {
         it.setString(1, quiz)
         it.execute()
       }
@@ -376,7 +376,7 @@ class QuizPersistenceAdapterArrowContractTest {
       try {
         withTimeout(3_000) {
           while (jdbc.queryForObject(
-              "SELECT NOT (lease_until > clock_timestamp()) FROM quiz_enrichment_outbox WHERE quiz_id = ?",
+              "SELECT NOT (lease_until > clock_timestamp()) FROM quiz_taxons_observations_enrichment_outbox WHERE quiz_id = ?",
               Boolean::class.java,
               quiz,
           ) != true) delay(10)

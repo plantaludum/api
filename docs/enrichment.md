@@ -320,14 +320,14 @@ Otherwise the new data appears as entries cross the 30-day TTL.
 
 ## Enrichissement à la création d’un quiz (PLANT-66)
 
-La création enregistrée ajoute une intention à `quiz_enrichment_outbox` dans la transaction du quiz.
+La création enregistrée ajoute une intention à `quiz_taxons_observations_enrichment_outbox` dans la transaction du quiz.
 Après le commit, le serveur livre l’intention au module observation ; le reçu
-`quiz_enrichment_receipt` rend inoffensif un rejeu, même longtemps après la première livraison.
+`taxon_observations_enrichment_request` rend inoffensif un rejeu, même longtemps après la première livraison.
 Aucun statut supplémentaire n’est exposé par les routes de quiz.
 
 Les espèces seules sont évaluées. Le seuil du lot compte les **observations illustrées** distinctes
 (100 par défaut). Sa cible locale après import est de 1 000 observations par espèce. Les deux
-valeurs sont configurables indépendamment sous `observation.quiz-enrichment`. La voie rapide
+valeurs sont configurables indépendamment sous `observation.taxon-observations-enrichment`. La voie rapide
 compte les **médias** par couple occurrence–URL et vise 20 médias locaux. Le compte inclut toutes
 les sources affichables, y compris les droits historiques `UNKNOWN` conformément à la politique
 de lecture. Le lot et la voie rapide ont chacun leur état ; leur déclenchement ne dépend pas de
@@ -341,10 +341,10 @@ de lecture. Le lot et la voie rapide ont chacun leur état ; leur déclenchement
 2. Basculer les producteurs web vers le nouveau binaire avant d’activer les workers, afin que
    toutes les nouvelles créations produisent l’intention. Les quiz créés avant la bascule ne sont
    pas rétroactivement programmés.
-3. Activer `QUIZ_ENRICHMENT_ENABLED=true` sur les serveurs web prêts. Laisser la propriété
+3. Activer `TAXON_OBSERVATIONS_ENRICHMENT_ENABLED=true` sur les serveurs web prêts. Laisser la propriété
    désactivée pendant une migration ou une intervention. Le profil `cli` ne prend pas de bail.
 4. Configurer un compte technique GBIF et un volume privé pour
-   `observation.quiz-enrichment.archive-directory`. Tous les réplicas qui partagent les baux
+   `observation.taxon-observations-enrichment.archive-directory`. Tous les réplicas qui partagent les baux
    peuvent reprendre la même clé GBIF ; un volume partagé permet de réutiliser le ZIP si présent.
 
 Les limites `max-archive-records`, `max-compressed-bytes` et `max-expanded-bytes` de ce préfixe
@@ -354,7 +354,7 @@ les répertoires sans lot correspondant sont éligibles à la purge après 24 h.
 protègent les archives utilisées par un worker.
 
 Pour revenir en arrière, arrêter les producteurs puis les workers, drainer les travaux ou exporter
-intentions, reçus, réservations, clés, compteurs, DOI et la table `quiz_enrichment_media_denial`
+intentions, reçus, réservations, clés, compteurs, DOI et la table `observation_media_permanent_denial`
 (sans elle, un ancien binaire peut republier un média écarté pour un droit contradictoire ou interdit). Réconcilier toute soumission incertaine
 avant de retirer les tables. Le rollback Liquibase supprime les membres avant les lots et les états
 espèce, la table des interdictions, puis les reçus et l’outbox. Conserver les observations, les médias et les épingles existants.
@@ -363,7 +363,7 @@ espèce, la table des interdictions, puis les reçus et l’outbox. Conserver le
 
 ```sql
 SELECT count(*), max(clock_timestamp() - created_at) AS age_max
-FROM quiz_enrichment_outbox;
+FROM quiz_taxons_observations_enrichment_outbox;
 
 SELECT fast_state, batch_outcome, batch_reason, count(*)
 FROM species_enrichment
@@ -557,9 +557,9 @@ SELECT (SELECT count(*) FROM closed) AS transitioned,
 - Le rapprochement d’un POST ambigu considère les demandes créées entre 5 minutes avant le gel et 6 minutes après (60 s d’envoi plus 5 minutes de décalage d’horloge entre la base et GBIF). Au-delà, le lot reste `UNCERTAIN`, ce qui est volontaire. Une correspondance unique reste exigée.
 - `ATTACH_ACCOUNT_BUSY` dans `gbif_batch.error` : la clé a été retrouvée mais un autre lot du compte est `SUBMITTING`, `POLLING` ou `SUSPENDED`. Le lot reste `UNCERTAIN` et se rattache seul quand cet autre lot quitte ces états. `DOWNLOAD_KEY_CONFLICT` : la clé appartient déjà à un autre lot, à examiner par l’opérateur.
 - Une ligne d’archive illisible (UTF-8 invalide ou colonnes manquantes) est écartée, journalisée et comptée dans `gbif_batch.unattributed_count`. Aucun média déjà stocké de l’occurrence n’est alors supprimé, car une adresse peut être tronquée ; une ligne d’occurrence illisible laisse aussi l’observation inchangée. Une interdiction lisible reste enregistrée, y compris quand l’occurrence n’est pas importée. Si la ligne ne permet même pas de lire `gbifID`, elle est seulement comptée.
-- Le registre `quiz_enrichment_media_denial` est permanent : un média republié sous une licence acceptée reste écarté tant que sa ligne existe ; la lever exige un `DELETE` d'exploitation ciblé sur `(gbif_id, url)`.
+- Le registre `observation_media_permanent_denial` est permanent : un média republié sous une licence acceptée reste écarté tant que sa ligne existe ; la lever exige un `DELETE` d'exploitation ciblé sur `(gbif_id, url)`.
 - Un lot `SUSPENDED` bloque le gel d'un nouveau lot du compte tant qu'il n'a pas repris.
-- Avant d'activer `QUIZ_ENRICHMENT_ENABLED`, valider contre GBIF avec le compte technique, sur une seule espèce, le prédicat, le champ `created`, l'historique et le lien de téléchargement.
+- Avant d'activer `TAXON_OBSERVATIONS_ENRICHMENT_ENABLED`, valider contre GBIF avec le compte technique, sur une seule espèce, le prédicat, le champ `created`, l'historique et le lien de téléchargement.
 - `ARCHIVE_MISMATCH` sur l’empreinte de projection (`gbif_batch_species.projection_sha256`) : la reprise conserve cette empreinte. Si le référentiel ou la projection ont changé entre deux essais, la reprise échoue de nouveau. L’opérateur doit alors remettre à zéro, pour les membres rouverts, `projection_sha256`, `last_gbif_id` et les compteurs `source_count`, `importable_count`, `added_count` et `written_media`.
 - Un lot retenu pour `LIMIT` (archive au-delà du plafond de lignes) ne réussit à la reprise qu’après relèvement du plafond configuré ; sinon ses espèces restent réservées jusqu’à une intervention SQL.
 - Depuis cette fonctionnalité, `./ingest` consulte le registre d’interdictions sous les verrous par `gbif_id`. Un bloc de 50 000 lignes peut tenir les 256 verrous jusqu’à son commit et faire attendre les écritures web d’observations, même avec le flag désactivé : lancer `./ingest` hors trafic.

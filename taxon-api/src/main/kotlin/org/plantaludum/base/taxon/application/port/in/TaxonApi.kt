@@ -37,6 +37,13 @@ data class RegisterTaxonCommand(
     val taxonDto: TaxonDtoIn
 ): Command
 
+data class EnsureColSubspeciesCommand(
+    val taxonId: String,
+    val speciesId: String,
+    val scientificName: String,
+    val authorship: String?,
+) : Command
+
 // Events
 sealed interface TaxonEvent
 
@@ -83,6 +90,8 @@ data class TaxonAlreadyExistError(
 }
 
 interface TaxonApi {
+    suspend fun ensureColSubspecies(command: EnsureColSubspeciesCommand): Either<ApplicationError, Boolean> =
+        Either.Right(false)
     suspend fun getTaxonWithId(query: GetTaxonWithIdQuery): Either<ApplicationError, TaxonRetrievedEvent>
     suspend fun getTaxaWithIds(query: GetTaxaWithIdsQuery): Either<ApplicationError, TaxaRetrievedEvent>
     suspend fun registerTaxon(command: RegisterTaxonCommand): Either<ApplicationError, TaxonRegisteredEvent>

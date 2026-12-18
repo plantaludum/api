@@ -5,8 +5,8 @@ import org.plantaludum.base.quiz.adapter.out.persistence.game.UserQuizGameReposi
 import org.plantaludum.base.quiz.adapter.out.persistence.like.UserQuizLikePersistenceAdapter
 import org.plantaludum.base.quiz.adapter.out.persistence.like.UserQuizLikeRepository
 import org.plantaludum.base.quiz.adapter.out.persistence.QuizPersistenceAdapter
-import org.plantaludum.base.quiz.adapter.out.persistence.QuizEnrichmentOutboxAdapter
-import org.plantaludum.base.quiz.application.port.out.QuizEnrichmentOutboxPort
+import org.plantaludum.base.quiz.adapter.out.persistence.QuizTaxonsObservationsEnrichmentOutboxAdapter
+import org.plantaludum.base.quiz.application.port.out.QuizTaxonsObservationsEnrichmentOutboxPort
 import org.plantaludum.base.quiz.adapter.out.persistence.progression.UserQuizProgressionPersistenceAdapter
 import org.plantaludum.base.quiz.adapter.out.persistence.progression.UserQuizProgressionRepository
 import org.plantaludum.base.quiz.adapter.out.persistence.QuizRepository
@@ -26,8 +26,8 @@ internal class QuizPersistenceConfig {
   fun quizPopularityMetric(): QuizPopularityMetric = CompletedGamesPopularity()
 
   @Bean
-  fun quizEnrichmentOutbox(jdbc: NamedParameterJdbcTemplate): QuizEnrichmentOutboxPort =
-      QuizEnrichmentOutboxAdapter(jdbc)
+  fun quizTaxonsObservationsEnrichmentOutbox(jdbc: NamedParameterJdbcTemplate): QuizTaxonsObservationsEnrichmentOutboxPort =
+      QuizTaxonsObservationsEnrichmentOutboxAdapter(jdbc)
 
   @Bean
   fun quizPersistenceAdapter(

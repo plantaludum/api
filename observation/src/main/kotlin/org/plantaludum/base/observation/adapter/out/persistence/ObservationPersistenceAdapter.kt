@@ -200,7 +200,7 @@ internal class ObservationPersistenceAdapter(
         }
 
     private fun excludeDeniedMedia(observation: Observation): Observation {
-        val blocked = jdbcClient.sql("SELECT url FROM quiz_enrichment_media_denial WHERE gbif_id = :id")
+        val blocked = jdbcClient.sql("SELECT url FROM observation_media_permanent_denial WHERE gbif_id = :id")
             .param("id", observation.gbifRef.gbifId).query { row, _ -> row.getString(1) }.list().toHashSet()
         return observation.withMedia(observation.media.filter { it.url.value !in blocked || !it.isReusableImage() })
     }

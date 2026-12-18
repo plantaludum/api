@@ -10,25 +10,25 @@ import java.util.concurrent.ConcurrentHashMap
  * cached entry cannot go stale.
  */
 internal class GbifDatasetDictionary(private val jdbcClient: JdbcClient) {
-    private val idsByKey = ConcurrentHashMap<String, Short>()
-    private val keysById = ConcurrentHashMap<Short, String>()
+    private val idsByKey = ConcurrentHashMap<String, Int>()
+    private val keysById = ConcurrentHashMap<Int, String>()
 
     // An id added here is not cached: the caller's transaction can still roll the row back.
-    fun idOf(datasetKey: String): Short = idsByKey[datasetKey]
+    fun idOf(datasetKey: String): Int = idsByKey[datasetKey]
         ?: findId(datasetKey)?.also { remember(it, datasetKey) }
         ?: run {
             addDatasetKey(jdbcClient, datasetKey)
             checkNotNull(findId(datasetKey))
         }
 
-    private fun findId(datasetKey: String): Short? =
+    private fun findId(datasetKey: String): Int? =
         jdbcClient.sql("SELECT id FROM gbif_observation_dataset WHERE dataset_key = :key")
             .param("key", datasetKey)
-            .query(Short::class.javaObjectType)
+            .query(Int::class.javaObjectType)
             .optional()
             .orElse(null)
 
-    fun keyOf(id: Short): String = keysById[id] ?: run {
+    fun keyOf(id: Int): String = keysById[id] ?: run {
         val key = jdbcClient.sql("SELECT dataset_key FROM gbif_observation_dataset WHERE id = :id")
             .param("id", id)
             .query(String::class.java)
@@ -37,7 +37,7 @@ internal class GbifDatasetDictionary(private val jdbcClient: JdbcClient) {
         key
     }
 
-    private fun remember(id: Short, key: String) {
+    private fun remember(id: Int, key: String) {
         idsByKey[key] = id
         keysById[id] = key
     }

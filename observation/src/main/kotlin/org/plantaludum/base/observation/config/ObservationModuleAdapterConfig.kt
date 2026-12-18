@@ -2,11 +2,11 @@ package org.plantaludum.base.observation.config
 
 import org.plantaludum.base.observation.adapter.out.module.LocalObservationApi
 import org.plantaludum.base.observation.adapter.out.module.LocalObservationImportApi
-import org.plantaludum.base.observation.adapter.out.module.LocalQuizEnrichmentApi
+import org.plantaludum.base.observation.adapter.out.module.LocalTaxonObservationsEnrichmentApi
 import org.plantaludum.base.observation.adapter.out.module.TaxonResolutionAdapter
 import org.plantaludum.base.observation.application.port.`in`.ObservationApi
 import org.plantaludum.base.observation.application.port.`in`.ObservationImportApi
-import org.plantaludum.base.observation.application.port.`in`.QuizEnrichmentApi
+import org.plantaludum.base.observation.application.port.`in`.TaxonObservationsEnrichmentApi
 import org.plantaludum.base.observation.application.port.out.TaxonResolutionPort
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
@@ -20,7 +20,7 @@ class ObservationModuleAdapterConfig {
   fun observationImportApi(): ObservationImportApi = LocalObservationImportApi()
 
   @Bean
-  fun quizEnrichmentApi(): QuizEnrichmentApi = LocalQuizEnrichmentApi()
+  fun taxonObservationsEnrichmentApi(): TaxonObservationsEnrichmentApi = LocalTaxonObservationsEnrichmentApi()
 
   @Bean
   internal fun taxonResolutionPort(): TaxonResolutionPort = TaxonResolutionAdapter()

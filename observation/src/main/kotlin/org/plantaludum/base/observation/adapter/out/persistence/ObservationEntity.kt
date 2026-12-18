@@ -13,7 +13,7 @@ internal data class ObservationEntity(
     val speciesTaxonId: String? = null,
     val gbifId: Long,
     /** Id in `gbif_observation_dataset`, see [GbifDatasetDictionary]. */
-    val datasetId: Short?,
+    val datasetId: Int?,
     val eventDate: LocalDate,
     val eventTime: LocalTime? = null,
     val recordedBy: String?,

@@ -349,7 +349,7 @@ internal class QuizPersistenceAdapter(
                             transaction.executeWithoutResult {
                                 jdbcAggregateOperations.insert(event.quizDto.toEntity())
                                 namedParameterJdbcTemplate.update(
-                                    "INSERT INTO quiz_enrichment_outbox (quiz_id, taxon_ids) VALUES (:id, :taxa)",
+                                    "INSERT INTO quiz_taxons_observations_enrichment_outbox (quiz_id, taxon_ids) VALUES (:id, :taxa)",
                                     mapOf(
                                         "id" to event.quizDto.id,
                                         "taxa" to SqlArrayValue(

@@ -35,8 +35,8 @@ internal class PacedGbifOccurrenceClient(
     override suspend fun fetchObservations(taxonId: String, limit: Int, offset: Int): Either<WorkflowError, List<Observation>> =
         paced { delegate.fetchObservations(taxonId, limit, offset) }
 
-    override suspend fun fetchQuizPage(taxonId: String, limit: Int, offset: Int): Either<DownloadFailure, RawOccurrencePage> =
-        paced { delegate.fetchQuizPage(taxonId, limit, offset) }
+    override suspend fun fetchEnrichmentPage(taxonId: String, limit: Int, offset: Int): Either<DownloadFailure, RawOccurrencePage> =
+        paced { delegate.fetchEnrichmentPage(taxonId, limit, offset) }
 
     private suspend fun <T> paced(call: suspend () -> T): T =
         mutex.withLock {

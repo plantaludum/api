@@ -36,11 +36,12 @@ import org.plantaludum.base.observation.application.port.out.GbifDownloadPort
 import org.plantaludum.base.observation.application.port.out.GbifDownloadStatus
 import org.plantaludum.base.observation.application.port.out.GbifOccurrenceFilter
 import org.plantaludum.base.observation.application.port.out.GbifTaxonSelection
+import org.plantaludum.base.observation.application.port.out.ConfirmedColSubspecies
 import org.plantaludum.base.observation.application.port.out.DownloadFailure
 import org.plantaludum.base.observation.application.port.out.DownloadHistory
 import org.plantaludum.base.observation.application.port.out.DownloadProblem
-import org.plantaludum.base.observation.application.port.out.QuizDownloadPort
-import org.plantaludum.base.observation.application.port.out.SavedQuizArchive
+import org.plantaludum.base.observation.application.port.out.TaxonObservationsEnrichmentDownloadPort
+import org.plantaludum.base.observation.application.port.out.SavedTaxonObservationsEnrichmentArchive
 import org.plantaludum.common.ext.withContextIO
 import org.plantaludum.common.workflow.ServerError
 import org.plantaludum.common.workflow.WorkflowError
@@ -77,7 +78,7 @@ internal class GbifDownloadAdapter(
     private val downloadClient: HttpClient = gbifClient.httpClient,
     private val maxCompressedBytes: Long = 5L * 1024 * 1024 * 1024,
     private val maxExpandedBytes: Long = 50L * 1024 * 1024 * 1024,
-) : GbifDownloadPort, QuizDownloadPort {
+) : GbifDownloadPort, TaxonObservationsEnrichmentDownloadPort {
 
     private val api = baseUrl.trimEnd('/') + "/v1"
     override val accountAvailable get() = username.isNotBlank() && password.isNotBlank()
@@ -89,7 +90,8 @@ internal class GbifDownloadAdapter(
     override suspend fun estimate(filter: GbifOccurrenceFilter): Either<DownloadFailure, Long> =
         quizCall(DownloadProblem.UNAVAILABLE) {
             val response = gbifClient.httpClient.get("$api/occurrence/search") {
-                parameter("datasetKey", filter.datasetKey)
+                filter.datasetKey?.let { parameter("datasetKey", it) }
+                if (filter.humanObservationsOnly) parameter("basisOfRecord", "HUMAN_OBSERVATION")
                 filter.selection.keys.forEach { parameter("taxonKey", it) }
                 parameter("checklistKey", filter.checklistKey)
                 parameter("mediaType", STILL_IMAGE)
@@ -117,6 +119,20 @@ internal class GbifDownloadAdapter(
                 else -> raise(httpFailure(response.status.value, response.headers[HttpHeaders.RetryAfter]))
             }
         }
+
+    override suspend fun confirmSubspecies(
+        checklist: String, key: String, species: String,
+    ): Either<DownloadFailure, ConfirmedColSubspecies?> = quizCall(DownloadProblem.UNAVAILABLE) {
+        val response = gbifClient.httpClient.get("${baseUrl.trimEnd('/')}/v2/taxon/${checklist.encodeURLPathPart()}/${key.encodeURLPathPart()}")
+        if (response.status.value == 404) return@quizCall null
+        if (!response.status.isSuccess()) raise(httpFailure(response.status.value, response.headers[HttpHeaders.RetryAfter]))
+        val taxon = Json.parseToJsonElement(response.bodyAsText()).jsonObject
+        val name = taxon.string("scientificName")?.takeIf { it.isNotBlank() } ?: return@quizCall null
+        if (taxon.string("taxonID") != key || taxon.string("datasetKey") != checklist ||
+            taxon.string("parentNameUsageID") != species || taxon.string("taxonRank") != "SUBSPECIES" ||
+            taxon.string("taxonomicStatus") != "ACCEPTED") return@quizCall null
+        ConfirmedColSubspecies(key, species, name, taxon.string("scientificNameAuthorship"))
+    }
 
     override suspend fun submit(filter: GbifOccurrenceFilter): Either<DownloadFailure, String> =
         quizCall(DownloadProblem.UNCERTAIN) {
@@ -188,7 +204,7 @@ internal class GbifDownloadAdapter(
         raise(DownloadFailure(DownloadProblem.UNAVAILABLE))
     }
 
-    override suspend fun download(url: String, target: Path, expectedSize: Long?): Either<DownloadFailure, SavedQuizArchive> =
+    override suspend fun download(url: String, target: Path, expectedSize: Long?): Either<DownloadFailure, SavedTaxonObservationsEnrichmentArchive> =
         quizCall(DownloadProblem.UNAVAILABLE) {
             var link = URI(url)
             if (!isTrustedArchiveLink(link)) raise(DownloadFailure(DownloadProblem.INVALID_ARCHIVE))
@@ -253,7 +269,7 @@ internal class GbifDownloadAdapter(
                     raise(DownloadFailure(DownloadProblem.INVALID_ARCHIVE))
                 }
                 Files.move(partial, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
-                SavedQuizArchive(target, HexFormat.of().formatHex(digest.digest()))
+                SavedTaxonObservationsEnrichmentArchive(target, HexFormat.of().formatHex(digest.digest()))
             } finally {
                 Files.deleteIfExists(partial)
             }
@@ -272,6 +288,9 @@ internal class GbifDownloadAdapter(
         is JsonObject -> JsonObject(value.filterNot { (key, child) ->
             child is JsonNull || key == "matchCase" && (child as? JsonPrimitive)?.booleanOrNull == false
         }.mapValues { (key, child) ->
+            if (key == "value" && value.string("key") == "OCCURRENCE_STATUS" && child == JsonPrimitive("DETECTED")) {
+                return@mapValues JsonPrimitive("PRESENT")
+            }
             if (key in setOf("predicates", "values") && child is JsonArray) {
                 JsonArray(child.mapNotNull(::normalizePredicate).sortedBy(JsonElement::toString))
             } else normalizePredicate(child) ?: child
@@ -303,7 +322,7 @@ internal class GbifDownloadAdapter(
 
     override suspend fun count(filter: GbifOccurrenceFilter): Either<WorkflowError, Long> = call("GBIF occurrence count") {
         val response = gbifClient.occurrence.search.searchOccurrence(
-            datasetKey = listOf(filter.datasetKey),
+            datasetKey = listOfNotNull(filter.datasetKey),
             taxonKey = filter.selection.keys,
             checklistKey = filter.checklistKey,
             mediaType = listOf(STILL_IMAGE),
@@ -369,7 +388,8 @@ internal class GbifDownloadAdapter(
                 put(
                     "predicates",
                     buildJsonArray {
-                        add(equalsPredicate("DATASET_KEY", filter.datasetKey))
+                        filter.datasetKey?.let { add(equalsPredicate("DATASET_KEY", it)) }
+                        if (filter.humanObservationsOnly) add(equalsPredicate("BASIS_OF_RECORD", "HUMAN_OBSERVATION"))
                         add(
                             buildJsonObject {
                                 when (val selection = filter.selection) {

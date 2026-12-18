@@ -405,9 +405,11 @@ databaseChangeLog:
       changes:
         - sql:
             sql: |
-              CREATE TABLE quiz_enrichment_receipt (
-                quiz_id varchar(255) PRIMARY KEY,
-                accepted_at timestamptz NOT NULL DEFAULT clock_timestamp()
+              CREATE TABLE taxon_observations_enrichment_request (
+                trigger_type varchar(32) NOT NULL,
+                source_id varchar(255) NOT NULL,
+                accepted_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+                PRIMARY KEY (trigger_type, source_id)
               );
               CREATE TABLE gbif_batch (
                 id uuid PRIMARY KEY,
@@ -480,6 +482,13 @@ databaseChangeLog:
                 WHERE fast_last_get_at IS NOT NULL;
               CREATE INDEX species_enrichment_batch_waiting ON species_enrichment(batch_waiting_since, species_id)
                 WHERE batch_waiting_since IS NOT NULL;
+              CREATE TABLE taxon_observations_enrichment_fast_diagnostic (
+                species_id varchar(32) NOT NULL REFERENCES species_enrichment(species_id),
+                dimension text NOT NULL CHECK (dimension IN ('STATUS', 'REJECT')),
+                value text NOT NULL,
+                records bigint NOT NULL CHECK (records > 0),
+                PRIMARY KEY (species_id, dimension, value)
+              );
               CREATE TABLE gbif_batch_species (
                 batch_id uuid NOT NULL REFERENCES gbif_batch(id),
                 species_id varchar(32) NOT NULL REFERENCES species_enrichment(species_id),
@@ -497,11 +506,32 @@ databaseChangeLog:
                 finished_at timestamptz,
                 import_attempts integer NOT NULL DEFAULT 0 CHECK (import_attempts >= 0),
                 import_next_attempt_at timestamptz,
+                raw_status_counts jsonb NOT NULL DEFAULT '{}',
+                rejection_counts jsonb NOT NULL DEFAULT '{}',
                 PRIMARY KEY (batch_id, species_id),
                 CHECK ((outcome IS NULL) = (finished_at IS NULL))
               );
               CREATE UNIQUE INDEX gbif_batch_species_active ON gbif_batch_species(species_id) WHERE finished_at IS NULL;
-              CREATE TABLE quiz_enrichment_media_denial (
+              CREATE TABLE taxon_observations_enrichment_request_species (
+                trigger_type varchar(32) NOT NULL,
+                source_id varchar(255) NOT NULL,
+                species_id varchar(32) NOT NULL REFERENCES species_enrichment(species_id) ON DELETE CASCADE,
+                awaiting_batch boolean NOT NULL DEFAULT false,
+                PRIMARY KEY (trigger_type, source_id, species_id),
+                FOREIGN KEY (trigger_type, source_id) REFERENCES taxon_observations_enrichment_request ON DELETE CASCADE
+              );
+              CREATE INDEX taxon_observations_enrichment_request_species_pending
+                ON taxon_observations_enrichment_request_species(species_id) WHERE awaiting_batch;
+              CREATE TABLE taxon_observations_enrichment_request_batch (
+                trigger_type varchar(32) NOT NULL,
+                source_id varchar(255) NOT NULL,
+                species_id varchar(32) NOT NULL,
+                batch_id uuid NOT NULL,
+                PRIMARY KEY (trigger_type, source_id, species_id, batch_id),
+                FOREIGN KEY (trigger_type, source_id, species_id) REFERENCES taxon_observations_enrichment_request_species ON DELETE CASCADE,
+                FOREIGN KEY (batch_id, species_id) REFERENCES gbif_batch_species ON DELETE CASCADE
+              );
+              CREATE TABLE observation_media_permanent_denial (
                 gbif_id bigint NOT NULL,
                 url text NOT NULL,
                 PRIMARY KEY (gbif_id, url)
@@ -509,8 +539,31 @@ databaseChangeLog:
       rollback:
         - sql:
             sql: |
-              DROP TABLE quiz_enrichment_media_denial;
+              DROP TABLE observation_media_permanent_denial;
+              DROP TABLE taxon_observations_enrichment_request_batch;
+              DROP TABLE taxon_observations_enrichment_request_species;
               DROP TABLE gbif_batch_species;
+              DROP TABLE taxon_observations_enrichment_fast_diagnostic;
               DROP TABLE species_enrichment;
               DROP TABLE gbif_batch;
-              DROP TABLE quiz_enrichment_receipt;
+              DROP TABLE taxon_observations_enrichment_request;
+  - changeSet:
+      id: observation-10-dataset-id-int
+      author: plantaludum
+      labels: plant-66
+      changes:
+        - sql:
+            sql: |
+              ALTER TABLE observation DROP CONSTRAINT fk_observation_dataset;
+              ALTER TABLE gbif_observation_dataset ALTER COLUMN id TYPE integer;
+              ALTER SEQUENCE gbif_observation_dataset_id_seq AS integer;
+              ALTER TABLE observation ALTER COLUMN dataset_id TYPE integer;
+              ALTER TABLE observation ADD CONSTRAINT fk_observation_dataset FOREIGN KEY (dataset_id) REFERENCES gbif_observation_dataset(id);
+      rollback:
+        - sql:
+            sql: |
+              ALTER TABLE observation DROP CONSTRAINT fk_observation_dataset;
+              ALTER TABLE observation ALTER COLUMN dataset_id TYPE smallint;
+              ALTER TABLE gbif_observation_dataset ALTER COLUMN id TYPE smallint;
+              ALTER SEQUENCE gbif_observation_dataset_id_seq AS smallint;
+              ALTER TABLE observation ADD CONSTRAINT fk_observation_dataset FOREIGN KEY (dataset_id) REFERENCES gbif_observation_dataset(id);

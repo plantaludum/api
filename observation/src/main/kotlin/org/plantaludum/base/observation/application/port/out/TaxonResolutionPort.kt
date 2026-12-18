@@ -8,5 +8,6 @@ import org.plantaludum.common.workflow.WorkflowError
  * to the referential are absent from the map; a known taxon above the species rank maps to null.
  */
 internal interface TaxonResolutionPort {
+    suspend fun ensureSubspecies(taxon: ConfirmedColSubspecies): Either<WorkflowError, Boolean> = Either.Right(false)
     suspend fun speciesOf(taxonIds: Collection<String>): Either<WorkflowError, Map<String, String?>>
 }
