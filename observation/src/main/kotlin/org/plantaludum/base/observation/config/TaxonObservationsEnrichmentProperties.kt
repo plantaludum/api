@@ -6,7 +6,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties
 internal class TaxonObservationsEnrichmentProperties(
     val observationThreshold: Int = 100,
     val observationTarget: Int = 1000,
-    val archiveDirectory: String = "var/quiz-enrichment",
+    val archiveDirectory: String = "var/taxon-observations-enrichment",
     val maxArchiveRecords: Long = 3_000_000,
     val maxCompressedBytes: Long = 5L * 1024 * 1024 * 1024,
     val maxExpandedBytes: Long = 50L * 1024 * 1024 * 1024,
