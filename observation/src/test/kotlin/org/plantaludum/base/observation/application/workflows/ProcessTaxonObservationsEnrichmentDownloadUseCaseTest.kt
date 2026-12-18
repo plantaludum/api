@@ -11,6 +11,7 @@ import org.junit.jupiter.api.Test
 import org.plantaludum.base.observation.application.port.out.AttachResult
 import org.plantaludum.base.observation.application.port.out.BatchState
 import org.plantaludum.base.observation.application.port.out.DownloadFailure
+import org.plantaludum.base.observation.application.port.out.LEGACY_ENRICHMENT_DATASET
 import org.plantaludum.base.observation.application.port.out.DownloadHistory
 import org.plantaludum.base.observation.application.port.out.DownloadProblem
 import org.plantaludum.base.observation.application.port.out.GbifDownloadStatus
@@ -84,6 +85,21 @@ class ProcessTaxonObservationsEnrichmentDownloadUseCaseTest {
         val ambiguous = run(batchLease(BatchState.UNCERTAIN), two)
         assertThat(ambiguous.calls.none { it is StoreCall.Attach }).isEqualTo(true)
         assertThat(two.submits).isEqualTo(0)
+    }
+
+    @Test
+    fun `a request frozen under the former single dataset predicate is still recognised, and only then`() {
+        val frozen = batchLease(BatchState.UNCERTAIN)
+        val legacy = ScriptedGbif().apply {
+            historyResult = Either.Right(DownloadHistory(setOf("FOUND"), false))
+            fingerprintOf = { if (it.datasetKey == LEGACY_ENRICHMENT_DATASET && !it.humanObservationsOnly) "fp" else "new" }
+        }
+        assertThat(run(frozen, legacy).calls).isEqualTo(listOf(StoreCall.Attach("FOUND")))
+        val unknown = ScriptedGbif().apply {
+            historyResult = Either.Right(DownloadHistory(setOf("FOUND"), false))
+            fingerprintOf = { "new" }
+        }
+        assertThat(run(frozen, unknown).calls.none { it is StoreCall.Attach }).isEqualTo(true)
     }
 
     @Test
