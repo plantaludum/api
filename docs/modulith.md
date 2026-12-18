@@ -562,7 +562,7 @@ staging tables and the `COPY` streams stay inside each module's
 `observation`, declared in its ArchUnit rules. Neither module reads the other's
 tables.
 
-### Quiz creation enrichment (PLANT-66)
+### Quiz creation enrichment
 
 The quiz JDBC adapter writes the quiz aggregate and its enrichment intention in one local
 transaction. The quiz worker calls the observation module through `TaxonObservationsEnrichmentApi` and

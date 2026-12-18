@@ -29,7 +29,7 @@ class TaxonObservationsEnrichmentMigrationTest {
                 }
             }
 
-            migrate { it.update(Contexts(), LabelExpression("!plant-66")) }
+            migrate { it.update(Contexts(), LabelExpression("!taxon-observations-enrichment")) }
             connect().use { connection ->
                 connection.createStatement().use {
                     it.executeUpdate("INSERT INTO observation (taxon_id, gbif_id, event_date) VALUES ('ABC', 42, '2026-01-01')")
@@ -60,7 +60,7 @@ class TaxonObservationsEnrichmentMigrationTest {
             }
             assertThat(value("SELECT data_type FROM information_schema.columns WHERE table_name = 'observation' AND column_name = 'dataset_id'"))
                 .isEqualTo("integer")
-            migrate { it.rollback(2, Contexts(), LabelExpression("plant-66")) }
+            migrate { it.rollback(2, Contexts(), LabelExpression("taxon-observations-enrichment")) }
             assertThat(value("SELECT data_type FROM information_schema.columns WHERE table_name = 'observation' AND column_name = 'dataset_id'"))
                 .isEqualTo("smallint")
             newTables.forEach { table -> assertThat(value("SELECT to_regclass('$table')::text")).isEqualTo(null) }

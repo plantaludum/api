@@ -401,7 +401,7 @@ databaseChangeLog:
   - changeSet:
       id: observation-9-quiz-enrichment
       author: plantaludum
-      labels: plant-66
+      labels: taxon-observations-enrichment
       changes:
         - sql:
             sql: |
@@ -550,7 +550,7 @@ databaseChangeLog:
   - changeSet:
       id: observation-10-dataset-id-int
       author: plantaludum
-      labels: plant-66
+      labels: taxon-observations-enrichment
       changes:
         - sql:
             sql: |

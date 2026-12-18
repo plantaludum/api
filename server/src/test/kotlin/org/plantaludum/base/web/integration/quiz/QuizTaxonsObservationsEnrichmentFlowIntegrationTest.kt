@@ -66,7 +66,7 @@ class QuizTaxonsObservationsEnrichmentFlowIntegrationTest : BaseWebTest() {
 
     @Test
     fun `a rejected creation leaves neither a quiz nor a durable intent`() {
-        val name = "PLANT-66 invalid fixture"
+        val name = "invalid fixture"
         val subject = "quiz-enrichment-invalid"
         val token = tokenFor(subject, roles = listOf("USER"))
         val intents = """

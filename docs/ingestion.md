@@ -155,7 +155,7 @@ import moves taxa (a variety attached to another species, a synonymy), the
 cached values are stale: run `./ingest gbif from-zip` again on the last
 download.
 
-## Quiz-triggered downloads (PLANT-66)
+## Quiz-triggered downloads
 
 The quiz worker freezes a disjoint, species-scoped iNaturalist selection after the coordination
 window. It uses the same Catalogue of Life checklist semantics as the CLI. The interactive CLI

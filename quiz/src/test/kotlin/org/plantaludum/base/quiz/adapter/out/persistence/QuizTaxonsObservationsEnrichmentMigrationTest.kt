@@ -28,7 +28,7 @@ class QuizTaxonsObservationsEnrichmentMigrationTest {
                 }
             }
 
-            migrate { it.update(Contexts(), LabelExpression("!plant-66")) }
+            migrate { it.update(Contexts(), LabelExpression("!taxon-observations-enrichment")) }
             connect().use { connection ->
                 connection.createStatement().use {
                     it.executeUpdate(
@@ -44,7 +44,7 @@ class QuizTaxonsObservationsEnrichmentMigrationTest {
             assertThat(value("SELECT count(*) FROM quiz_taxons_observations_enrichment_outbox")).isEqualTo("0")
             assertThat(value("SELECT name FROM quiz WHERE id = 'existing'")).isEqualTo("Existing quiz")
 
-            migrate { it.rollback(1, Contexts(), LabelExpression("plant-66")) }
+            migrate { it.rollback(1, Contexts(), LabelExpression("taxon-observations-enrichment")) }
             assertThat(value("SELECT to_regclass('quiz_taxons_observations_enrichment_outbox')::text")).isEqualTo(null)
             assertThat(value("SELECT name FROM quiz WHERE id = 'existing'")).isEqualTo("Existing quiz")
         }

@@ -266,7 +266,7 @@ databaseChangeLog:
   - changeSet:
       id: quiz-9-enrichment-outbox
       author: plantaludum
-      labels: plant-66
+      labels: taxon-observations-enrichment
       changes:
         - sql:
             sql: |

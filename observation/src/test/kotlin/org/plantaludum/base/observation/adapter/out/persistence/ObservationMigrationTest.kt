@@ -66,7 +66,7 @@ class ObservationMigrationTest {
 
     private fun tableExists(table: String): Boolean = columns(table).isNotEmpty()
 
-    private fun migrateHistoricalSchema() = migrate { it.update(Contexts(), LabelExpression("!plant-66")) }
+    private fun migrateHistoricalSchema() = migrate { it.update(Contexts(), LabelExpression("!taxon-observations-enrichment")) }
 
     private fun columnType(table: String, column: String): String = connect().use { connection ->
         connection.prepareStatement("SELECT data_type FROM information_schema.columns WHERE table_name = ? AND column_name = ?").use { statement ->
