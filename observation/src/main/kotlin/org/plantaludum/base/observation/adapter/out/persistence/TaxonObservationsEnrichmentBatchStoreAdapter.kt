@@ -33,7 +33,7 @@ internal class TaxonObservationsEnrichmentBatchStoreAdapter(
     private val threshold: Int,
     private val target: Int,
     private val maxRecords: Long,
-    private val accountSlot: String = "quiz-download",
+    private val accountSlot: String = "taxon-observations-enrichment-download",
 ) : TaxonObservationsEnrichmentBatchStorePort {
     private val transaction = TransactionTemplate(transactionManager)
 

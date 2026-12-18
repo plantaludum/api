@@ -13,8 +13,8 @@ import org.plantaludum.common.workflow.WorkflowError
 class AcceptTaxonObservationsEnrichmentUseCaseTest {
     private class Store(val known: Boolean = false, val failing: Boolean = false) : TaxonObservationsEnrichmentRequestStorePort {
         var accepted: List<String>? = null
-        override suspend fun hasReceipt(quizId: String): Either<WorkflowError, Boolean> = Either.Right(known)
-        override suspend fun accept(quizId: String, speciesIds: List<String>, observationThreshold: Int): Either<WorkflowError, Unit> {
+        override suspend fun hasReceipt(sourceId: String, triggerType: String): Either<WorkflowError, Boolean> = Either.Right(known)
+        override suspend fun accept(sourceId: String, speciesIds: List<String>, observationThreshold: Int, triggerType: String): Either<WorkflowError, Unit> {
             if (failing) return Either.Left(ServerError("database down"))
             accepted = speciesIds
             return Either.Right(Unit)

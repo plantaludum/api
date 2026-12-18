@@ -39,7 +39,7 @@ internal class TaxonObservationsEnrichmentScheduler(
                         if (!isActive) throw cancelled
                         false
                     } catch (failure: Exception) {
-                        log.warn("Quiz enrichment lane {} failed: {}", lane.name, failure.javaClass.simpleName)
+                        log.warn("Enrichment lane {} failed: {}", lane.name, failure.javaClass.simpleName)
                         false
                     }
                     if (!worked) delay(lane.idleMillis)

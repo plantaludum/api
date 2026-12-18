@@ -28,7 +28,7 @@ import org.plantaludum.common.workflow.WorkflowValidationError
  * A failed search or write ends the lane for the species instead of retrying: the batch download covers the
  * same species, and a later quiz queues the lane again.
  */
-internal class FillQuizMediaUseCase(
+internal class FillTaxonObservationsEnrichmentUseCase(
     private val store: TaxonObservationsEnrichmentFastFillStorePort,
     private val gbif: GbifOccurrenceClientPort,
     private val taxa: TaxonResolutionPort,
@@ -61,7 +61,7 @@ internal class FillQuizMediaUseCase(
                 try {
                     store.release(lease)
                 } catch (_: Exception) {
-                    log.warn("Fast quiz media lease could not be released; it will expire")
+                    log.warn("Fast enrichment lease could not be released; it will expire")
                 }
             }
             throw cancelled
@@ -74,7 +74,7 @@ internal class FillQuizMediaUseCase(
         val limit = minOf(100, 100_000 - lease.offset)
         when (val page = gbif.fetchEnrichmentPage(lease.species, limit, lease.offset)) {
             is Either.Left -> {
-                log.warn("Fast quiz media search failed for species {}: {}", lease.species, page.value.problem)
+                log.warn("Fast enrichment search failed for species {}: {}", lease.species, page.value.problem)
                 store.fail(lease, page.value.retryAfter)
             }
             is Either.Right -> when (val attached = attachPage(page.value, lease.species)) {
@@ -123,7 +123,7 @@ internal class FillQuizMediaUseCase(
             throw cancelled
         } catch (failure: Exception) {
             // Only one species runs at a time, so a write that always fails would otherwise hold the lane.
-            log.warn("Fast quiz media write failed for species {}: {}", lease.species, failure.javaClass.simpleName)
+            log.warn("Fast enrichment write failed for species {}: {}", lease.species, failure.javaClass.simpleName)
             store.fail(lease, null)
         }
     }

@@ -9,7 +9,7 @@ import org.plantaludum.base.observation.application.port.out.DownloadProblem
 import org.plantaludum.base.observation.application.port.out.GbifOccurrenceFilter
 import org.plantaludum.base.observation.application.port.out.GbifTaxonSelection
 import org.plantaludum.base.observation.application.port.out.LEGACY_ENRICHMENT_DATASET
-import org.plantaludum.base.observation.application.port.out.QUIZ_ARCHIVE_TAXONOMY_MISMATCH
+import org.plantaludum.base.observation.application.port.out.ENRICHMENT_ARCHIVE_TAXONOMY_MISMATCH
 import org.plantaludum.base.observation.application.port.out.TaxonObservationsEnrichmentArchiveWorkspacePort
 import org.plantaludum.base.observation.application.port.out.TaxonObservationsEnrichmentBatchStorePort
 import org.plantaludum.base.observation.application.port.out.TaxonObservationsEnrichmentDownloadPort
@@ -83,7 +83,7 @@ internal class ImportTaxonObservationsEnrichmentDownloadUseCase(
                 gbif.confirmSubspecies(filter.checklistKey, key, species)
             }) {
                 is Either.Left -> {
-                    if ((result.value as? ServerError)?.msg == QUIZ_ARCHIVE_TAXONOMY_MISMATCH) {
+                    if ((result.value as? ServerError)?.msg == ENRICHMENT_ARCHIVE_TAXONOMY_MISMATCH) {
                         store.holdArchive(lease, EnrichmentReason.ARCHIVE_MISMATCH, EnrichmentOutcome.FAILED)
                     }
                     else retry(lease, "IMPORT_UNAVAILABLE", null)
@@ -118,7 +118,7 @@ internal class ImportTaxonObservationsEnrichmentDownloadUseCase(
     private suspend fun retry(lease: BatchLease, error: String, retryAfter: Duration?) {
         if (lease.attempts >= 3) {
             store.holdArchive(lease, EnrichmentReason.IMPORT_FAILURE, EnrichmentOutcome.FAILED)
-            log.warn("GBIF quiz batch {} import failed after retries: {}", lease.id, error)
+            log.warn("GBIF enrichment batch {} import failed after retries: {}", lease.id, error)
             return
         }
         val delay = Duration.ofMinutes(listOf(1L, 5L, 15L)[lease.attempts]).coerceAtLeast(retryAfter ?: Duration.ZERO)

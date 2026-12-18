@@ -220,7 +220,7 @@ class GbifDownloadAdapterTest {
   }
 
   @Test
-  fun `a quiz archive is streamed privately, verified and published atomically with its SHA-256`(@TempDir dir: Path) = runBlocking {
+  fun `an enrichment archive is streamed privately, verified and published atomically with its SHA-256`(@TempDir dir: Path) = runBlocking {
     val bytes = zipBytes()
     val target = dir.resolve("batch/download.zip")
     val saved = adapter { respond(bytes) }.download("https://api.gbif.org/v1/occurrence/download/request/K1.zip", target, bytes.size.toLong())

@@ -15,7 +15,7 @@ import org.springframework.transaction.TransactionException
 import org.springframework.transaction.support.TransactionTemplate
 
 /**
- * Reception of a quiz. The receipt and the work it queues commit together, so a redelivered quiz is
+ * Reception of an enrichment request. The receipt and the work it queues commit together, so a redelivered request is
  * acknowledged without queueing twice.
  */
 internal class TaxonObservationsEnrichmentRequestStoreAdapter(
@@ -24,16 +24,16 @@ internal class TaxonObservationsEnrichmentRequestStoreAdapter(
 ) : TaxonObservationsEnrichmentRequestStorePort {
     private val transaction = TransactionTemplate(transactionManager)
 
-    override suspend fun hasReceipt(quizId: String): Either<WorkflowError, Boolean> = withContextIO {
+    override suspend fun hasReceipt(sourceId: String, triggerType: String): Either<WorkflowError, Boolean> = withContextIO {
         either {
             workflowBoundary {
-                jdbc.sql("SELECT EXISTS (SELECT FROM taxon_observations_enrichment_request WHERE trigger_type = 'QUIZ_CREATED' AND source_id = :quizId)")
-                    .param("quizId", quizId).query(Boolean::class.javaObjectType).single()
+                jdbc.sql("SELECT EXISTS (SELECT FROM taxon_observations_enrichment_request WHERE trigger_type = :trigger AND source_id = :source)")
+                    .param("trigger", triggerType).param("source", sourceId).query(Boolean::class.javaObjectType).single()
             }
         }
     }
 
-    override suspend fun accept(quizId: String, speciesIds: List<String>, observationThreshold: Int): Either<WorkflowError, Unit> =
+    override suspend fun accept(sourceId: String, speciesIds: List<String>, observationThreshold: Int, triggerType: String): Either<WorkflowError, Unit> =
         withContextIO {
             either {
                 try {
@@ -42,9 +42,9 @@ internal class TaxonObservationsEnrichmentRequestStoreAdapter(
                             val acquired = jdbc.sql(
                                 """
                                 INSERT INTO taxon_observations_enrichment_request(trigger_type, source_id)
-                                VALUES ('QUIZ_CREATED', :quizId) ON CONFLICT DO NOTHING RETURNING source_id
+                                VALUES (:trigger, :source) ON CONFLICT DO NOTHING RETURNING source_id
                                 """.trimIndent(),
-                            ).param("quizId", quizId).query(String::class.java).optional().isPresent
+                            ).param("trigger", triggerType).param("source", sourceId).query(String::class.java).optional().isPresent
                             if (!acquired || speciesIds.isEmpty()) return@executeWithoutResult
                             val keys = speciesIds.distinct().sorted()
                             lockBatchCoordinator(jdbc)
@@ -57,24 +57,24 @@ internal class TaxonObservationsEnrichmentRequestStoreAdapter(
                                 """
                                 INSERT INTO taxon_observations_enrichment_request_species
                                   (trigger_type, source_id, species_id, awaiting_batch)
-                                SELECT 'QUIZ_CREATED', :source, species_id, batch_waiting_since IS NOT NULL
+                                SELECT :trigger, :source, species_id, batch_waiting_since IS NOT NULL
                                 FROM species_enrichment WHERE species_id = ANY(:species)
                                 """.trimIndent(),
-                            ).param("source", quizId).param("species", keys.sqlArray()).update()
+                            ).param("trigger", triggerType).param("source", sourceId).param("species", keys.sqlArray()).update()
                             jdbc.sql(
                                 """
                                 INSERT INTO taxon_observations_enrichment_request_batch
                                   (trigger_type, source_id, species_id, batch_id)
-                                SELECT 'QUIZ_CREATED', :source, s.species_id, b.batch_id
+                                SELECT :trigger, :source, s.species_id, b.batch_id
                                 FROM species_enrichment s JOIN gbif_batch_species b
                                   ON (b.batch_id, b.species_id) = (s.batch_id, s.species_id)
                                 WHERE s.species_id = ANY(:species) AND b.finished_at IS NULL
                                 """.trimIndent(),
-                            ).param("source", quizId).param("species", keys.sqlArray()).update()
+                            ).param("trigger", triggerType).param("source", sourceId).param("species", keys.sqlArray()).update()
                         }
                     }
                 } catch (_: TransactionException) {
-                    raise(ServerError("Quiz enrichment receipt transaction failed"))
+                    raise(ServerError("Enrichment request transaction failed"))
                 }
             }
         }

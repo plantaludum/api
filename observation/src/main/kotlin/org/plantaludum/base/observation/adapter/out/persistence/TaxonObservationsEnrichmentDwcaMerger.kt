@@ -2,7 +2,7 @@ package org.plantaludum.base.observation.adapter.out.persistence
 
 import arrow.core.Either
 import org.plantaludum.base.observation.application.port.out.BatchLease
-import org.plantaludum.base.observation.application.port.out.QUIZ_ARCHIVE_TAXONOMY_MISMATCH
+import org.plantaludum.base.observation.application.port.out.ENRICHMENT_ARCHIVE_TAXONOMY_MISMATCH
 import org.plantaludum.base.observation.domain.EnrichmentOutcome
 import org.plantaludum.base.observation.domain.EnrichmentReason
 import org.plantaludum.base.observation.domain.ImportOutcome
@@ -19,7 +19,7 @@ import java.util.HexFormat
 import java.util.UUID
 
 /**
- * Merges a staged quiz archive on the connection that holds the staging tables, one species after
+ * Merges a staged enrichment archive on the connection that holds the staging tables, one species after
  * the other in blocks of occurrences. A block and the cursor that records it commit together, so a
  * resumed import neither repeats nor skips rows. Locks are taken in the order batch, species,
  * occurrence id groups, rows, which the other writers of observations also follow.
@@ -48,11 +48,11 @@ internal class TaxonObservationsEnrichmentDwcaMerger(private val connection: Con
             .query(Boolean::class.javaObjectType).single()
         val hasRecords = jdbc.sql("SELECT EXISTS (SELECT FROM dwca_enrichment_rows)").query(Boolean::class.javaObjectType).single()
         if ((hasRecords && !attributable) || (!hasRecords && malformedRows > 0)) {
-            return Either.Left(ServerError(QUIZ_ARCHIVE_TAXONOMY_MISMATCH))
+            return Either.Left(ServerError(ENRICHMENT_ARCHIVE_TAXONOMY_MISMATCH))
         }
 
         if (malformedRows + malformedMedia > 0) {
-            log.warn("GBIF quiz batch {} rejected {} occurrence and {} media lines", lease.id, malformedRows, malformedMedia)
+            log.warn("GBIF enrichment batch {} rejected {} occurrence and {} media lines", lease.id, malformedRows, malformedMedia)
         }
         assertLease(lease)
         jdbc.sql("UPDATE gbif_batch SET unattributed_count = :count WHERE $OWNED")
@@ -75,7 +75,7 @@ internal class TaxonObservationsEnrichmentDwcaMerger(private val connection: Con
             } catch (failure: DataAccessException) {
                 connection.rollback()
                 recordFailure(lease, species)
-                log.warn("GBIF quiz batch {} import interrupted for species {}: {}", lease.id, species, failure.javaClass.simpleName)
+                log.warn("GBIF enrichment batch {} import interrupted for species {}: {}", lease.id, species, failure.javaClass.simpleName)
             }
         }
         assertLease(lease)
@@ -558,7 +558,7 @@ internal class TaxonObservationsEnrichmentDwcaMerger(private val connection: Con
         ).params(params).update().also(::requireLease)
         checkLease(lease)
         connection.commit()
-        log.info("GBIF quiz batch {} species {} outcome {} observations {} deficit {}",
+        log.info("GBIF enrichment batch {} species {} outcome {} observations {} deficit {}",
             lease.id, species, result.outcome, coverage.observations, result.deficit)
     }
 
@@ -566,7 +566,7 @@ internal class TaxonObservationsEnrichmentDwcaMerger(private val connection: Con
         assertLease(lease)
         jdbc.sql("SELECT species_id FROM species_enrichment WHERE species_id = :species AND batch_id = :batch FOR UPDATE")
             .params(lease.params() + ("species" to species)).query(String::class.java).optional().isPresent
-            .let { check(it) { "GBIF quiz batch no longer owns its member" } }
+            .let { check(it) { "GBIF enrichment batch no longer owns its member" } }
     }
 
     private fun assertLease(lease: BatchLease) {
@@ -580,16 +580,16 @@ internal class TaxonObservationsEnrichmentDwcaMerger(private val connection: Con
             """.trimIndent(),
         )
             .params(lease.params()).query(UUID::class.java).optional().isPresent
-        check(locked) { "GBIF quiz batch lease lost" }
+        check(locked) { "GBIF enrichment batch lease lost" }
     }
 
     private fun checkLease(lease: BatchLease) {
         val stillOwned = jdbc.sql("SELECT EXISTS(SELECT FROM gbif_batch WHERE $OWNED)")
             .params(lease.params()).query(Boolean::class.javaObjectType).single()
-        check(stillOwned) { "GBIF quiz batch lease expired" }
+        check(stillOwned) { "GBIF enrichment batch lease expired" }
     }
 
-    private fun requireLease(rows: Int) = check(rows == 1) { "GBIF quiz batch lease or member lost" }
+    private fun requireLease(rows: Int) = check(rows == 1) { "GBIF enrichment batch lease or member lost" }
     private fun BatchLease.params() = mapOf("batch" to id, "token" to token)
 
     private companion object {

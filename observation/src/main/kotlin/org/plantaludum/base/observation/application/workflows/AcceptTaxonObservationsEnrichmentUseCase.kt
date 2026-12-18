@@ -19,14 +19,14 @@ internal class AcceptTaxonObservationsEnrichmentUseCase(
 
     override suspend fun accept(command: TaxonObservationsEnrichmentCommand): Either<ApplicationError, TaxonObservationsEnrichmentAcceptedEvent> =
         either {
-            val receipt = TaxonObservationsEnrichmentAcceptedEvent(command.quizId)
-            if (store.hasReceipt(command.quizId).mapLeft { unavailable() }.bind()) return@either receipt
+            val receipt = TaxonObservationsEnrichmentAcceptedEvent(command.sourceId, command.triggerType)
+            if (store.hasReceipt(command.sourceId, command.triggerType).mapLeft { unavailable() }.bind()) return@either receipt
             val requested = command.taxonIds.distinct().sorted()
             val resolved = taxa.speciesOf(requested).mapLeft { unavailable() }.bind()
             val missing = requested.filterNot(resolved::containsKey)
-            if (missing.isNotEmpty()) log.info("Unresolved quiz enrichment taxon keys: {}", missing.size)
+            if (missing.isNotEmpty()) log.info("Unresolved enrichment taxon keys: {}", missing.size)
             val speciesIds = requested.filter { resolved[it] == it }
-            store.accept(command.quizId, speciesIds, observationThreshold).mapLeft { unavailable() }.bind()
+            store.accept(command.sourceId, speciesIds, observationThreshold, command.triggerType).mapLeft { unavailable() }.bind()
             receipt
         }
 

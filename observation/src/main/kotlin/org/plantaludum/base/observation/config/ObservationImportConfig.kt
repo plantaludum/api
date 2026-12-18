@@ -34,8 +34,8 @@ import javax.sql.DataSource
 @Configuration
 class ObservationImportConfig {
 
-  @Bean("quizDownloadHttpClient", destroyMethod = "close")
-  internal fun quizDownloadHttpClient(): HttpClient = HttpClient(OkHttp) {
+  @Bean("enrichmentDownloadHttpClient", destroyMethod = "close")
+  internal fun enrichmentDownloadHttpClient(): HttpClient = HttpClient(OkHttp) {
     followRedirects = false
     engine {
       config {
@@ -77,11 +77,11 @@ class ObservationImportConfig {
     @Qualifier("gbifClient") gbifClient: GbifClient,
     clientProperties: GbifClientProperties,
     ingestProperties: ObservationIngestProperties,
-    @Qualifier("quizDownloadHttpClient") quizDownloadHttpClient: HttpClient,
-    quizProperties: TaxonObservationsEnrichmentProperties,
+    @Qualifier("enrichmentDownloadHttpClient") enrichmentDownloadHttpClient: HttpClient,
+    enrichmentProperties: TaxonObservationsEnrichmentProperties,
   ): GbifDownloadAdapter = GbifDownloadAdapter(
-    gbifClient, clientProperties.baseUrl, ingestProperties.username, ingestProperties.password, quizDownloadHttpClient,
-    quizProperties.maxCompressedBytes, quizProperties.maxExpandedBytes,
+    gbifClient, clientProperties.baseUrl, ingestProperties.username, ingestProperties.password, enrichmentDownloadHttpClient,
+    enrichmentProperties.maxCompressedBytes, enrichmentProperties.maxExpandedBytes,
   )
 
   @Bean

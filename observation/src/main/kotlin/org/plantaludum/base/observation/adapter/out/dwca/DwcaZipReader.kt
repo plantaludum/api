@@ -136,10 +136,10 @@ internal class DwcaZipReader(private val maxExpandedBytes: Long = 50L * 1024 * 1
         Either.Left(DownloadFailure(DownloadProblem.INVALID_ARCHIVE))
     }
 
-    override fun readQuizOccurrences(archive: UnpackedTaxonObservationsEnrichmentArchive, onLine: (DwcaLine<DwcaOccurrenceRow>) -> Boolean) =
+    override fun readEnrichmentOccurrences(archive: UnpackedTaxonObservationsEnrichmentArchive, onLine: (DwcaLine<DwcaOccurrenceRow>) -> Boolean) =
         readUnpacked(archive.occurrences, onLine, ::occurrence)
 
-    override fun readQuizMultimedia(archive: UnpackedTaxonObservationsEnrichmentArchive, onLine: (DwcaLine<DwcaMultimediaRow>) -> Boolean) =
+    override fun readEnrichmentMultimedia(archive: UnpackedTaxonObservationsEnrichmentArchive, onLine: (DwcaLine<DwcaMultimediaRow>) -> Boolean) =
         readUnpacked(archive.multimedia, onLine, ::multimedia)
 
     private fun <T> readUnpacked(
@@ -149,7 +149,7 @@ internal class DwcaZipReader(private val maxExpandedBytes: Long = 50L * 1024 * 1
         path?.let { Files.newBufferedReader(it, StandardCharsets.ISO_8859_1).use { reader -> readLines(reader, onLine, toRow, ::strictUtf8) } }
         Either.Right(Unit)
     } catch (_: IOException) {
-        Either.Left(ServerError("Could not read the verified quiz archive"))
+        Either.Left(ServerError("Could not read the verified enrichment archive"))
     }
 
     private fun <T> read(

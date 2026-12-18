@@ -565,7 +565,7 @@ tables.
 ### Quiz creation enrichment (PLANT-66)
 
 The quiz JDBC adapter writes the quiz aggregate and its enrichment intention in one local
-transaction. The quiz worker calls the observation module through `QuizEnrichmentApi` and
+transaction. The quiz worker calls the observation module through `TaxonObservationsEnrichmentApi` and
 acknowledges the outbox only after a durable observation receipt. Neither module queries the
 other's tables. `ModuleApiRegistry` stays in config and module adapters.
 

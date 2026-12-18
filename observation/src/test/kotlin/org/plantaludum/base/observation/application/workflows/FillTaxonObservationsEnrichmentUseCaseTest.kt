@@ -29,7 +29,7 @@ import java.time.Duration
 import java.time.LocalDate
 import java.util.UUID
 
-class FillQuizMediaUseCaseTest {
+class FillTaxonObservationsEnrichmentUseCaseTest {
     private class Store(var lease: FastFillLease?, var search: Boolean = true) : TaxonObservationsEnrichmentFastFillStorePort {
         var applied: RawOccurrencePage? = null
         var failedWith: Duration? = null
@@ -65,7 +65,7 @@ class FillQuizMediaUseCaseTest {
     }.getOrNull()!!
 
     private fun fill(store: Store, gbif: Gbif, taxa: FakeTaxonResolutionPort = FakeTaxonResolutionPort(mapOf("SP" to "SP", "OTHER" to "OTHER"))) =
-        runBlocking { FillQuizMediaUseCase(store, gbif, taxa).processNext() }
+        runBlocking { FillTaxonObservationsEnrichmentUseCase(store, gbif, taxa).processNext() }
 
     @Test
     fun `a species already at twenty media costs no request`() {
@@ -131,7 +131,7 @@ class FillQuizMediaUseCaseTest {
         val referential = Referential(mapOf("SP" to "SP", "OTHER" to "OTHER", "OSUB" to "OTHER"))
         val store = Store(lease())
         runBlocking {
-            FillQuizMediaUseCase(store, Gbif(Either.Right(page)), referential) { key, species ->
+            FillTaxonObservationsEnrichmentUseCase(store, Gbif(Either.Right(page)), referential) { key, species ->
                 Either.Right(if (key == "SUB1") ConfirmedColSubspecies(key, species, "Genus species subsp. one", null) else null)
             }.processNext()
         }

@@ -43,7 +43,7 @@ internal const val POLL_REFUSED_FINAL = "POLL_REFUSED_FINAL"
 internal enum class AttachResult { ATTACHED, ACCOUNT_BUSY, KEY_IN_USE, LEASE_LOST }
 
 /**
- * Durable state of the quiz download batches. Every write is fenced by the lease token: a holder
+ * Durable state of the GBIF download batches. Every write is fenced by the lease token: a holder
  * whose lease expired, or was taken over, changes nothing.
  */
 internal interface TaxonObservationsEnrichmentBatchStorePort {

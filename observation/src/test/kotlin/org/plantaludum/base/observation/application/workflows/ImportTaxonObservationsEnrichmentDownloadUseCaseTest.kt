@@ -14,7 +14,7 @@ import org.plantaludum.base.observation.application.port.out.DwcaMultimediaRow
 import org.plantaludum.base.observation.application.port.out.DwcaOccurrenceRow
 import org.plantaludum.base.observation.application.port.out.DwcaSourcePort
 import org.plantaludum.base.observation.application.port.out.GbifDownloadStatus
-import org.plantaludum.base.observation.application.port.out.QUIZ_ARCHIVE_TAXONOMY_MISMATCH
+import org.plantaludum.base.observation.application.port.out.ENRICHMENT_ARCHIVE_TAXONOMY_MISMATCH
 import org.plantaludum.base.observation.application.port.out.ObservationBulkLoadPort
 import org.plantaludum.base.observation.application.port.out.TaxonObservationsEnrichmentArchiveWorkspacePort
 import org.plantaludum.base.observation.application.port.out.TaxonObservationsEnrichmentDwcaSourcePort
@@ -38,8 +38,8 @@ class ImportTaxonObservationsEnrichmentDownloadUseCaseTest {
 
     private class Unpack(val answer: Either<DownloadFailure, UnpackedTaxonObservationsEnrichmentArchive>) : TaxonObservationsEnrichmentDwcaSourcePort {
         override fun unpack(zip: Path, maxRows: Long) = answer
-        override fun readQuizOccurrences(archive: UnpackedTaxonObservationsEnrichmentArchive, onLine: (DwcaLine<DwcaOccurrenceRow>) -> Boolean): Either<WorkflowError, Unit> = Either.Right(Unit)
-        override fun readQuizMultimedia(archive: UnpackedTaxonObservationsEnrichmentArchive, onLine: (DwcaLine<DwcaMultimediaRow>) -> Boolean): Either<WorkflowError, Unit> = Either.Right(Unit)
+        override fun readEnrichmentOccurrences(archive: UnpackedTaxonObservationsEnrichmentArchive, onLine: (DwcaLine<DwcaOccurrenceRow>) -> Boolean): Either<WorkflowError, Unit> = Either.Right(Unit)
+        override fun readEnrichmentMultimedia(archive: UnpackedTaxonObservationsEnrichmentArchive, onLine: (DwcaLine<DwcaMultimediaRow>) -> Boolean): Either<WorkflowError, Unit> = Either.Right(Unit)
     }
 
     private var loadResult: Either<WorkflowError, Unit>? = null
@@ -107,7 +107,7 @@ class ImportTaxonObservationsEnrichmentDownloadUseCaseTest {
 
     @Test
     fun `a taxonomy mismatch holds the archive at once instead of retrying the import`() {
-        loadResult = Either.Left(ServerError(QUIZ_ARCHIVE_TAXONOMY_MISMATCH))
+        loadResult = Either.Left(ServerError(ENRICHMENT_ARCHIVE_TAXONOMY_MISMATCH))
         val store = run(importing(zip = "new-sha"), ScriptedGbif(), Workspace(saved.copy()), Either.Right(UnpackedTaxonObservationsEnrichmentArchive(saved.path, null)))
         assertThat(store.calls).isEqualTo(listOf(StoreCall.Hold(EnrichmentReason.ARCHIVE_MISMATCH, EnrichmentOutcome.FAILED)))
     }

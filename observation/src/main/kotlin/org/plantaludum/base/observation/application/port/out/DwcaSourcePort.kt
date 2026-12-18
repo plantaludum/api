@@ -55,8 +55,8 @@ internal data class UnpackedTaxonObservationsEnrichmentArchive(val occurrences: 
 
 internal interface TaxonObservationsEnrichmentDwcaSourcePort {
     fun unpack(zip: Path, maxRows: Long): Either<DownloadFailure, UnpackedTaxonObservationsEnrichmentArchive>
-    fun readQuizOccurrences(archive: UnpackedTaxonObservationsEnrichmentArchive, onLine: (DwcaLine<DwcaOccurrenceRow>) -> Boolean): Either<WorkflowError, Unit>
-    fun readQuizMultimedia(archive: UnpackedTaxonObservationsEnrichmentArchive, onLine: (DwcaLine<DwcaMultimediaRow>) -> Boolean): Either<WorkflowError, Unit>
+    fun readEnrichmentOccurrences(archive: UnpackedTaxonObservationsEnrichmentArchive, onLine: (DwcaLine<DwcaOccurrenceRow>) -> Boolean): Either<WorkflowError, Unit>
+    fun readEnrichmentMultimedia(archive: UnpackedTaxonObservationsEnrichmentArchive, onLine: (DwcaLine<DwcaMultimediaRow>) -> Boolean): Either<WorkflowError, Unit>
 }
 
 /**

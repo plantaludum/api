@@ -88,7 +88,7 @@ internal class GbifDownloadAdapter(
         HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(predicate(filter).toByteArray()))
 
     override suspend fun estimate(filter: GbifOccurrenceFilter): Either<DownloadFailure, Long> =
-        quizCall(DownloadProblem.UNAVAILABLE) {
+        enrichmentCall(DownloadProblem.UNAVAILABLE) {
             val response = gbifClient.httpClient.get("$api/occurrence/search") {
                 filter.datasetKey?.let { parameter("datasetKey", it) }
                 if (filter.humanObservationsOnly) parameter("basisOfRecord", "HUMAN_OBSERVATION")
@@ -105,7 +105,7 @@ internal class GbifDownloadAdapter(
         }
 
     override suspend fun diagnose(filter: GbifOccurrenceFilter): Either<DownloadFailure, Boolean> =
-        quizCall(DownloadProblem.UNAVAILABLE) {
+        enrichmentCall(DownloadProblem.UNAVAILABLE) {
             val key = filter.selection.keys.single().encodeURLPathPart()
             val response = gbifClient.httpClient.get("${baseUrl.trimEnd('/')}/v2/taxon/${filter.checklistKey}/$key")
             when (response.status.value) {
@@ -122,20 +122,20 @@ internal class GbifDownloadAdapter(
 
     override suspend fun confirmSubspecies(
         checklist: String, key: String, species: String,
-    ): Either<DownloadFailure, ConfirmedColSubspecies?> = quizCall(DownloadProblem.UNAVAILABLE) {
+    ): Either<DownloadFailure, ConfirmedColSubspecies?> = enrichmentCall(DownloadProblem.UNAVAILABLE) {
         val response = gbifClient.httpClient.get("${baseUrl.trimEnd('/')}/v2/taxon/${checklist.encodeURLPathPart()}/${key.encodeURLPathPart()}")
-        if (response.status.value == 404) return@quizCall null
+        if (response.status.value == 404) return@enrichmentCall null
         if (!response.status.isSuccess()) raise(httpFailure(response.status.value, response.headers[HttpHeaders.RetryAfter]))
         val taxon = Json.parseToJsonElement(response.bodyAsText()).jsonObject
-        val name = taxon.string("scientificName")?.takeIf { it.isNotBlank() } ?: return@quizCall null
+        val name = taxon.string("scientificName")?.takeIf { it.isNotBlank() } ?: return@enrichmentCall null
         if (taxon.string("taxonID") != key || taxon.string("datasetKey") != checklist ||
             taxon.string("parentNameUsageID") != species || taxon.string("taxonRank") != "SUBSPECIES" ||
-            taxon.string("taxonomicStatus") != "ACCEPTED") return@quizCall null
+            taxon.string("taxonomicStatus") != "ACCEPTED") return@enrichmentCall null
         ConfirmedColSubspecies(key, species, name, taxon.string("scientificNameAuthorship"))
     }
 
     override suspend fun submit(filter: GbifOccurrenceFilter): Either<DownloadFailure, String> =
-        quizCall(DownloadProblem.UNCERTAIN) {
+        enrichmentCall(DownloadProblem.UNCERTAIN) {
             if (!accountAvailable) raise(DownloadFailure(DownloadProblem.MISSING_ACCOUNT))
             val response = downloadClient.post("$api/occurrence/download/request") {
                 timeout { requestTimeoutMillis = 15_000 }
@@ -154,7 +154,7 @@ internal class GbifDownloadAdapter(
         }
 
     override suspend fun poll(key: String): Either<DownloadFailure, GbifDownloadStatus> =
-        quizCall(DownloadProblem.UNAVAILABLE) {
+        enrichmentCall(DownloadProblem.UNAVAILABLE) {
             val response = gbifClient.httpClient.get("$api/occurrence/download/${key.encodeURLPathPart()}")
             if (!response.status.isSuccess()) raise(httpFailure(response.status.value, response.headers[HttpHeaders.RetryAfter]))
             val json = Json.parseToJsonElement(response.bodyAsText()).jsonObject
@@ -170,7 +170,7 @@ internal class GbifDownloadAdapter(
         filter: GbifOccurrenceFilter,
         since: Instant,
         until: Instant,
-    ): Either<DownloadFailure, DownloadHistory> = quizCall(DownloadProblem.UNAVAILABLE) {
+    ): Either<DownloadFailure, DownloadHistory> = enrichmentCall(DownloadProblem.UNAVAILABLE) {
         if (!accountAvailable) raise(DownloadFailure(DownloadProblem.MISSING_ACCOUNT))
         val expectedBody = Json.parseToJsonElement(predicate(filter)).jsonObject
         val expected = normalizePredicate(expectedBody["predicate"])
@@ -197,7 +197,7 @@ internal class GbifDownloadAdapter(
                 ) continue
                 data.string("key")?.takeIf(DOWNLOAD_KEY::matches)?.let(keys::add)
             }
-            if ((page["endOfRecords"] as? JsonPrimitive)?.booleanOrNull == true) return@quizCall DownloadHistory(keys, active)
+            if ((page["endOfRecords"] as? JsonPrimitive)?.booleanOrNull == true) return@enrichmentCall DownloadHistory(keys, active)
             if (results.isEmpty()) raise(DownloadFailure(DownloadProblem.UNAVAILABLE))
             offset += results.size
         }
@@ -205,7 +205,7 @@ internal class GbifDownloadAdapter(
     }
 
     override suspend fun download(url: String, target: Path, expectedSize: Long?): Either<DownloadFailure, SavedTaxonObservationsEnrichmentArchive> =
-        quizCall(DownloadProblem.UNAVAILABLE) {
+        enrichmentCall(DownloadProblem.UNAVAILABLE) {
             var link = URI(url)
             if (!isTrustedArchiveLink(link)) raise(DownloadFailure(DownloadProblem.INVALID_ARCHIVE))
             val partial = target.resolveSibling(target.fileName.toString() + ".part")
@@ -307,7 +307,7 @@ internal class GbifDownloadAdapter(
         status, retryAfterHeader(retry),
     )
 
-    private suspend fun <T> quizCall(problem: DownloadProblem, action: suspend arrow.core.raise.Raise<DownloadFailure>.() -> T):
+    private suspend fun <T> enrichmentCall(problem: DownloadProblem, action: suspend arrow.core.raise.Raise<DownloadFailure>.() -> T):
         Either<DownloadFailure, T> = withContextIO {
         either {
             try {

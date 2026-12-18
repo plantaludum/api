@@ -568,3 +568,18 @@ SELECT (SELECT count(*) FROM closed) AS transitioned,
 - Le volume d’un lot est borné par le comptage groupé : si une espèce comptée sort de la sélection au gel, les autres espèces de sa page comptent pour 0 et un lot proche du plafond peut finir en `LIMIT`.
 - Une URL de média interdit de plus de 2,7 Ko environ dépasse la limite de l’index du registre et ferait échouer le bloc.
 
+## Transition de la base d’essai PLANT-66
+
+Pour une base qui a déjà appliqué `observation-9-quiz-enrichment` et `quiz-9-enrichment-outbox` dans leur première forme. Les identifiants de changeset sont inchangés mais leur contenu a été réécrit ; le script `docs/specs/plant-66-transition-essai.sql` aligne le schéma et vide les checksums des deux changesets, que `liquibase:update` recalcule ensuite.
+
+Le script refuse de s’exécuter si les checksums attendus, le lot d’essai `28898cc5-…` (état `DONE`, clé `0006517-261214114630708`, ZIP `ee236c8f…`) ou les cinq espèces ne correspondent pas. Il conserve le quiz, le lot et le reçu, renomme les tables, ajoute la traçabilité, remet le lot connu en `READY_TO_SAVE` (décision `RESUME_KNOWN_KEY`, sans POST) et remet en file la voie rapide des cinq espèces.
+
+```bash
+cd api
+docker exec plantaludum-postgres pg_dump -U plantaludum -d plantaludum -Fc > ../_backups/plantaludum-avant-transition-$(date +%Y%m%d-%H%M).dump
+# arrêter l'application
+docker exec -i plantaludum-postgres psql -X -v ON_ERROR_STOP=1 -U plantaludum -d plantaludum < docs/specs/plant-66-transition-essai.sql
+mvn -N liquibase:update   # applique observation-10-dataset-id-int et recalcule les deux checksums
+```
+
+Les sous-espèces et la présence `DETECTED` sont traitées à la reprise. Aucun nouveau POST n’est émis : la clé connue est relue puis son archive publique est importée.

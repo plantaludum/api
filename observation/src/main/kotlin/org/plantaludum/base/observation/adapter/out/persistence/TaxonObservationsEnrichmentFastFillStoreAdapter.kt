@@ -271,7 +271,7 @@ internal class TaxonObservationsEnrichmentFastFillStoreAdapter(
 
     private fun coverage(lease: FastFillLease) = speciesCoverage(jdbc, listOf(lease.species)).getValue(lease.species)
     private fun FastFillLease.params() = mapOf("species" to species, "token" to token)
-    private fun requireLease(rows: Int) = check(rows == 1) { "Fast quiz media lease expired before commit" }
+    private fun requireLease(rows: Int) = check(rows == 1) { "Fast enrichment lease expired before commit" }
 
     private companion object {
         const val SEARCH_CAP = 100_000

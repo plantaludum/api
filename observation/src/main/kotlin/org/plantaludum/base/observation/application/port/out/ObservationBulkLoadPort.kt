@@ -29,7 +29,7 @@ internal data class StagedOccurrence(
 
 /** A still image with a web URL; [licenseType] is null when the media item declares no known licence. */
 /** Message of the error for an archive the referential cannot attribute: holding it is right, retrying is not. */
-internal const val QUIZ_ARCHIVE_TAXONOMY_MISMATCH = "QUIZ_ARCHIVE_TAXONOMY_MISMATCH"
+internal const val ENRICHMENT_ARCHIVE_TAXONOMY_MISMATCH = "ENRICHMENT_ARCHIVE_TAXONOMY_MISMATCH"
 
 internal data class StagedMedia(
     val gbifId: Long,
@@ -92,5 +92,5 @@ internal interface ObservationLoadSession {
         acceptedLicenses: Set<String>,
         malformedRows: Long,
         malformedMedia: Long,
-    ): Either<WorkflowError, Unit> = error("This session does not support quiz archive imports")
+    ): Either<WorkflowError, Unit> = error("This session does not support enrichment archive imports")
 }

@@ -14,6 +14,6 @@ internal class QuizTaxonsObservationsEnrichmentAdapter : QuizTaxonsObservationsE
         } catch (_: IllegalStateException) {
             return Either.Left(ApplicationError.Unexpected(message = "Quiz enrichment receiver is unavailable"))
         }
-        return api.accept(TaxonObservationsEnrichmentCommand(quizId, taxonIds)).map { it.quizId }
+        return api.accept(TaxonObservationsEnrichmentCommand(quizId, taxonIds)).map { it.sourceId }
     }
 }

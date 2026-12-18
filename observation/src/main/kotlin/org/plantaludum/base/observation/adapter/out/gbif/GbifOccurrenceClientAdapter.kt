@@ -183,7 +183,7 @@ internal class GbifOccurrenceClientAdapter(
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (failure: Exception) {
-                    log.warn("GBIF quiz occurrence page failed: {}", failure.javaClass.simpleName)
+                    log.warn("GBIF enrichment occurrence page failed: {}", failure.javaClass.simpleName)
                     raise(DownloadFailure(DownloadProblem.UNAVAILABLE))
                 }
             }

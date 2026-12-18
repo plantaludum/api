@@ -23,7 +23,7 @@ import org.plantaludum.base.observation.application.port.`in`.DwcaImportCounters
 import org.plantaludum.base.observation.application.port.`in`.ImportDwcaCommand
 import org.plantaludum.base.observation.adapter.out.persistence.TaxonObservationsEnrichmentBatchStoreAdapter
 import org.plantaludum.base.observation.application.workflows.FakeTaxonResolutionPort
-import org.plantaludum.base.observation.application.port.out.QUIZ_ARCHIVE_TAXONOMY_MISMATCH
+import org.plantaludum.base.observation.application.port.out.ENRICHMENT_ARCHIVE_TAXONOMY_MISMATCH
 import org.plantaludum.base.observation.application.workflows.ImportDwcaUseCase
 import org.plantaludum.base.observation.application.port.out.ConfirmedColSubspecies
 import org.plantaludum.base.observation.application.port.out.DownloadFailure
@@ -157,7 +157,7 @@ class DwcaImportIntegrationTest {
   private fun inatOccurrence(id: Long, taxon: String, license: String = CC_BY) =
     occurrence(id, taxon, license = license).replace("7a3679ef-5582-4aaa-81f0-8c2545cafc81", iNaturalist) + "\tPRESENT"
 
-  private fun quizZip(name: String, occurrences: List<String>, medias: List<String>): Path {
+  private fun enrichmentZip(name: String, occurrences: List<String>, medias: List<String>): Path {
     val zip = dir.resolve(name)
     ZipOutputStream(Files.newOutputStream(zip)).use { output ->
       output.putNextEntry(ZipEntry("occurrence.txt"))
@@ -196,7 +196,7 @@ class DwcaImportIntegrationTest {
 
   @Test
   fun `an occurrence whose duplicate rows disagree on the licence is not published`() {
-    val zip = quizZip(
+    val zip = enrichmentZip(
       "contradiction.zip",
       listOf(inatOccurrence(601, "SP1"), inatOccurrence(601, "SP1", license = "All rights reserved"), inatOccurrence(602, "VAR1")),
       listOf(media(601, license = ""), media(602)),
@@ -212,7 +212,7 @@ class DwcaImportIntegrationTest {
     jdbc.update("INSERT INTO gbif_observation_dataset(dataset_key) VALUES (?) ON CONFLICT DO NOTHING", dataset)
     jdbc.update("INSERT INTO observation(taxon_id,species_taxon_id,gbif_id,event_date,dataset_id) SELECT 'SP1','SP1',600,'2024-05-01',id FROM gbif_observation_dataset WHERE dataset_key = ?", dataset)
     jdbc.update("INSERT INTO observation_media(observation_id,type,url,license_type) SELECT id,'STILL_IMAGE','https://bs.plantnet.org/600-x.jpg','CC_BY' FROM observation WHERE gbif_id = 600")
-    val zip = quizZip(
+    val zip = enrichmentZip(
       "cross.zip",
       listOf(inatOccurrence(600, "SP2"), inatOccurrence(603, "SP2").replace(iNaturalist, "7a3679ef-5582-4aaa-81f0-8c2545cafc81")),
       listOf(media(600, url = "https://bs.plantnet.org/600-x.jpg", license = "All rights reserved"), media(600, n = 2), media(603)),
@@ -226,7 +226,7 @@ class DwcaImportIntegrationTest {
   @Test
   fun `a command line block of twelve thousand occurrences does not exhaust the lock table`() {
     val ids = (1L..12_000L)
-    val zip = quizZip("large.zip", ids.map { occurrence(it, "SP1") + "\tPRESENT" }, ids.map { media(it) })
+    val zip = enrichmentZip("large.zip", ids.map { occurrence(it, "SP1") + "\tPRESENT" }, ids.map { media(it) })
     val counters = runBlocking { ImportDwcaUseCase(DwcaZipReader(), ObservationBulkLoader(dataSource), referential, 20_000).execute(ImportDwcaCommand(zip.toString())) }
       .fold({ error("import failed: ${it.message}") }, { it.counters })
     assertThat(counters.observationsInserted).isEqualTo(12_000L)
@@ -430,7 +430,7 @@ class DwcaImportIntegrationTest {
     assertThat(count("SELECT count(*) FROM observation_media")).isEqualTo(count)
   }
 
-  private fun quizZipBytes(name: String, occurrences: List<ByteArray>, medias: List<ByteArray>): Path {
+  private fun enrichmentZipBytes(name: String, occurrences: List<ByteArray>, medias: List<ByteArray>): Path {
     val zip = dir.resolve(name)
     ZipOutputStream(Files.newOutputStream(zip)).use { output ->
       output.putNextEntry(ZipEntry("occurrence.txt"))
@@ -457,7 +457,7 @@ class DwcaImportIntegrationTest {
     jdbc.update("INSERT INTO gbif_observation_dataset(dataset_key) VALUES (?) ON CONFLICT DO NOTHING", iNaturalist)
     jdbc.update("INSERT INTO observation(taxon_id,species_taxon_id,gbif_id,event_date,dataset_id) SELECT 'SP1','SP1',700,'2024-05-01',id FROM gbif_observation_dataset WHERE dataset_key = ?", iNaturalist)
     jdbc.update("INSERT INTO observation_media(observation_id,type,url,license_type) SELECT id,'STILL_IMAGE',u,'CC_BY' FROM observation, (VALUES ('https://bs.plantnet.org/700-1.jpg'),('https://bs.plantnet.org/700-2.jpg')) v(u) WHERE gbif_id = 700")
-    val zip = quizZipBytes(
+    val zip = enrichmentZipBytes(
       "bad-media.zip",
       listOf(inatOccurrence(700, "SP1").toByteArray()),
       listOf(corrupt(media(700, n = 1)), media(700, n = 3, creator = "Zoé").toByteArray()),
@@ -474,7 +474,7 @@ class DwcaImportIntegrationTest {
     jdbc.update("INSERT INTO gbif_observation_dataset(dataset_key) VALUES (?) ON CONFLICT DO NOTHING", iNaturalist)
     jdbc.update("INSERT INTO observation(taxon_id,species_taxon_id,gbif_id,event_date,dataset_id) SELECT 'SP1','SP1',701,'2020-01-01',id FROM gbif_observation_dataset WHERE dataset_key = ?", iNaturalist)
     jdbc.update("INSERT INTO observation_media(observation_id,type,url,license_type) SELECT id,'STILL_IMAGE','https://bs.plantnet.org/701-1.jpg','CC_BY' FROM observation WHERE gbif_id = 701")
-    val zip = quizZipBytes(
+    val zip = enrichmentZipBytes(
       "bad-occurrence.zip",
       listOf(corruptOccurrence(inatOccurrence(701, "SP1")), inatOccurrence(702, "SP1").toByteArray()),
       listOf(media(701).toByteArray(), media(702).toByteArray()),
@@ -488,7 +488,7 @@ class DwcaImportIntegrationTest {
 
   @Test
   fun `a forbidden media on an unreadable line is still denied`() {
-    val zip = quizZipBytes(
+    val zip = enrichmentZipBytes(
       "bad-forbidden.zip",
       listOf(inatOccurrence(703, "SP1").toByteArray()),
       listOf(corrupt(media(703, n = 1, license = "All rights reserved")), media(703, n = 2).toByteArray()),
@@ -499,8 +499,8 @@ class DwcaImportIntegrationTest {
   }
 
   @Test
-  fun `a quiz archive keeps a variety under its species and skips an invalid date or a non web media`() {
-    val zip = quizZip(
+  fun `an enrichment archive keeps a variety under its species and skips an invalid date or a non web media`() {
+    val zip = enrichmentZip(
       "filters.zip",
       listOf(
         inatOccurrence(801, "VAR1"),
@@ -515,11 +515,11 @@ class DwcaImportIntegrationTest {
   }
 
   @Test
-  fun `a quiz archive made with the GBIF backbone is reported as a taxonomy mismatch`() {
-    val zip = quizZip("backbone.zip", listOf(inatOccurrence(901, "3152705")), listOf(media(901)))
+  fun `an enrichment archive made with the GBIF backbone is reported as a taxonomy mismatch`() {
+    val zip = enrichmentZip("backbone.zip", listOf(inatOccurrence(901, "3152705")), listOf(media(901)))
     var message: String? = null
     importTaxonObservationsEnrichmentBatch(zip, listOf("SP1"), onFailure = { message = it })
-    assertThat(message).isEqualTo(QUIZ_ARCHIVE_TAXONOMY_MISMATCH)
+    assertThat(message).isEqualTo(ENRICHMENT_ARCHIVE_TAXONOMY_MISMATCH)
     assertThat(count("SELECT count(*) FROM observation WHERE gbif_id = 901")).isEqualTo(0L)
   }
 
@@ -537,7 +537,7 @@ class DwcaImportIntegrationTest {
   @Test
   fun `a truncated media line never removes the photo whose address it cut`() {
     storedPhotos(704, "https://bs.plantnet.org/704-1.jpg", "https://bs.plantnet.org/704-2.jpg")
-    val zip = quizZipBytes(
+    val zip = enrichmentZipBytes(
       "truncated.zip",
       listOf(inatOccurrence(704, "SP1").toByteArray()),
       listOf("704\tStillImage\timage/jpeg\thttps://bs.plantnet.org/70".toByteArray(), media(704, n = 2).toByteArray()),
@@ -549,7 +549,7 @@ class DwcaImportIntegrationTest {
   @Test
   fun `a prohibition is recorded even when the occurrence line itself is unreadable`() {
     storedPhotos(705, "https://bs.plantnet.org/705-1.jpg")
-    val zip = quizZipBytes(
+    val zip = enrichmentZipBytes(
       "bad-occurrence-forbidden.zip",
       listOf(corruptOccurrence(inatOccurrence(705, "SP1")), inatOccurrence(706, "SP1").toByteArray()),
       listOf(media(705, license = "All rights reserved").toByteArray(), media(706).toByteArray()),
@@ -561,7 +561,7 @@ class DwcaImportIntegrationTest {
 
   @Test
   fun `a quiz species whose Catalogue of Life id is all digits is imported`() {
-    val zip = quizZip("numeric.zip", listOf(inatOccurrence(902, "38228")), listOf(media(902)))
+    val zip = enrichmentZip("numeric.zip", listOf(inatOccurrence(902, "38228")), listOf(media(902)))
     importTaxonObservationsEnrichmentBatch(zip, listOf("38228"))
     assertThat(value("SELECT species_taxon_id FROM observation WHERE gbif_id = 902")).isEqualTo("38228")
   }
@@ -581,7 +581,7 @@ class DwcaImportIntegrationTest {
   @Test
   fun `a prohibition on an occurrence left out of the import is recorded and removes the stored photo`() {
     storedPhotos(802, "https://bs.plantnet.org/802-1.jpg")
-    val zip = quizZip(
+    val zip = enrichmentZip(
       "undated-forbidden.zip",
       listOf(inatOccurrence(802, "SP1").replace("2024-05-01T10:20:00", ""), inatOccurrence(803, "SP1")),
       listOf(media(802, license = "All rights reserved"), media(803)),
@@ -594,7 +594,7 @@ class DwcaImportIntegrationTest {
   @Test
   fun `a kept photo of a damaged occurrence still receives the credit of its readable line`() {
     storedPhotos(804, "https://bs.plantnet.org/804-1.jpg")
-    val zip = quizZipBytes(
+    val zip = enrichmentZipBytes(
       "kept-credit.zip",
       listOf(inatOccurrence(804, "SP1").toByteArray()),
       listOf(media(804, n = 1, rightsHolder = "Muséum").toByteArray(), corrupt(media(804, n = 2))),
@@ -607,7 +607,7 @@ class DwcaImportIntegrationTest {
   @Test
   fun `a media without its own licence inherits the prohibition of its occurrence`() {
     storedPhotos(805, "https://bs.plantnet.org/805-1.jpg")
-    val zip = quizZip(
+    val zip = enrichmentZip(
       "inherited-forbidden.zip",
       listOf(inatOccurrence(805, "SP1", license = "All rights reserved"), inatOccurrence(806, "SP1")),
       listOf(media(805, license = ""), media(806)),
@@ -627,7 +627,7 @@ class DwcaImportIntegrationTest {
     )
     jdbc.execute("CREATE TRIGGER quiz_write_failure BEFORE INSERT ON observation FOR EACH ROW EXECUTE FUNCTION quiz_write_failure()")
     val batch = try {
-      importTaxonObservationsEnrichmentBatch(quizZip("backoff.zip", listOf(inatOccurrence(807, "SP1")), listOf(media(807))), listOf("SP1", "SP2"))
+      importTaxonObservationsEnrichmentBatch(enrichmentZip("backoff.zip", listOf(inatOccurrence(807, "SP1")), listOf(media(807))), listOf("SP1", "SP2"))
     } finally {
       jdbc.execute("DROP TRIGGER quiz_write_failure ON observation")
       jdbc.execute("DROP FUNCTION quiz_write_failure()")
@@ -641,7 +641,7 @@ class DwcaImportIntegrationTest {
     listOf(false, true).forEach { quiz ->
       val id = if (quiz) 930L else 931L
       val occurrence = if (quiz) inatOccurrence(id, "SP1") else occurrence(id, "SP1") + "\tPRESENT"
-      val zip = quizZip(
+      val zip = enrichmentZip(
         "licenses-$quiz.zip",
         listOf(occurrence),
         listOf(media(id, n = 1, license = "CC BY-ND 4.0"), media(id, n = 2, license = "CC BY-NC-SA 4.0")),
@@ -651,7 +651,7 @@ class DwcaImportIntegrationTest {
         "WHERE o.gbif_id = ? AND m.license_type NOT IN ('NO_DERIVATIVES','ALL_RIGHTS_RESERVED')"
       assertThat(jdbc.queryForList(reusable, String::class.java, id)).isEqualTo(listOf("https://bs.plantnet.org/$id-2.jpg"))
       assertThat(count("SELECT count(*) FROM observation_media_permanent_denial WHERE gbif_id = ?", id)).isEqualTo(0L)
-      val later = quizZip("no-licence-$quiz.zip", listOf(occurrence), listOf(media(id, n = 1, license = "")))
+      val later = enrichmentZip("no-licence-$quiz.zip", listOf(occurrence), listOf(media(id, n = 1, license = "")))
       if (quiz) {
         jdbc.execute("TRUNCATE gbif_batch_species, species_enrichment, gbif_batch CASCADE")
         importTaxonObservationsEnrichmentBatch(later, listOf("SP1"))
@@ -670,12 +670,12 @@ class DwcaImportIntegrationTest {
       storedPhotos(id, url)
       val previousId = count("SELECT id FROM observation WHERE gbif_id = ?", id)
       val row = inatOccurrence(id, "SP1")
-      val zip = quizZip("recheck-$quiz.zip", listOf(row), listOf(media(id, license = "CC BY-NC-ND 4.0")))
+      val zip = enrichmentZip("recheck-$quiz.zip", listOf(row), listOf(media(id, license = "CC BY-NC-ND 4.0")))
       if (quiz) importTaxonObservationsEnrichmentBatch(zip, listOf("SP1")) else import(zip)
       assertThat(value("SELECT license_type FROM observation_media WHERE url = ?", url)).isEqualTo("NO_DERIVATIVES")
       assertThat(count("SELECT id FROM observation WHERE gbif_id = ?", id)).isEqualTo(previousId)
       assertThat(count("SELECT count(*) FROM observation_media_permanent_denial WHERE gbif_id = ?", id)).isEqualTo(0L)
-      val omitted = quizZip("omitted-$quiz.zip", listOf(row), listOf(media(id, license = ""), media(id, n = 2)))
+      val omitted = enrichmentZip("omitted-$quiz.zip", listOf(row), listOf(media(id, license = ""), media(id, n = 2)))
       if (quiz) {
         jdbc.execute("TRUNCATE gbif_batch_species, species_enrichment, gbif_batch CASCADE")
         importTaxonObservationsEnrichmentBatch(omitted, listOf("SP1"))
@@ -690,7 +690,7 @@ class DwcaImportIntegrationTest {
   fun `a damaged ND duplicate with a missing credit does not make the restriction permanent`() {
     val id = 934L
     val readableNd = media(id, license = "CC BY-ND 4.0", rightsHolder = "Credit")
-    val archive = quizZip(
+    val archive = enrichmentZip(
       "damaged-nd-credit.zip",
       listOf(inatOccurrence(id, "SP1")),
       listOf(readableNd, readableNd.substringBeforeLast('\t'), media(id, n = 2)),
@@ -703,7 +703,7 @@ class DwcaImportIntegrationTest {
   @Test
   fun `a detected occurrence in a GBIF download is imported`() {
     val id = 935L
-    val zip = quizZip("detected.zip", listOf(inatOccurrence(id, "SP1").substringBeforeLast('\t') + "\tDETECTED"), listOf(media(id)))
+    val zip = enrichmentZip("detected.zip", listOf(inatOccurrence(id, "SP1").substringBeforeLast('\t') + "\tDETECTED"), listOf(media(id)))
     importTaxonObservationsEnrichmentBatch(zip, listOf("SP1"))
     assertThat(photoUrls(id)).isEqualTo(listOf("https://bs.plantnet.org/$id-1.jpg"))
   }
@@ -712,11 +712,11 @@ class DwcaImportIntegrationTest {
   fun `repeated imports of a known dataset consume no dataset identifier`() {
     fun consumed() = count("SELECT pg_sequence_last_value(pg_get_serial_sequence('gbif_observation_dataset','id')::regclass)")
     import(archive())
-    importTaxonObservationsEnrichmentBatch(quizZip("first.zip", listOf(inatOccurrence(903, "SP1")), listOf(media(903))), listOf("SP1"))
+    importTaxonObservationsEnrichmentBatch(enrichmentZip("first.zip", listOf(inatOccurrence(903, "SP1")), listOf(media(903))), listOf("SP1"))
     val before = consumed()
     import(archive())
     jdbc.execute("TRUNCATE gbif_batch_species, species_enrichment, gbif_batch CASCADE")
-    importTaxonObservationsEnrichmentBatch(quizZip("second.zip", listOf(inatOccurrence(904, "SP1")), listOf(media(904))), listOf("SP1"))
+    importTaxonObservationsEnrichmentBatch(enrichmentZip("second.zip", listOf(inatOccurrence(904, "SP1")), listOf(media(904))), listOf("SP1"))
     assertThat(consumed()).isEqualTo(before)
   }
 

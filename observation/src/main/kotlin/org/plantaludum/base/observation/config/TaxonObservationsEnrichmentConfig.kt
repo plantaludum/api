@@ -21,7 +21,7 @@ import org.plantaludum.base.observation.application.port.out.TaxonResolutionPort
 import org.plantaludum.base.observation.application.workflows.AcceptTaxonObservationsEnrichmentUseCase
 import org.plantaludum.base.observation.application.workflows.ImportDwcaUseCase
 import org.plantaludum.base.observation.application.workflows.ImportTaxonObservationsEnrichmentDownloadUseCase
-import org.plantaludum.base.observation.application.workflows.FillQuizMediaUseCase
+import org.plantaludum.base.observation.application.workflows.FillTaxonObservationsEnrichmentUseCase
 import org.plantaludum.base.observation.application.workflows.PrepareTaxonObservationsEnrichmentDownloadUseCase
 import org.plantaludum.base.observation.application.workflows.ProcessTaxonObservationsEnrichmentDownloadUseCase
 import org.plantaludum.common.context.ModuleApiRegistry
@@ -99,7 +99,7 @@ internal class ObservationTaxonObservationsEnrichmentWorkersConfig {
             TaxonObservationsEnrichmentScheduler.Lane("batch", 5_000, remote),
             TaxonObservationsEnrichmentScheduler.Lane("archive", 5_000, importer),
             TaxonObservationsEnrichmentScheduler.Lane("archive-diagnostic", 5_000, RunTaxonObservationsEnrichment(importer::diagnoseNext)),
-            TaxonObservationsEnrichmentScheduler.Lane("fast", 1_000, FillQuizMediaUseCase(fastStore, occurrenceSearch, taxa) { key, species ->
+            TaxonObservationsEnrichmentScheduler.Lane("fast", 1_000, FillTaxonObservationsEnrichmentUseCase(fastStore, occurrenceSearch, taxa) { key, species ->
                 gbif.confirmSubspecies(client.checklistKey, key, species)
             }),
             TaxonObservationsEnrichmentScheduler.Lane("archive-retention", 300_000, RunTaxonObservationsEnrichment {

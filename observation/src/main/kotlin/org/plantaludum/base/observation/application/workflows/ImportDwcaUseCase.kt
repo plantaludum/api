@@ -14,7 +14,7 @@ import org.plantaludum.base.observation.application.port.out.DwcaOccurrenceRow
 import org.plantaludum.base.observation.application.port.out.DwcaSourcePort
 import org.plantaludum.base.observation.application.port.out.ObservationBulkLoadPort
 import org.plantaludum.base.observation.application.port.out.ObservationLoadSession
-import org.plantaludum.base.observation.application.port.out.QUIZ_ARCHIVE_TAXONOMY_MISMATCH
+import org.plantaludum.base.observation.application.port.out.ENRICHMENT_ARCHIVE_TAXONOMY_MISMATCH
 import org.plantaludum.base.observation.application.port.out.TaxonObservationsEnrichmentDwcaSourcePort
 import org.plantaludum.base.observation.application.port.out.StagedMedia
 import org.plantaludum.base.observation.application.port.out.StagedOccurrence
@@ -95,7 +95,7 @@ internal class ImportDwcaUseCase(
       either {
         var malformedRows = 0L
         val candidates = mutableMapOf<String, MutableSet<String>>()
-        uncompressed.readQuizOccurrences(verified) {
+        uncompressed.readEnrichmentOccurrences(verified) {
           when (it) {
             is DwcaLine.Malformed -> {
               malformedRows++
@@ -114,7 +114,7 @@ internal class ImportDwcaUseCase(
           true
         }.bind()
         var malformedMedia = 0L
-        uncompressed.readQuizMultimedia(verified) {
+        uncompressed.readEnrichmentMultimedia(verified) {
           if (it is DwcaLine.Malformed) {
             malformedMedia++
             rejectMedia(it, session)
@@ -138,7 +138,7 @@ internal class ImportDwcaUseCase(
           if (verifiedTaxon != null) taxonResolutionPort.ensureSubspecies(verifiedTaxon).bind()
         }
         // The frozen predicate names the checklist, and some Catalogue of Life ids are all digits.
-        checkTaxonomy(session, numericKeysAreBackbone = false) { ServerError(QUIZ_ARCHIVE_TAXONOMY_MISMATCH) }.bind()
+        checkTaxonomy(session, numericKeysAreBackbone = false) { ServerError(ENRICHMENT_ARCHIVE_TAXONOMY_MISMATCH) }.bind()
         resolveTaxa(session).bind()
         session.mergeTaxonObservationsEnrichmentBatch(lease, datasetKey, ACCEPTED_LICENSES, malformedRows, malformedMedia).bind()
       }
