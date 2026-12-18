@@ -1,6 +1,6 @@
 # Implementation Plan: PLANT-66 — Enrichir les taxons à la création d’un quiz
 
-**Feature** : `010-enrichir-taxons-quiz` · **Branche de travail** : `feat/plant-66-quiz-enrichment` · **Base API** : `e4199c4` · **Entrée** : [spec.md](spec.md), [clarify.md](clarify.md)
+**Feature** : `010-enrichir-observations-taxons` · **Branche de travail** : `feat/plant-66-quiz-enrichment` · **Base API** : `e4199c4` · **Entrée** : [spec.md](spec.md), [clarify.md](clarify.md)
 
 ## Résumé
 
@@ -35,7 +35,7 @@ Références : API 1.0.1, mobile 1.0.0, `AGENTS.md`, `.opencode/commands/speckit
 
 ## Structure de la feature
 
-`specs/010-enrichir-taxons-quiz/` : [recherche et preuves](research.md), [données et transitions](data-model.md), [contrat GBIF](contracts/gbif.md), [validation reproductible](quickstart.md). Les règles de reprise et la définition des compteurs sont centralisées dans le modèle.
+`specs/010-enrichir-observations-taxons/` : [recherche et preuves](research.md), [données et transitions](data-model.md), [contrat GBIF](contracts/gbif.md), [validation reproductible](quickstart.md). Les règles de reprise et la définition des compteurs sont centralisées dans le modèle.
 
 ### Carte des responsabilités futures
 
