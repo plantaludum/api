@@ -120,7 +120,8 @@ package "module observation : lots de téléchargement GBIF" #F8FAFC {
 
 package "tables voisines (hors système, en lecture ou écriture par l'enrichissement)" #F8FAFC {
   entity "observation" as observation #E5E7EB {
-    * id <<PK>>
+    * **id** <<PK>>
+    --
     * taxon_id : exact (espèce ou sous-espèce)
     species_taxon_id : espèce
     * gbif_id <<unique>>
@@ -137,7 +138,8 @@ package "tables voisines (hors système, en lecture ou écriture par l'enrichiss
     * dataset_key
   }
   entity "taxon" as taxon #E5E7EB {
-    * id : varchar <<PK>>  (clé CoL)
+    * **id** : varchar <<PK>>  (clé CoL)
+    --
     * rank, parent_id
   }
 }

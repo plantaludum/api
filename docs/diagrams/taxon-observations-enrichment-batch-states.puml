@@ -15,16 +15,16 @@ skinparam nodesep 35
 skinparam ranksep 45
 
 state "SUBMITTING" as SUBMITTING #FEF3C7
-state "UNCERTAIN\n<size:10>espèces réservées : aucune expiration\nne les libère</size>" as UNCERTAIN #FECACA
+state "UNCERTAIN\nespèces réservées : aucune expiration\nne les libère" as UNCERTAIN #FECACA
 state "POLLING" as POLLING
 state "SUSPENDED" as SUSPENDED #FED7AA
 state "READY_TO_SAVE" as READY
-state "IMPORTING" as IMPORTING
+state "IMPORTING\nreprise au dernier curseur,\n3 essais espacés 1, 5, 15 min" as IMPORTING
 state "DIAGNOSING" as DIAGNOSING
 state "DONE" as DONE #BBF7D0
 state "FAILED" as FAILED #E5E7EB
 state "ARCHIVE_HELD" as HELD #FED7AA
-state "QUOTA\n<size:10>espèces remises en attente,\nnouveau gel plus tard</size>" as QUOTA #E5E7EB
+state "QUOTA\nespèces remises en attente,\nnouveau gel plus tard" as QUOTA #E5E7EB
 
 
 [*] --> SUBMITTING : gel (espèces sous le seuil,\nhors garde, lot unique par compte)
@@ -51,7 +51,6 @@ SUSPENDED --> FAILED : GBIF répond, échec distant
 SUSPENDED --> POLLING : opérateur, si POLL_REFUSED_FINAL
 
 READY --> IMPORTING : un seul import à la fois
-IMPORTING --> IMPORTING : reprise au dernier curseur\n(3 reprises espacées 1, 5, 15 min)
 IMPORTING --> DIAGNOSING : espèces TAXON_UNVERIFIED
 IMPORTING --> DONE : toutes les espèces terminées
 IMPORTING --> HELD : plafond dépassé, empreinte ZIP ou projection\ndivergente, import en échec, une espèce FAILED
