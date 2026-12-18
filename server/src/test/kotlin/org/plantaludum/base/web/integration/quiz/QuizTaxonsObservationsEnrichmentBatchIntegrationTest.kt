@@ -61,10 +61,10 @@ class QuizTaxonsObservationsEnrichmentBatchIntegrationTest : BaseWebTest() {
                 zip.putNextEntry(ZipEntry("occurrence.txt"))
                 zip.write(
                     """
-                    gbifID	taxonKey	datasetKey	eventDate	occurrenceStatus	license	recordedBy
-                    48566001	BATCH4	50c9509d-22c7-4a22-a47d-8c48425ef4a7	2025-01-01	PRESENT	CC_BY_4_0	Fixture author
-                    48566001	BATCH4	50c9509d-22c7-4a22-a47d-8c48425ef4a7	2025-01-01	PRESENT	CC_BY_4_0	Fixture author
-                    48566002	BATCH5	50c9509d-22c7-4a22-a47d-8c48425ef4a7	not-a-date	PRESENT	CC_BY_4_0	Fixture author
+                    gbifID	taxonKey	datasetKey	eventDate	occurrenceStatus	license	recordedBy	basisOfRecord
+                    48566001	BATCH4	50c9509d-22c7-4a22-a47d-8c48425ef4a7	2025-01-01	PRESENT	CC_BY_4_0	Fixture author	HUMAN_OBSERVATION
+                    48566001	BATCH4	50c9509d-22c7-4a22-a47d-8c48425ef4a7	2025-01-01	PRESENT	CC_BY_4_0	Fixture author	HUMAN_OBSERVATION
+                    48566002	BATCH5	50c9509d-22c7-4a22-a47d-8c48425ef4a7	not-a-date	PRESENT	CC_BY_4_0	Fixture author	HUMAN_OBSERVATION
                     """.trimIndent().toByteArray(),
                 )
                 zip.closeEntry()
