@@ -1,0 +1,89 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="830" height="704" viewBox="0 0 830 704" role="img" aria-labelledby="t d">
+  <title id="t">Une demande, deux voies</title>
+  <desc id="d">Le quiz enregistre une intention, le module observation l'accepte et mesure chaque espèce. La voie rapide cherche quelques photos, la voie lot importe une archive GBIF commune. Les deux écrivent dans les mêmes tables d'observations.</desc>
+  <style>
+    text { font-family: -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; font-size: 14px; fill: #1f2937; }
+    .titre { font-size: 19px; font-weight: 700; }
+    .zone { font-size: 15px; font-weight: 700; }
+    .nom { font-size: 15px; font-weight: 600; }
+    .note { font-size: 13.5px; fill: #4b5563; }
+    .centre { text-anchor: middle; }
+    .fond { fill: #ffffff; stroke: #d1d5db; }
+    .quiz { fill: #dbeafe; stroke: #2563eb; stroke-width: 1.5; }
+    .obs { fill: #dcfce7; stroke: #15803d; stroke-width: 1.5; }
+    .gbif { fill: #ffedd5; stroke: #c2410c; stroke-width: 1.5; }
+    .voisin { fill: #e5e7eb; stroke: #6b7280; stroke-width: 1.5; }
+    .cadre { fill: #f8fafc; stroke: #cbd5e1; }
+    .lien { fill: none; stroke: #475569; stroke-width: 1.75; }
+    .logique { stroke-dasharray: 6 4; }
+  </style>
+  <defs>
+    <marker id="fleche" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 0 L10 5 L0 10 z" fill="#475569"/>
+    </marker>
+  </defs>
+  <rect class="fond" x=".5" y=".5" width="829" height="703" rx="10"/>
+  <text class="titre" x="24" y="35">Une demande, deux voies</text>
+
+  <!-- 1 à 3 : du quiz à la demande acceptée -->
+  <rect class="quiz" x="24" y="54" width="236" height="66" rx="8"/>
+  <text class="nom centre" x="142" y="82">1. Créer le quiz</text>
+  <text class="note centre" x="142" y="104">et noter l'intention d'enrichir</text>
+  <rect class="quiz" x="297" y="54" width="236" height="66" rx="8"/>
+  <text class="nom centre" x="415" y="82">2. Livrer l'intention</text>
+  <text class="note centre" x="415" y="104">jusqu'à l'accusé de réception</text>
+  <rect class="obs" x="570" y="54" width="236" height="66" rx="8"/>
+  <text class="nom centre" x="688" y="82">3. Accepter la demande</text>
+  <text class="note centre" x="688" y="104">une seule fois</text>
+  <path class="lien" d="M260 87 H295" marker-end="url(#fleche)"/>
+  <path class="lien" d="M533 87 H568" marker-end="url(#fleche)"/>
+  <path class="lien" d="M688 120 V154" marker-end="url(#fleche)"/>
+
+  <!-- 4 : la mesure -->
+  <rect class="obs" x="24" y="156" width="782" height="62" rx="8"/>
+  <text class="nom centre" x="415" y="182">4. Compter ce que la base contient déjà pour chaque espèce</text>
+  <text class="note centre" x="415" y="204">une espèce prend une voie, les deux ou aucune</text>
+  <path class="lien" d="M214 218 V270" marker-end="url(#fleche)"/>
+  <text x="228" y="249">moins de 20 photos</text>
+  <path class="lien" d="M616 218 V270" marker-end="url(#fleche)"/>
+  <text x="630" y="249">moins de 100 observations</text>
+
+  <!-- Voie rapide -->
+  <rect class="cadre" x="24" y="272" width="380" height="276" rx="10"/>
+  <text class="zone" x="44" y="300">Voie rapide</text>
+  <text class="note" x="44" y="321">quelques photos, page par page</text>
+  <rect class="gbif" x="44" y="336" width="340" height="46" rx="8"/>
+  <text class="centre" x="214" y="364">Lire une page de résultats GBIF</text>
+  <rect class="obs" x="44" y="410" width="340" height="46" rx="8"/>
+  <text class="centre" x="214" y="438">Écarter ce qui est inutilisable</text>
+  <rect class="obs" x="44" y="484" width="340" height="46" rx="8"/>
+  <text class="centre" x="214" y="512">Compléter jusqu'à 20 photos</text>
+  <path class="lien" d="M214 382 V408" marker-end="url(#fleche)"/>
+  <path class="lien" d="M214 456 V482" marker-end="url(#fleche)"/>
+
+  <!-- Voie lot -->
+  <rect class="cadre" x="426" y="272" width="380" height="276" rx="10"/>
+  <text class="zone" x="446" y="300">Voie lot</text>
+  <text class="note" x="446" y="321">le plus d'observations possible, plus tard</text>
+  <rect class="obs" x="446" y="336" width="340" height="46" rx="8"/>
+  <text class="centre" x="616" y="364">Grouper les espèces pendant 60 s</text>
+  <rect class="gbif" x="446" y="410" width="340" height="46" rx="8"/>
+  <text class="centre" x="616" y="438">GBIF prépare une archive commune</text>
+  <rect class="obs" x="446" y="484" width="340" height="46" rx="8"/>
+  <text class="centre" x="616" y="512">Importer l'archive, espèce par espèce</text>
+  <path class="lien" d="M616 382 V408" marker-end="url(#fleche)"/>
+  <path class="lien" d="M616 456 V482" marker-end="url(#fleche)"/>
+
+  <!-- Résultat commun -->
+  <path class="lien" d="M214 548 V584" marker-end="url(#fleche)"/>
+  <path class="lien" d="M616 548 V584" marker-end="url(#fleche)"/>
+  <rect class="voisin" x="24" y="586" width="782" height="58" rx="8"/>
+  <text class="nom centre" x="415" y="611">Observations et photos locales</text>
+  <text class="note centre" x="415" y="632">la réserve où les quiz prennent leurs images</text>
+
+  <!-- Légende -->
+  <rect class="quiz" x="24" y="667" width="18" height="14" rx="3"/><text class="note" x="50" y="679">module quiz</text>
+  <rect class="obs" x="160" y="667" width="18" height="14" rx="3"/><text class="note" x="186" y="679">module observation</text>
+  <rect class="gbif" x="340" y="667" width="18" height="14" rx="3"/><text class="note" x="366" y="679">GBIF</text>
+  <rect class="voisin" x="430" y="667" width="18" height="14" rx="3"/><text class="note" x="456" y="679">tables voisines</text>
+</svg>

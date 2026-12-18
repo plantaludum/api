@@ -1,0 +1,74 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="830" height="394" viewBox="0 0 830 394" role="img" aria-labelledby="t d">
+  <title id="t">La vie d'un lot, et où il peut s'arrêter</title>
+  <desc id="d">Chemin normal : SUBMITTING, POLLING, READY_TO_SAVE, IMPORTING, DONE. Incidents : UNCERTAIN et ARCHIVE_HELD peuvent demander un opérateur ; SUSPENDED et DIAGNOSING reprennent seuls. Fins sans archive : FAILED et QUOTA.</desc>
+  <style>
+    text { font-family: -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; font-size: 14px; fill: #1f2937; }
+    .titre { font-size: 19px; font-weight: 700; }
+    .zone { font-size: 15px; font-weight: 700; }
+    .nom { font-size: 15px; font-weight: 600; }
+    .note { font-size: 13.5px; fill: #4b5563; }
+    .centre { text-anchor: middle; }
+    .fond { fill: #ffffff; stroke: #d1d5db; }
+    .quiz { fill: #dbeafe; stroke: #2563eb; stroke-width: 1.5; }
+    .obs { fill: #dcfce7; stroke: #15803d; stroke-width: 1.5; }
+    .gbif { fill: #ffedd5; stroke: #c2410c; stroke-width: 1.5; }
+    .voisin { fill: #e5e7eb; stroke: #6b7280; stroke-width: 1.5; }
+    .cadre { fill: #f8fafc; stroke: #cbd5e1; }
+    .lien { fill: none; stroke: #475569; stroke-width: 1.75; }
+    .logique { stroke-dasharray: 6 4; }
+    .etat { font-size: 13.5px; font-weight: 700; text-anchor: middle; }
+    .sens { font-size: 13.5px; text-anchor: middle; }
+    .seul { fill: #ffffff; stroke: #15803d; stroke-width: 1.75; stroke-dasharray: 6 4; }
+    .humain { fill: #fee2e2; stroke: #b91c1c; stroke-width: 1.75; }
+  </style>
+  <defs>
+    <marker id="fleche" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 0 L10 5 L0 10 z" fill="#475569"/>
+    </marker>
+  </defs>
+  <rect class="fond" x=".5" y=".5" width="829" height="393" rx="10"/>
+  <text class="titre" x="24" y="35">La vie d'un lot, et où il peut s'arrêter</text>
+
+  <!-- Chemin normal -->
+  <rect class="obs" x="24" y="56" width="134" height="66" rx="8"/>
+  <text class="etat" x="91" y="84">SUBMITTING</text><text class="sens" x="91" y="106">envoi à GBIF</text>
+  <rect class="obs" x="186" y="56" width="134" height="66" rx="8"/>
+  <text class="etat" x="253" y="84">POLLING</text><text class="sens" x="253" y="106">GBIF prépare</text>
+  <rect class="obs" x="348" y="56" width="134" height="66" rx="8"/>
+  <text class="etat" x="415" y="84">READY_TO_SAVE</text><text class="sens" x="415" y="106">archive prête</text>
+  <rect class="obs" x="510" y="56" width="134" height="66" rx="8"/>
+  <text class="etat" x="577" y="84">IMPORTING</text><text class="sens" x="577" y="106">import en cours</text>
+  <rect class="obs" x="672" y="56" width="134" height="66" rx="8"/>
+  <text class="etat" x="739" y="84">DONE</text><text class="sens" x="739" y="106">terminé</text>
+  <path class="lien" d="M158 89 H184" marker-end="url(#fleche)"/>
+  <path class="lien" d="M320 89 H346" marker-end="url(#fleche)"/>
+  <path class="lien" d="M482 89 H508" marker-end="url(#fleche)"/>
+  <path class="lien" d="M644 89 H670" marker-end="url(#fleche)"/>
+
+  <!-- Incidents -->
+  <rect class="humain" x="24" y="188" width="134" height="66" rx="8"/>
+  <text class="etat" x="91" y="216">UNCERTAIN</text><text class="sens" x="91" y="238">envoi douteux</text>
+  <rect class="seul" x="240" y="188" width="134" height="66" rx="8"/>
+  <text class="etat" x="307" y="216">SUSPENDED</text><text class="sens" x="307" y="238">GBIF muet</text>
+  <rect class="humain" x="456" y="188" width="134" height="66" rx="8"/>
+  <text class="etat" x="523" y="216">ARCHIVE_HELD</text><text class="sens" x="523" y="238">import bloqué</text>
+  <rect class="seul" x="672" y="188" width="134" height="66" rx="8"/>
+  <text class="etat" x="739" y="216">DIAGNOSING</text><text class="sens" x="739" y="238">espèce vérifiée</text>
+  <path class="lien" d="M91 122 V186" marker-end="url(#fleche)"/>
+  <path class="lien" d="M158 221 H208 V124" marker-end="url(#fleche)"/>
+  <path class="lien" d="M280 124 V186" marker-start="url(#fleche)" marker-end="url(#fleche)"/>
+  <path class="lien" d="M550 122 V186" marker-end="url(#fleche)"/>
+  <path class="lien" d="M620 122 V221 H670" marker-end="url(#fleche)"/>
+  <path class="lien" d="M739 188 V124" marker-end="url(#fleche)"/>
+
+  <!-- Fins sans archive -->
+  <rect class="cadre" x="24" y="280" width="782" height="58" rx="8"/>
+  <text x="40" y="303"><tspan font-weight="700">Fins sans archive</tspan></text>
+  <text x="40" y="325"><tspan font-weight="700">FAILED</tspan> : refus ou échec chez GBIF</text>
+  <text x="420" y="325"><tspan font-weight="700">QUOTA</tspan> : trop de demandes, nouvel essai plus tard</text>
+
+  <!-- Légende -->
+  <rect class="obs" x="24" y="359" width="18" height="14" rx="3"/><text class="note" x="50" y="371">chemin normal</text>
+  <rect class="seul" x="172" y="359" width="18" height="14" rx="3"/><text class="note" x="198" y="371">détour, reprend seul</text>
+  <rect class="humain" x="362" y="359" width="18" height="14" rx="3"/><text class="note" x="388" y="371">arrêt, un opérateur doit parfois agir</text>
+</svg>

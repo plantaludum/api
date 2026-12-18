@@ -1,672 +1,459 @@
 # Enrichissement des observations de taxon
 
-Ce document explique comment Plantaludum ajoute des observations illustrées (photos GBIF) aux
-espèces d'un quiz qui en ont trop peu : ce qui déclenche le travail, le parcours d'une demande,
-les tables PostgreSQL qui le portent et les décisions de conception. Il s'adresse à un développeur
-qui découvre le projet. L'exploitation (activation, reprise d'un lot bloqué, requêtes SQL de
-l'opérateur) est dans [`enrichment.md`](enrichment.md) ; ici, on comprend.
+Un quiz Plantaludum montre des photos de plantes. Elles viennent d'observations de terrain copiées
+dans notre base depuis [GBIF](https://www.gbif.org), le catalogue mondial ouvert de la
+biodiversité. Pour une espèce commune, la base en contient des milliers. Pour une espèce rare, elle
+en a parfois trois, parfois aucune, et le quiz montre toujours les mêmes images.
 
-Le code, les changesets Liquibase (`quiz-9-enrichment-outbox`, `observation-9-quiz-enrichment`,
-`observation-10-dataset-id-int`) et `application.yml` font foi. Les raisons des choix viennent de
-la [spec](../specs/010-enrichir-observations-taxons/spec.md).
+L'enrichissement corrige cela : **quand un quiz est créé, il complète en arrière-plan les espèces
+pauvres en photos**. Le créateur du quiz n'attend rien, et une panne de GBIF ne peut pas empêcher un
+quiz d'être créé.
 
-## En bref
+## Vue d'ensemble
 
-- **Le problème.** Un quiz montre des photos d'espèces. Une espèce rare n'en a que quelques-unes,
-  voire aucune, dans le cache local d'observations.
-- **La réponse.** Quand un quiz est créé, ses espèces peu illustrées sont complétées depuis
-  [GBIF](https://www.gbif.org), sans que la création du quiz attende ni dépende de GBIF.
-- **Deux voies indépendantes.** Une voie *rapide* (GBIF Occurrence Search, quelques pages, vise 20
-  médias locaux par espèce) et une voie *lot* (GBIF Occurrence Download, une archive DwC-A
-  partagée par toutes les espèces en attente, vise une couverture large).
-- **Tout est durable.** Chaque étape écrit dans PostgreSQL ; un redémarrage reprend au dernier
-  point validé. Aucune file en mémoire.
-- **Pour déboguer.** Une espèce qui n'a rien reçu : voir
-  [Quand une espèce n'a rien reçu](#quand-une-espèce-na-rien-reçu).
+![Une demande passe par quatre étapes, puis par la voie rapide, la voie lot ou les deux](diagrams/taxon-observations-enrichment-flow.svg)
 
-Ne pas confondre avec l'autre mécanisme décrit dans [`enrichment.md`](enrichment.md) : le
-remplissage à la demande (recherche d'espèces, détail d'un quiz, CLI `./enrich`) passe par
-`RefreshTaxonMediaUseCase` et la table `taxon_media_refresh`. Les deux mécanismes alimentent les
-mêmes tables `observation` et `observation_media`, mais ne partagent aucune décision :
-l'enrichissement décrit ici ne lit ni n'écrit `taxon_media_refresh`.
+Chaque espèce du quiz est mesurée, puis suit une voie, les deux ou aucune :
 
-## Ce qui déclenche l'enrichissement
+- la **voie rapide** lit quelques pages de la recherche GBIF pour atteindre 20 photos ;
+- la **voie lot** demande à GBIF une archive complète, commune à plusieurs espèces. Elle rapporte
+  bien plus d'observations, mais GBIF met un temps variable à la préparer.
 
-Aujourd'hui, un seul déclencheur : **la création d'un quiz enregistré** (`trigger_type =
-QUIZ_CREATED`, `source_id` = identifiant du quiz). Rien ne se passe à la lecture, à l'aperçu d'une
-recherche ni à l'abandon d'un formulaire.
+Tout l'avancement est dans PostgreSQL, jamais seulement en mémoire. Après un redémarrage, le travail
+reprend donc au dernier point enregistré.
 
-Le point d'entrée est un contrat du module `observation-api`,
-`TaxonObservationsEnrichmentApi.accept(TaxonObservationsEnrichmentCommand)` :
+## Déclenchement et activation
 
-```kotlin
-TaxonObservationsEnrichmentCommand(sourceId, taxonIds, triggerType = "QUIZ_CREATED")
-```
+**La création d'un quiz est le seul déclencheur.** Consulter ou jouer un quiz n'en lance aucun.
+Seules les espèces sont traitées : un genre, une famille, une sous-espèce ou un identifiant inconnu
+placé dans un quiz est ignoré sans erreur. Aucune route de l'API n'indique l'avancement : il se lit
+dans les tables.
 
-La paire `(triggerType, sourceId)` est la clé d'idempotence ; `trigger_type` est un `varchar(32)`
-libre, sans contrainte de valeurs. Un nouveau déclencheur (par exemple un import ou une action
-d'administration) n'a donc pas besoin de nouvelle table : il choisit un `trigger_type`, un
-`source_id` stable et appelle `accept`, de préférence derrière une boîte d'envoi comme celle du
-quiz pour garantir que l'intention survit à un crash. Les routes de quiz n'exposent aucun statut
-d'enrichissement.
+Le travail est fait par des tâches de fond du serveur web, désactivées par défaut. Pour les
+démarrer, il faut `TAXON_OBSERVATIONS_ENRICHMENT_ENABLED=true`. Tant qu'elles sont arrêtées, les
+demandes s'accumulent et seront traitées à l'activation. Elles ne tournent jamais avec le profil
+Spring `cli`.
 
-Seules les **espèces** sont évaluées. Une clé qui n'est pas elle-même une espèce du référentiel
-(genre, famille, sous-espèce, clé inconnue) est ignorée sans erreur.
+La voie lot exige aussi un compte GBIF (`GBIF_USERNAME`, `GBIF_PASSWORD`). Sans compte, elle échoue
+avec le motif `ACCOUNT_MISSING`, mais la voie rapide fonctionne.
 
-## Les modules et l'activation
-
-| Module | Rôle |
-|---|---|
-| `quiz` | Écrit l'intention dans sa boîte d'envoi, dans la transaction du quiz, puis la livre. Ne connaît ni GBIF ni les tables d'observation. |
-| `observation` | Possède toute décision de couverture, la voie rapide, le lot, l'import et ses tables. |
-| `taxon` | Résout le rang d'une clé (`resolveObservationTaxa`) et crée une sous-espèce absente (`ensureColSubspecies`). |
-
-Les modules ne se lisent jamais l'un l'autre en SQL : le lien passe par le contrat
-`TaxonObservationsEnrichmentApi` (module `observation-api`) et par les identifiants Catalogue of
-Life, sans clé étrangère entre modules.
-
-Les travailleurs (livreur du quiz, voie rapide, lot, import, purge des archives) ne démarrent que
-dans le **serveur web** avec `TAXON_OBSERVATIONS_ENRICHMENT_ENABLED=true` (propriété
-`observation.taxon-observations-enrichment.enabled`, `false` par défaut), et jamais avec le profil
-`cli`. Désactivé, la création d'un quiz écrit quand même son intention dans la boîte d'envoi : elle
-attend, sans bail, jusqu'à l'activation. Le lot a aussi besoin d'un compte GBIF technique
-(`GBIF_USERNAME`, `GBIF_PASSWORD`) ; sans compte, les espèces en attente d'un lot sont closes
-en échec `ACCOUNT_MISSING`, mais la voie rapide, qui n'authentifie pas, continue de fonctionner.
+Ne confondez pas ce système avec le remplissage à la demande, qui cherche des images quand une
+recherche affiche une espèce sans photo. Il a son propre suivi (`taxon_media_refresh`), que
+l'enrichissement ne consulte jamais.
 
 ## Le parcours d'une demande
 
-### De la création du quiz à la mise en file
+Suivons un exemple, dont les chiffres sont inventés. Camille crée un quiz avec deux espèces :
 
-![Séquence de la création d'un quiz à la mise en file des espèces](diagrams/taxon-observations-enrichment-request-flow.svg)
+- la pâquerette : 2 400 observations et 3 100 photos en base ;
+- le roi des Alpes : 6 observations et 8 photos.
 
-Source : [`diagrams/taxon-observations-enrichment-request-flow.puml`](diagrams/taxon-observations-enrichment-request-flow.puml).
+### 1. Le quiz note son intention
 
-1. **Une transaction, deux lignes.** L'adaptateur JDBC du quiz insère le quiz *et* une ligne de
-   `quiz_taxons_observations_enrichment_outbox` (les `taxon_id` distincts du quiz). Aucun appel à
-   GBIF ni au module `observation` n'a lieu dans cette transaction : une panne des travailleurs ne
-   peut donc pas empêcher de créer un quiz.
-2. **Livraison au moins une fois.** Le livreur du quiz (une passe par seconde) prend un bail de
-   60 s sur une ligne due, le renouvelle toutes les 20 s et appelle `accept`. Sur échec, la ligne
-   revient après 5 s, 10 s, 20 s... plafonné à 5 min, avec un avertissement dès 5 échecs. Il
-   supprime la ligne seulement après l'acquittement.
-3. **Reçu.** `accept` regarde d'abord si le reçu `(QUIZ_CREATED, quiz_id)` existe. Sinon, il résout
-   les rangs hors transaction, ne garde que les espèces, puis ouvre une transaction qui insère le
-   reçu (`ON CONFLICT DO NOTHING`). Seule la livraison qui insère le reçu poursuit ; un rejeu,
-   même longtemps après, ne change rien.
-4. **Deux mesures par espèce**, comptées dans la même transaction, sur le cache local, tous
-   datasets confondus et sans limite de lecture :
-   - **O** : nombre d'observations distinctes qui portent au moins un média réutilisable ;
-   - **M** : nombre de médias réutilisables, comptés par couple (observation, URL).
+La transaction qui enregistre le quiz écrit aussi une ligne dans une **boîte d'envoi**, une table qui
+contient les demandes à transmettre. Le quiz et son intention existent donc ensemble ou pas du tout.
+À ce stade, ni GBIF ni le module `observation` n'ont été appelés.
 
-   Un média est *réutilisable* s'il est de type `STILL_IMAGE` et si sa licence n'est ni
-   `ALL_RIGHTS_RESERVED` ni `NO_DERIVATIVES`. Les anciennes lignes `UNKNOWN` comptent, selon la
-   politique de lecture du cache historique. Ces mesures sont recalculées à chaque décision :
-   aucune valeur n'est déduite d'un échantillon.
-5. **Deux décisions indépendantes** :
-   - `M < 20` : la voie rapide passe à `READY` (sauf si elle est déjà `READY` ou `RUNNING`) ;
-   - `O < 100` : l'espèce est *candidate au lot*, et reçoit `batch_waiting_since` si elle n'a pas
-     de lot actif et que la garde `batch_eligible_at` est échue.
-6. **Traçabilité.** Les espèces retenues sont inscrites dans `..._request_species`, avec
-   `awaiting_batch = true` tant qu'aucun lot ne les a prises, et dans `..._request_batch` si un
-   lot non terminé les contient déjà.
+### 2. L'intention est livrée, une fois ou plus
 
-Au seuil par défaut, `M < 20` implique presque toujours `O < 100` (candidature au lot), mais une
-candidature ne garantit pas une nouvelle demande à GBIF : la garde et le dernier recomptage au gel
-peuvent l'écarter. La garde ne bloque jamais la voie rapide.
+Une tâche du module `quiz` lit la boîte d'envoi et appelle le module `observation` par son contrat
+public, `TaxonObservationsEnrichmentApi.accept`. Elle n'efface la ligne qu'après un accusé de
+réception. En cas d'échec, elle recommence après 5 s, puis 10 s, 20 s, jusqu'à un délai maximal de
+5 minutes.
 
-### Les deux voies de travail
+### 3. La demande est acceptée une seule fois
 
-![Activité des deux voies : rapide et lot](diagrams/taxon-observations-enrichment-lanes.svg)
+Si le serveur s'arrête entre l'accusé et l'effacement, la même demande arrivera deux fois. Le module
+`observation` garde donc un **reçu** par demande. Si le reçu existe déjà, il répond « reçu » et ne
+refait rien. Le reçu et la mise en attente des espèces sont écrits dans la même transaction.
 
-Source : [`diagrams/taxon-observations-enrichment-lanes.puml`](diagrams/taxon-observations-enrichment-lanes.puml).
+### 4. Deux comptages choisissent les voies
 
-#### Voie rapide : GBIF Occurrence Search
+Pour chaque espèce, le module compte ce que la base contient déjà. Seules comptent les photos
+**réutilisables**, c'est-à-dire que leur licence permet d'afficher.
 
-Objectif : donner quelques images à l'espèce en quelques secondes, pendant que le lot, lui, met du
-temps. Cible **20 médias réutilisables** (`SpeciesCoverage.FAST_MEDIA_TARGET`, constante du code).
+| Question | Seuil | Si oui | Pâquerette | Roi des Alpes |
+|---|---|---|---|---|
+| Moins de 20 photos ? | fixe | voie rapide | non | oui (8) |
+| Moins de 100 observations avec photo ? | `observation-threshold` | voie lot | non | oui (6) |
 
-- Une seule espèce `RUNNING` pour tout le déploiement (index unique partiel), bail de 60 s,
-  renouvelé toutes les 20 s, et au moins **350 ms** entre deux GET, tous réplicas confondus
-  (`fast_last_get_at`, `fast_pace_until` en cas de `Retry-After`).
-- Une **page** par tour : `taxonKey`, `checklistKey`, `mediaType=StillImage`,
-  `occurrenceStatus=PRESENT`, `basisOfRecord=HUMAN_OBSERVATION`, trois licences d'occurrence
-  (`CC0_1_0`, `CC_BY_4_0`, `CC_BY_NC_4_0`), `limit = min(100, 100000 − offset)`. L'offset brut est
-  persisté (`fast_offset`) et plafonné à 100 000, limite de GBIF.
-- À l'écriture, sous verrou court par espèce : au plus `max(0, 20 − M)` **nouvelles** images, dans
-  l'ordre de la page ; jamais d'observation créée sans image ; sur conflit `gbif_id`, l'observation
-  existante est conservée et ses médias absents sont complétés. Puis recomptage et avance de
-  l'offset dans le même commit. Si le lot a écrit entre-temps (`batch_media_revision` a changé), la
-  page périmée est écartée.
-- Une réponse `DETECTED` est traitée comme `PRESENT` (voir [décisions](#décisions-structurantes)).
+La pâquerette n'a besoin de rien. Le roi des Alpes prend les deux voies.
 
-États de `species_enrichment.fast_state` :
+La voie lot a une condition de plus, le **délai de garde** : une espèce déjà traitée par un lot n'est
+pas redemandée avant 30 jours, ou 1 heure après un échec. Ensuite, c'est un nouveau quiz qui la
+redemande : rien ne repart tout seul. La voie rapide n'a pas de délai de garde.
 
-| État | Sens |
+### 5a. La voie rapide complète jusqu'à 20 photos
+
+La tâche lit une page de 100 résultats au plus, ajoute les photos qui manquent, puis recompte. S'il
+en manque encore, elle lit la page suivante. Elle traite une seule espèce à la fois, tous serveurs
+confondus, et espace ses recherches d'au moins 350 ms pour ménager GBIF.
+
+Elle s'arrête dans l'un de ces états, visibles dans `species_enrichment.fast_state` :
+
+| État | Pourquoi elle s'est arrêtée |
 |---|---|
-| `READY` | Une page reste à lire (initial, ou entre deux pages). |
-| `RUNNING` | Une instance tient le bail. |
-| `REACHED` | Au moins 20 médias réutilisables. |
-| `EXHAUSTED` | GBIF n'a plus de résultat pour cette espèce. |
-| `LIMITED` | Offset 100 000 atteint. |
-| `FAILED` | Erreur réseau, 429 ou écriture impossible : la voie s'arrête, sans relance. |
-| `NULL` | Jamais demandée (la mesure `M` était déjà ≥ 20). |
+| `REACHED` | L'espèce a au moins 20 photos. |
+| `EXHAUSTED` | GBIF n'a plus de résultat. |
+| `LIMITED` | La recherche GBIF ne va pas au-delà de 100 000 résultats. |
+| `FAILED` | Une lecture ou une écriture a échoué. Il n'y a pas de nouvel essai automatique. |
 
-Aucune relance automatique n'a lieu après `REACHED`, `EXHAUSTED`, `LIMITED` ou `FAILED` : seule la
-création d'un nouveau quiz contenant l'espèce, si elle reste sous 20 médias, la remet en `READY`.
-Le lot couvre de toute façon la même espèce.
+`READY` signifie « une page reste à lire » et `RUNNING` « en cours ». Après un arrêt, seul un nouveau
+quiz contenant l'espèce relance la voie, si elle a toujours moins de 20 photos.
 
-#### Voie lot : GBIF Occurrence Download
+*Le roi des Alpes reçoit 12 photos et passe à `REACHED`.*
 
-Objectif : couvrir largement plusieurs espèces à la fois avec **une seule** demande de
-téléchargement, citable par DOI.
+### 5b. La voie lot importe une archive complète
 
-1. **Fenêtre de regroupement de 60 s**, fixe, depuis la première espèce en attente : les espèces
-   de plusieurs quiz rapprochés partent ensemble.
-2. **Comptage** chez GBIF (hors transaction, 50 espèces par requête). Si le total dépasse le
-   plafond configuré ou si une requête dépasserait 99 990 espèces, le lot est partitionné avant
-   l'envoi en groupes disjoints, sans omission ni doublon. Une espèce seule au-delà du plafond finit
-   `OVERSIZE` : pas de POST, pas de boucle, voie rapide intacte.
-3. **Gel atomique**, sous verrou de coordination PostgreSQL : on retire les espèces devenues
-   complètes, déjà actives ou sous garde ; on crée `gbif_batch` (`SUBMITTING`) et ses
-   `gbif_batch_species` ; l'instant du gel définit l'instant logique de l'envoi. Ensemble vide : aucun
-   POST. Une espèce arrivée après le gel attend le lot suivant.
-4. **Un seul POST** par lot, jamais un second (voir [décisions](#décisions-structurantes)), avec au
-   plus un lot `SUBMITTING` ou `POLLING` par compte GBIF (index unique partiel).
-5. **Attente** (`POLLING`, une lecture toutes les 60 s), puis **téléchargement** du ZIP DwC-A dans
-   un répertoire privé, `.part` puis déplacement atomique, contrôle de taille et d'empreinte
-   SHA-256 (`READY_TO_SAVE`).
-6. **Import** (`IMPORTING`, un seul à la fois pour tout le déploiement) : l'archive est lue en
-   staging, chaque occurrence est rattachée à l'espèce du lot par le module `taxon`, puis fusionnée
-   par espèce, par `gbif_id` croissant, en blocs de 500, avec le curseur `last_gbif_id` validé dans
-   le même commit que le bloc. Une reprise recommence après le curseur.
-7. **Issue par espèce**, puis état final du lot.
+1. **Grouper.** Le système attend 60 s après la première espèce en attente. Les espèces de plusieurs
+   quiz partent ainsi ensemble.
+2. **Figer.** Il estime le volume auprès de GBIF, revérifie les conditions, puis fige la liste des
+   espèces : c'est le **lot**. Si le volume dépasse 3 millions de lignes, les espèces en trop
+   attendent le lot suivant. Une espèce qui dépasse ce plafond à elle seule est écartée
+   (`OVERSIZE`).
+3. **Demander.** Un seul appel `POST` demande l'archive. GBIF répond par une **clé**, qui permet
+   ensuite de suivre et de retélécharger l'archive sans la redemander.
+4. **Attendre.** L'état chez GBIF est lu toutes les 60 s jusqu'à ce que l'archive soit prête.
+5. **Importer.** L'archive est téléchargée, puis importée espèce par espèce, en blocs de
+   500 observations. Chaque bloc est enregistré avec sa position : après une coupure, l'import
+   reprend au bloc suivant. Les observations nouvelles sont ajoutées, celles déjà connues sont mises
+   à jour.
 
-Le lot importe **tout** ce que l'archive contient d'exploitable pour chaque espèce, au-delà de la
-cible : voir [la cible n'est pas un plafond](#la-cible-de-1-000-nest-pas-un-plafond).
+Chaque espèce reçoit ensuite son propre résultat (`gbif_batch_species.outcome`) :
 
-Issues par espèce (`gbif_batch_species.outcome`, recopiées dans `species_enrichment.batch_outcome`) :
-
-| Issue | Sens | Prochaine candidature (`batch_eligible_at`) |
+| Résultat | Sens | Délai de garde |
 |---|---|---|
-| `REACHED` | Import terminé, au moins une ligne importable, manque local nul. | 30 jours |
-| `PARTIAL` | Au moins une ligne importable mais manque local > 0 (`DEFICIT`) ; ou toutes déjà connues (`NO_NET_GAIN`). | 30 jours |
-| `EMPTY` | Zéro ligne importable : `NO_SOURCE` (rien chez GBIF) ou `ALL_REJECTED` (tout écarté par nos filtres). | 30 jours |
-| `FAILED` | Erreur technique, taxon distant introuvable, compte absent, refus, échec distant... | 1 heure |
-| `OVERSIZE` | Espèce seule au-delà du plafond de lignes (`LIMIT`). | 1 heure si écartée avant envoi |
+| `REACHED` | La base compte au moins 1 000 observations avec photo. | 30 jours |
+| `PARTIAL` | L'import est terminé, mais la base en compte moins de 1 000. | 30 jours |
+| `EMPTY` | Rien d'utilisable : GBIF n'a rien, ou tout a été écarté. | 30 jours |
+| `FAILED` | Erreur technique, refus de GBIF ou espèce inconnue de GBIF. | 1 heure (*) |
+| `OVERSIZE` | Trop de données pour une archive. | 1 heure (*) |
 
-Les 30 jours et 1 heure sont des constantes du code (`batch_eligible_at` est écrit à la fin de
-l'issue). Un lot `ARCHIVE_HELD` garde ses espèces réservées : ni l'expiration de la garde ni un
-nouveau quiz ne les libèrent.
+(*) Sauf si le lot est arrêté en `ARCHIVE_HELD` : il garde alors l'espèce, comme expliqué dans
+[La vie d'un lot](#la-vie-dun-lot).
 
-### États d'un lot
+*GBIF fournit 430 observations utilisables du roi des Alpes. La base en compte maintenant 430 : le
+résultat est `PARTIAL`, avec un manque de 570. C'est une fin normale, GBIF n'en a pas davantage.*
 
-![États de gbif_batch](diagrams/taxon-observations-enrichment-batch-states.svg)
+### Ce qui est accepté ou écarté
 
-Source : [`diagrams/taxon-observations-enrichment-batch-states.puml`](diagrams/taxon-observations-enrichment-batch-states.puml).
+Les deux voies demandent des observations humaines (`HUMAN_OBSERVATION`, donc ni herbier ni spécimen
+conservé), avec photo, sous licence CC0, CC BY ou CC BY-NC. Elles contrôlent ensuite chaque photo,
+car sa licence peut différer de celle de l'observation :
 
-| État | Sens | Qui le quitte |
-|---|---|---|
-| `SUBMITTING` | Gelé, POST en cours. Bail de 60 s. Seul état d'où part le POST, jamais ré-entré. | Le worker du lot. |
-| `UNCERTAIN` | Le POST a peut-être atteint GBIF, mais on n'a pas la clé. Espèces réservées. | Rapprochement ou opérateur. |
-| `POLLING` | Clé connue, GBIF prépare l'archive. | Le worker du lot. |
-| `SUSPENDED` | Clé connue, mais lecture impossible depuis 5 essais ou 24 h sans progrès. | Reprend seul. |
-| `READY_TO_SAVE` | Archive `SUCCEEDED` chez GBIF, à télécharger. | L'import. |
-| `IMPORTING` | Téléchargement et fusion en cours. | L'import. |
-| `DIAGNOSING` | Des espèces sans résultat sont vérifiées chez GBIF (`TAXON_UNVERIFIED`). | Le diagnostic. |
-| `DONE` | Terminé ; le worker relit les métadonnées tant que le DOI manque. | Terminal. |
-| `FAILED` | Échec sans archive à reprendre (compte absent, refus, échec distant). | Terminal. |
-| `ARCHIVE_HELD` | Archive connue mais bloquée (plafond, empreinte, import en échec, espèce en échec). | Opérateur. |
-| `QUOTA` | GBIF a refusé (420/429) : aucune demande créée. Les espèces repartent en attente. | Terminal (le lot est conservé en trace). |
+- CC0, CC BY, CC BY-NC, CC BY-SA et CC BY-NC-SA sont acceptées ;
+- une licence interdisant les modifications (clause ND) ou non reconnue est écartée ;
+- une photo « tous droits réservés » est écartée. Quand c'est l'archive qui l'indique, ou qu'elle
+  donne des droits contradictoires, la photo est aussi inscrite dans un registre d'interdictions
+  permanentes.
 
-Deux cas méritent d'être compris avant de lire un lot bloqué.
+Une observation n'est ajoutée que si au moins une de ses photos passe ces contrôles. Son statut peut
+être `PRESENT` ou `DETECTED` : GBIF emploie les deux pour une présence, et n'en garder qu'un
+écarterait des observations valides.
 
-**`SUSPENDED`** (reprise automatique, aucun POST). Après 5 lectures consécutives en échec ou 24 h
-sans changement de statut, le lot est suspendu mais conserve ses espèces et sa place de compte,
-car le téléchargement chez GBIF peut exister. La même clé est relue après 15, 30 puis 60 minutes
-(plafond), avec un jitter de 1 à 20 s et au moins `Retry-After`. Le délai est stocké
-(`next_action_at`, `attempts`), donc un redémarrage ne le remet pas à zéro. `gbif_batch.error`
-précise la cause (`POLL_UNAVAILABLE`, `POLL_STALLED`, `POLL_REFUSED`, `POLL_REFUSED_FINAL`) ; la
-conduite à tenir pour chacune est dans
-[`enrichment.md`](enrichment.md#lots-suspended--reprise-automatique).
+## Reprendre après un incident
 
-**`UNCERTAIN`** (jamais de second POST). Un timeout, un 5xx ambigu, une clé illisible, un bail
-perdu ou un redémarrage pendant `SUBMITTING` ne permettent pas de savoir si GBIF a créé la demande.
-Le worker rapproche alors le lot de l'historique GBIF du compte (fenêtre, format, checklist,
-prédicat normalisé) : une seule correspondance vérifiée rattache la clé existante. Zéro ou
-plusieurs correspondances, ou un historique indisponible, laissent le lot `UNCERTAIN`, car
-l'absence dans l'historique ne prouve pas l'absence de demande. Seul un opérateur, avec une preuve
-positive et la neutralisation des anciens émetteurs, peut libérer les espèces. Voir
-[`enrichment.md`](enrichment.md#soumission-uncertain) et
-[`enrichment.md`](enrichment.md#transitions-opérateur-hors-api).
+### La règle générale : des baux
 
-## Structure des tables
+Une tâche qui commence un travail prend un **bail** : elle inscrit sur la ligne un jeton et une
+échéance à 60 s, qu'elle repousse toutes les 20 s. Si le serveur s'arrête, le bail expire et un autre
+serveur reprend le travail. Une tâche dont le bail est perdu ne peut plus rien enregistrer.
 
-![Diagramme entité-relation des tables d'enrichissement](diagrams/taxon-observations-enrichment-tables.svg)
+| Arrêt pendant... | À la reprise |
+|---|---|
+| la livraison de l'intention | Elle est relivrée. Le reçu évite de faire le travail deux fois. |
+| une page de la voie rapide | La page est relue. Les photos déjà présentes ne sont pas dupliquées. |
+| l'attente de l'archive | La même clé est relue. |
+| l'import | L'archive est reprise après le dernier bloc enregistré. |
+| **l'envoi du `POST`** | **Pas de nouvel envoi** : le lot devient `UNCERTAIN`. |
 
-Source : [`diagrams/taxon-observations-enrichment-tables.puml`](diagrams/taxon-observations-enrichment-tables.puml).
+### La vie d'un lot
 
-Neuf tables portent le système : une dans le module `quiz` (bleu), huit dans le module
-`observation` (vert). Les tables voisines (gris) existent pour d'autres raisons et sont seulement
-lues ou complétées par l'enrichissement. Un trait plein est une clé étrangère ; un pointillé est un
-lien logique **sans** clé étrangère (c'est le cas de tous les liens entre modules et des
-identifiants Catalogue of Life).
+![États d'un lot : chemin normal, détours automatiques et arrêts](diagrams/taxon-observations-enrichment-batch.svg)
 
-| Table | Module | Une ligne, c'est... | Durée de vie |
-|---|---|---|---|
-| `quiz_taxons_observations_enrichment_outbox` | quiz | une intention de quiz pas encore confirmée | secondes, jusqu'à l'acquittement |
-| `taxon_observations_enrichment_request` | observation | un reçu de demande | permanente |
-| `taxon_observations_enrichment_request_species` | observation | une espèce visée par une demande | permanente |
-| `taxon_observations_enrichment_request_batch` | observation | le lot qui sert une espèce d'une demande | permanente (sauf lot `QUOTA`) |
-| `species_enrichment` | observation | l'état d'une espèce, pour chaque voie | permanente, réécrite sur place |
-| `taxon_observations_enrichment_fast_diagnostic` | observation | un compteur de statut ou de rejet vu par la voie rapide | jusqu'à la remise en file de l'espèce |
-| `gbif_batch` | observation | un téléchargement GBIF | permanente (l'archive ZIP, elle, est purgée) |
-| `gbif_batch_species` | observation | une espèce dans un lot | permanente (sauf lot `QUOTA`) |
-| `observation_media_permanent_denial` | observation | un média interdit à jamais | permanente |
+Le champ `gbif_batch.state` indique où en est le lot, et `gbif_batch.error` pourquoi il est arrêté.
+Dans tous les cas ci-dessous, ne relancez jamais la demande à la main chez GBIF.
 
-Dans toutes les fiches ci-dessous, « permanente » veut dire qu'**aucun code ne supprime la ligne** :
-les suppressions viennent des cascades de clés étrangères ou d'une intervention d'exploitation. Il
-n'existe pas de purge programmée de ces tables.
+**`SUSPENDED` : GBIF ne répond plus, ou n'avance plus.** Le lot y passe après 5 lectures échouées de
+suite ou 24 h sans progrès. La clé est connue, donc le système la relit seul après 15, 30, puis
+toutes les 60 minutes. **L'opérateur attend**, sauf si `error` vaut `POLL_REFUSED_FINAL` : GBIF a
+refusé la clé de façon répétée et les essais ont cessé. Il vérifie alors la clé, puis
+[reprend le lot](#reprendre-un-lot-dont-la-clé-est-connue). Pendant ce temps, aucun nouveau lot ne
+part pour ce compte GBIF.
 
-### `quiz_taxons_observations_enrichment_outbox` (quiz)
+**`UNCERTAIN` : le `POST` est parti, mais sa réponse est perdue.** GBIF a peut-être créé la demande.
+Le système n'envoie **jamais de second `POST`** : un doublon occuperait la capacité du compte. Il
+cherche plutôt la première demande dans l'historique du compte, toutes les 5 minutes environ. Une
+correspondance unique lui rend la clé et le lot continue. Sinon, les espèces restent réservées à ce
+lot, même si l'historique est vide : une absence ne prouve pas que GBIF n'a rien reçu. D'autres lots
+ne peuvent partir que si l'historique ne montre aucun téléchargement en cours.
 
-- **Rôle.** Boîte d'envoi : une ligne par quiz créé dont le module `observation` n'a pas encore
-  confirmé la réception. Colonnes : `quiz_id` (clé primaire, une intention par quiz),
-  `taxon_ids varchar(32)[]` (1 à 10 identifiants distincts), `created_at`, `next_attempt_at`,
-  `attempts`, `lease_token`/`lease_until` (jetons toujours posés ensemble).
-- **Pourquoi elle existe.** Le quiz et l'intention de l'enrichir doivent naître ensemble ou pas du
-  tout, sans que la création du quiz dépende d'un autre module ou de GBIF. Un écouteur après commit
-  perdrait des créations entre le commit et son exécution ; appeler `observation` dans la
-  transaction du quiz lierait la confirmation aux pannes de ce module.
-- **Qui écrit, qui lit.** `QuizPersistenceAdapter` insère (dans la transaction du quiz) ;
-  `QuizTaxonsObservationsEnrichmentOutboxAdapter` prend le bail, le renouvelle, reprogramme
-  (`attempts`, `next_attempt_at`) et supprime. Seul le livreur du quiz la lit.
-- **Durée de vie.** De la création du quiz à l'acquittement par `observation` : quelques secondes
-  en régime normal. Si les travailleurs sont désactivés, la ligne attend sans bail
-  (`attempts = 0`) ; si `accept` échoue, elle reste avec son délai croissant.
-- **Sans elle.** Ou bien une création de quiz perdue pour l'enrichissement lors d'un crash entre
-  commit et appel, ou bien une création de quiz qui échoue quand `observation` ou le stockage
-  d'enrichissement est en panne.
+**L'opérateur a deux issues** :
 
-### `taxon_observations_enrichment_request` (observation)
+- il retrouve la demande, vérifie qu'elle vient du même compte et n'appartient à aucun autre lot,
+  puis remet le lot en `POLLING` avec cette clé ;
+- il obtient de GBIF la **preuve** que rien n'a été créé, et s'assure qu'aucun ancien envoi n'est
+  encore en vol. Il peut alors clore le lot en `FAILED` et remettre ses espèces en attente. Il
+  consigne sa décision (`REARM_PROVEN_ABSENT`) et sa preuve dans les colonnes `operator_*`.
 
-- **Rôle.** Reçu durable de « cette demande a été acceptée ». Clé primaire
-  `(trigger_type, source_id)` ; colonne `accepted_at`.
-- **Pourquoi elle existe.** La livraison est « au moins une fois » : un crash entre l'acquittement
-  et la suppression de la ligne d'outbox provoque un rejeu, parfois très tard. Le reçu, inséré
-  `ON CONFLICT DO NOTHING` dans la même transaction que la mise en file, rend ce rejeu
-  inoffensif, même après expiration des gardes. Elle n'a pas de clé étrangère vers `quiz` : elle
-  sert aussi d'autres déclencheurs.
-- **Qui écrit, qui lit.** `TaxonObservationsEnrichmentRequestStoreAdapter.accept` écrit ;
-  `hasReceipt` lit.
-- **Durée de vie.** Permanente.
-- **Sans elle.** Chaque rejeu remettrait les espèces en file : une nouvelle page de voie rapide et
-  une nouvelle candidature au lot.
+Sans l'une de ces certitudes, le lot reste `UNCERTAIN`. La voie rapide continue pour ses espèces.
 
-### `taxon_observations_enrichment_request_species` (observation)
+**`ARCHIVE_HELD` : l'archive existe, mais l'import a échoué.** Le système a déjà essayé quatre fois,
+ou l'archive dépasse une limite ou ne correspond pas à l'attendu. Les espèces non importées restent
+réservées, sans limite de durée. **L'opérateur corrige la cause** (disque plein, limite de taille),
+puis [reprend le lot](#reprendre-un-lot-dont-la-clé-est-connue).
 
-- **Rôle.** Les espèces retenues par chaque demande. Clé `(trigger_type, source_id, species_id)` ;
-  `awaiting_batch` vaut `true` tant qu'aucun lot n'a pris l'espèce pour cette demande.
-- **Pourquoi elle existe.** Relier un quiz aux espèces effectivement évaluées (les non-espèces ont
-  été ignorées) et savoir quelles demandes attendent encore un lot, y compris quand un lot repart
-  en file après un refus de quota.
-- **Qui écrit, qui lit.** `RequestStoreAdapter` insère à l'acceptation (`awaiting_batch` =
-  l'espèce attend un lot) ; `TaxonObservationsEnrichmentBatchStoreAdapter` la met à `false` au gel et
-  à `true` sur `QUOTA`. Suppression en cascade avec la demande ou l'espèce.
-- **Durée de vie.** Permanente.
-- **Sans elle.** On ne saurait plus quelles espèces un quiz a réellement fait traiter, ni quelles
-  demandes sont encore en attente d'un téléchargement.
+**`FAILED` et `QUOTA` : rien à reprendre.** Après un `FAILED`, les espèces pourront être redemandées
+au bout d'une heure, par un nouveau quiz. Après un `QUOTA` (GBIF reçoit trop de demandes), elles
+repartent d'elles-mêmes dans un nouveau lot, après au moins 60 s.
 
-### `taxon_observations_enrichment_request_batch` (observation)
+`DIAGNOSING` ne demande aucune action : le système vérifie auprès de GBIF qu'une espèce absente de
+l'archive existe bien.
 
-- **Rôle.** Pour chaque (demande, espèce), le ou les lots qui la servent. Clé
-  `(trigger_type, source_id, species_id, batch_id)`, avec clés étrangères vers
-  `request_species` et `gbif_batch_species`.
-- **Pourquoi elle existe.** Une espèce déjà couverte par un lot actif n'est pas redemandée : la
-  demande qui l'a re-citée s'y rattache. Cette table relie donc un quiz à la clé et au DOI de
-  l'archive qui l'a servi, ce qui permet de citer la source.
-- **Qui écrit, qui lit.** `RequestStoreAdapter` (rattachement à un lot non terminé à
-  l'acceptation), `BatchStoreAdapter` (au gel). Suppression en cascade avec le membre de lot : un
-  lot `QUOTA` supprime ses membres, donc ces liens, et remet `awaiting_batch` à `true`.
-- **Durée de vie.** Permanente, sauf lot `QUOTA`.
-- **Sans elle.** Impossible de dire quel téléchargement a servi quel quiz.
+#### Reprendre un lot dont la clé est connue
 
-### `species_enrichment` (observation)
+Cette opération se fait en SQL, car aucune route de l'API ne la propose. L'opérateur :
 
-- **Rôle.** Une ligne par espèce déjà demandée, qui porte **l'état courant des deux voies**
-  côte à côte. Clé `species_id`.
-  - Voie rapide (`fast_*`) : `fast_state`, `fast_offset`, échéances (`fast_next_action_at`,
-    `fast_last_get_at`, `fast_pace_until`), bail, et médias au début, à la fin et ajoutés.
-  - Voie lot (`batch_*`) : `batch_waiting_since` (en attente d'un lot), `batch_estimate_after`
-    (comptage à reprendre), `batch_id` (lot actif), dernière issue (`batch_outcome`,
-    `batch_reason`, `batch_finished_at`), garde `batch_eligible_at`.
-  - `batch_media_revision` : compteur incrémenté à chaque écriture de média pour cette espèce.
-- **Pourquoi elle existe.** C'est le point de coordination par espèce : verrou de ligne pris dans
-  l'ordre des clés (pas d'interblocage), index unique partiel (une seule voie rapide `RUNNING`),
-  échéances persistées (cadence de 350 ms entre réplicas, reprise après redémarrage), garde de
-  30 jours ou 1 heure, et `batch_media_revision`, qui permet de jeter une page de voie rapide
-  calculée sur des médias devenus obsolètes.
-- **Qui écrit, qui lit.** `RequestStoreAdapter` (mise en file), `FastFillStoreAdapter` (`fast_*`),
-  `BatchStoreAdapter` et `TaxonObservationsEnrichmentDwcaMerger` (`batch_*`, issues).
-  `batch_media_revision` est incrémenté aussi par le chargeur de `./ingest` et par
-  `ObservationPersistenceAdapter`. Tous les travailleurs la lisent.
-- **Durée de vie.** Permanente, une ligne par espèce ; les colonnes sont réécrites, il n'y a pas
-  d'historique (l'historique vit dans `gbif_batch_species`).
-- **Sans elle.** Plus de garde (chaque quiz relancerait voie rapide et lot), plus d'exclusion
-  mutuelle ni de cadence entre réplicas, plus de reprise propre après redémarrage.
+1. redémarre les serveurs avec les tâches désactivées et vérifie qu'aucun bail n'est valide ;
+2. ouvre une transaction, prend le verrou `pg_advisory_xact_lock(661000)`, puis verrouille le lot et
+   ses espèces ;
+3. remet le lot en `POLLING` s'il était `SUSPENDED`, ou en `READY_TO_SAVE` s'il était `ARCHIVE_HELD`.
+   Il efface `error`, `finished_at` et le bail, remet `attempts` à zéro et les dates
+   `next_action_at` et `last_progress_at` à maintenant ;
+4. rouvre les seules espèces en échec encore rattachées au lot : `outcome`, `reason` et `finished_at`
+   à `NULL`, essais d'import à zéro ;
+5. inscrit `RESUME_KNOWN_KEY`, son nom, la raison et la date dans les colonnes `operator_*`, puis
+   valide et réactive les tâches.
 
-### `taxon_observations_enrichment_fast_diagnostic` (observation)
+Il conserve la clé, l'empreinte de l'archive et la position d'import, qui permettent de continuer sans
+nouvelle demande. Une exception : si une espèce retombe en `ARCHIVE_MISMATCH` parce que notre
+référentiel a changé depuis le premier essai, il efface aussi sa position (`last_gbif_id`), son
+empreinte (`projection_sha256`) et ses compteurs, pour la réimporter depuis le début.
 
-- **Rôle.** Par espèce, compteurs de ce que la voie rapide a reçu de GBIF. Clé
-  `(species_id, dimension, value)`, colonne `records`. `dimension = STATUS` : statut d'occurrence
-  brut reçu (y compris inconnu du SDK) ; `dimension = REJECT` : motif de rejet.
-- **Pourquoi elle existe.** Un essai réel avait importé zéro observation parce que GBIF écrivait
-  `DETECTED` là où on filtrait `PRESENT`, et rien ne permettait de le voir. Elle répond à : « la
-  voie rapide a-t-elle reçu des résultats, et pourquoi les a-t-elle écartés ? »
-- **Qui écrit, qui lit.** `FastFillStoreAdapter.apply` additionne ; `RequestStoreAdapter` la vide
-  quand l'espèce est remise en file (hors `READY`/`RUNNING`). Lue par l'opérateur.
-- **Durée de vie.** Jusqu'à la prochaine remise en file de la voie rapide pour cette espèce.
-- **Sans elle.** Une espèce sans média après la voie rapide serait indiagnosticable : pas de
-  résultat, tout rejeté, ou statut inattendu ?
+## Les tables
 
-### `gbif_batch` (observation)
+![Neuf tables d'enrichissement : le suivi des demandes, le suivi du travail et le registre des photos interdites](diagrams/taxon-observations-enrichment-tables.svg)
 
-- **Rôle.** Un téléchargement GBIF : instant du gel, sélection d'espèces (`species_ids`), empreinte
-  du filtre (`filter_sha256`), seuil et cible figés, compte GBIF (`account_slot`, empreinte SHA-256
-  du nom d'utilisateur), `state`, bail, `next_action_at`, `attempts`, `last_progress_at`, clé
-  (`download_key`, unique), statut distant, lien, taille, total annoncé, DOI, empreinte du ZIP,
-  `unattributed_count`, `error`, et les champs de décision d'opérateur (`operator_*`).
-- **Pourquoi elle existe.** C'est ce qui rend le POST unique et le système reprenable : la clé
-  connue permet de relire, retélécharger et réimporter sans redemander ; l'empreinte du filtre
-  permet de rapprocher un POST incertain ; les index uniques garantissent un seul lot
-  `SUBMITTING`/`POLLING` par compte et un seul `IMPORTING` ; le DOI rend l'archive citable, même
-  quand le ZIP a été supprimé.
-- **Qui écrit, qui lit.** `BatchStoreAdapter` (gel, bail, états), `Process…UseCase` (soumission,
-  interrogation), `Import…UseCase` et le fusionneur DwC-A (import, issues), et l'opérateur via le
-  SQL de [`enrichment.md`](enrichment.md#transitions-opérateur-hors-api).
-- **Durée de vie.** Permanente : c'est la trace d'audit des téléchargements. Les archives ZIP sont
-  purgées (au succès, 7 jours après un échec ou un blocage, 24 h pour un répertoire sans lot), pas
-  les lignes. Les lots `QUOTA` ne sont pas purgés non plus : surveiller leur nombre.
-- **Sans elle.** Un redémarrage ou un doute sur le POST aboutirait à une nouvelle demande, donc à
-  des doublons et à du quota consommé ; plus de citation de la source.
+Neuf tables portent le système. Celles de gauche répondent à « qui a demandé quoi ? », celles de
+droite à « où en est le travail ? ». Les modules ne lisent pas les tables les uns des autres, donc
+aucune clé étrangère ne relie `quiz` à `observation`. Un trait marqué 1 et n relie une ligne à
+plusieurs. « Permanente » signifie qu'aucune tâche ne supprime les lignes.
 
-### `gbif_batch_species` (observation)
+### Suivre la demande
 
-- **Rôle.** Une espèce au sein d'un lot. Clé `(batch_id, species_id)` ; compteurs
-  `initial_observations`, `source_count`, `importable_count`, `added_count`, `written_media` ;
-  curseur `last_gbif_id` ; `projection_sha256` ; résultat (`final_observations`, `deficit`,
-  `outcome`, `reason`, `finished_at`) ; reprises d'import ; `raw_status_counts` et
-  `rejection_counts` (`jsonb`, statuts bruts reçus et motifs de rejet comptés à l'import).
-- **Pourquoi elle existe.** La cible et l'issue sont évaluées **par espèce**, pas par lot : un
-  échec ou un déficit ne frappe qu'une espèce. Elle porte le curseur de reprise, une empreinte pour
-  refuser une reprise sur une archive ou une projection qui a changé, et le diagnostic de rejet. Un
-  index unique partiel garantit qu'une espèce n'est membre que d'un lot non terminé.
-- **Qui écrit, qui lit.** Le gel insère ; le fusionneur DwC-A met à jour compteurs, curseur et
-  issue ; `BatchStoreAdapter` termine ou suspend les membres ; l'opérateur la lit.
-- **Durée de vie.** Permanente, sauf pour un lot `QUOTA`, dont les membres sont supprimés
-  (les espèces repartent en attente avec leur instant d'origine).
-- **Sans elle.** Une seule issue pour tout le lot, pas de reprise au curseur, pas de réponse à
-  « pourquoi cette espèce a-t-elle peu reçu ? ».
+#### `quiz_taxons_observations_enrichment_outbox`
 
-### `observation_media_permanent_denial` (observation)
+La boîte d'envoi du module `quiz` : une ligne par quiz dont la demande n'est pas encore livrée.
 
-- **Rôle.** Les couples `(gbif_id, url)` de médias refusés **définitivement** : droits réservés ou
-  contradiction de droits entre l'occurrence et le média. Clé `(gbif_id, url)`.
-- **Pourquoi elle existe.** Un média interdit ne doit jamais revenir par un autre écrivain (voie
-  rapide, lot, `./ingest`) ou par une page ultérieure, même quand l'occurrence n'a aucune ligne
-  `observation` locale pour porter l'interdiction.
-- **Qui écrit, qui lit.** Le fusionneur DwC-A et `ObservationBulkLoader` (`./ingest`) écrivent. Ces
-  deux écrivains, la voie rapide et `ObservationPersistenceAdapter` la lisent, sous le même verrou
-  par `gbif_id` (256 groupes).
-- **Durée de vie.** Permanente. La lever demande un `DELETE` d'exploitation ciblé sur
-  `(gbif_id, url)`.
-- **Sans elle.** Un média déjà refusé serait republié à la prochaine lecture de l'archive ou de la
-  page ; un ancien binaire pourrait aussi le republier après un retour arrière.
+- **Utilité** : créer un quiz sans dépendre du module `observation` ni de GBIF.
+- **Écrite** à la création du quiz, **lue** par la tâche de livraison.
+- **Durée de vie** : quelques secondes, ou jusqu'à l'activation des tâches.
+- **Sans elle** : un arrêt juste après la création d'un quiz ferait perdre sa demande.
 
-### Tables voisines
+#### `taxon_observations_enrichment_request`
 
-| Table | Module | Lien avec l'enrichissement |
-|---|---|---|
-| `observation` | observation | Reçoit les occurrences. `taxon_id` = taxon exact (espèce ou sous-espèce), `species_taxon_id` = espèce, `gbif_id` unique, `dataset_id`. Source de la mesure **O**. |
-| `observation_media` | observation | Reçoit les photos. `license_type` distingue `NO_DERIVATIVES`. Source de la mesure **M**. |
-| `gbif_observation_dataset` | observation | Dictionnaire des datasets GBIF ; `id` est un `integer` depuis `observation-10-dataset-id-int`, car toute `HUMAN_OBSERVATION` de tout dataset est acceptée. |
-| `taxon` | taxon | Référentiel Catalogue of Life. Sert à résoudre le rang d'une clé ; reçoit les sous-espèces créées. Aucun lien par clé étrangère. |
-| `quiz_species` | quiz | Source des `taxon_ids` copiés dans l'outbox à la création. |
-| `taxon_media_refresh` | observation | Garde de l'**autre** mécanisme (remplissage à la demande). Ne sert jamais à décider du lot ni de la voie rapide. |
+Le reçu d'une demande, identifiée par `trigger_type` (`QUIZ_CREATED`) et `source_id` (le quiz).
+Un futur déclencheur utiliserait son propre `trigger_type`, sans nouvelle table.
 
-## Décisions structurantes
+- **Utilité** : reconnaître une demande livrée deux fois, même longtemps après.
+- **Écrite** et **lue** à l'acceptation.
+- **Durée de vie** : permanente.
+- **Sans elle** : chaque relivraison relancerait du travail.
 
-Il n'existe pas de dossier d'ADR dans ce dépôt : les décisions sont consignées ici, avec leurs
-raisons. Elles viennent de la [spec](../specs/010-enrichir-observations-taxons/spec.md) et de ses
-documents de recherche et de modèle.
+#### `taxon_observations_enrichment_request_species`
 
-### Deux voies plutôt qu'une
+Les espèces d'une demande, même celles qui n'avaient besoin de rien. `awaiting_batch` indique celles
+qui attendent encore un lot.
 
-*Décision.* Voie rapide (Occurrence Search) **et** voie lot (Occurrence Download), avec des états
-séparés dans `species_enrichment`.
+- **Utilité** : relier un quiz aux espèces réellement évaluées.
+- **Écrite** à l'acceptation, **lue** et mise à jour quand un lot est figé ou refusé pour quota.
+- **Durée de vie** : permanente.
+- **Sans elle** : impossible de savoir quels quiz attendent une espèce.
 
-*Pourquoi.* Search répond tout de suite, mais ne lit que de petites pages espacées de 350 ms avec un
-offset plafonné à 100 000 : bon pour donner une vingtaine d'images à un quiz qu'on vient de créer,
-mauvais pour une couverture large. Download couvre tout, avec un DOI citable, mais il est
-asynchrone (de quelques minutes à plus longtemps), authentifié et soumis à des quotas. Chacune a
-donc un objectif et une mesure distincts (`M < 20` pour la rapide, `O < 100` pour le lot). Elles
-ne se bloquent pas : un circuit ouvert, une garde ou une réservation `UNCERTAIN` d'une voie
-n'arrête pas l'autre.
+#### `taxon_observations_enrichment_request_batch`
 
-### Regrouper les demandes en lots
+Le lien entre une espèce demandée et son lot. Si l'espèce est déjà dans un lot en cours, un nouveau
+quiz s'y rattache au lieu de provoquer un autre téléchargement.
 
-*Décision.* Un téléchargement **mutualisé** entre les quiz d'une même fenêtre de 60 s, au lieu d'un
-téléchargement par espèce ou par quiz.
+- **Utilité** : retrouver l'archive, donc la source à citer, derrière un quiz.
+- **Écrite** à l'acceptation ou quand le lot est figé, **lue** après un refus pour quota et au
+  diagnostic.
+- **Durée de vie** : permanente, sauf si le lot finit en `QUOTA`.
+- **Sans elle** : on ne saurait plus quel téléchargement a servi quel quiz.
 
-*Pourquoi.* GBIF limite les demandes simultanées par compte (la recherche de la spec relève 3
-demandes incomplètes par compte, et le refus 420/429 existe). Un téléchargement par espèce ferait
-jusqu'à 10 demandes et 10 DOI par quiz. Le regroupement réduit les demandes et les DOI ; la cible
-reste évaluée **par espèce**. Un lot n'est partitionné que par nécessité technique (volume, nombre
-de paramètres), jamais pour imposer un quota par espèce. Contrepartie : un échec commun (compte,
-archive) frappe les membres non terminés d'un même lot.
+### Suivre le travail
 
-### Jamais de second POST quand l'issue est incertaine
+#### `species_enrichment`
 
-*Décision.* Le POST est émis une seule fois, depuis `SUBMITTING`, état qu'on ne ré-entre jamais.
-Tout doute (timeout, 5xx, clé illisible, bail perdu, redémarrage) mène à `UNCERTAIN`.
+L'état actuel d'une espèce : une seule ligne pour la voie rapide (`fast_*`) et la voie lot
+(`batch_*`). C'est la première table à consulter.
 
-*Pourquoi.* Entre l'envoi du POST et la mémorisation de la clé, il existe une fenêtre
-irréductible : aucune garantie « exactement une fois » n'est possible sur le réseau. Un second POST
-risquerait de créer un doublon, qui consomme du quota et occupe la place du compte. On rapproche
-donc le lot de l'historique GBIF ; une seule correspondance vérifiée rattache la clé. L'absence de
-résultat ne prouve pas l'absence de demande, donc elle ne libère jamais les espèces. Un nouvel envoi
-est une décision d'opérateur, tracée (`operator_*`) et soumise à une preuve positive.
+- **Utilité** : coordonner les serveurs. Elle porte le bail de la voie rapide et le délai de garde
+  (`batch_eligible_at`). Le compteur `batch_media_revision` avertit la voie rapide qu'un autre import
+  a changé les photos pendant sa recherche ; elle relit alors la page.
+- **Écrite** et **lue** par l'acceptation, les deux voies et les autres imports d'observations.
+- **Durée de vie** : permanente, réécrite sur place. L'historique est dans `gbif_batch_species`.
+- **Sans elle** : chaque quiz redemanderait tout, et deux serveurs pourraient traiter la même espèce.
 
-### Les sous-espèces sont rattachées à leur espèce
+#### `taxon_observations_enrichment_fast_diagnostic`
 
-*Décision.* L'unité de couverture est l'**espèce**. Une observation GBIF classée à une sous-espèce
-porte la sous-espèce dans `observation.taxon_id` et l'espèce dans `observation.species_taxon_id` ;
-les mesures O et M regroupent les deux.
+Les compteurs de la voie rapide par espèce : statuts reçus (`STATUS`) et motifs de rejet (`REJECT`).
 
-*Pourquoi.* Les quiz désignent des espèces, mais GBIF classe souvent une photo plus finement. Pour
-que l'espèce recueille ces photos, une sous-espèce Catalogue of Life absente du référentiel local
-est créée par `TaxonApi.ensureColSubspecies` (rang `subspecies`, parent = l'espèce, classification
-copiée du parent, insertion idempotente `ON CONFLICT DO NOTHING`, sûre en concurrence), après
-confirmation de GBIF. Un rattachement contradictoire (`TAXON_CONFLICT`) ou non confirmé
-(`TAXON_NOT_CONFIRMED`) est rejeté et compté. À l'inverse, une clé de sous-espèce placée
-directement dans un quiz n'est pas évaluée : seules les espèces le sont.
+- **Utilité** : distinguer « GBIF n'a rien » de « nous avons tout écarté ».
+- **Écrite** par la voie rapide, **lue** au diagnostic.
+- **Durée de vie** : jusqu'à la prochaine relance de la voie rapide pour l'espèce.
+- **Sans elle** : une espèce restée sans photo serait inexpliquée.
 
-### Tous les datasets `HUMAN_OBSERVATION`, au prix de la qualité Research-grade
+#### `gbif_batch`
 
-*Décision.* Les lots demandent toute occurrence `HUMAN_OBSERVATION` de n'importe quel dataset GBIF,
-et non plus le seul dataset *iNaturalist Research-grade Observations*. La voie rapide, elle, n'a
-jamais eu de restriction de dataset. Les lots déjà gelés sous l'ancien prédicat restent reconnus.
+Un lot, donc un téléchargement GBIF : état, clé (`download_key`), DOI à citer, empreinte de
+l'archive, dernière erreur et décisions d'opérateur.
 
-*Pourquoi, et ce que l'on perd.* Le filtre de dataset limitait la source d'images ; la spec
-(FR-021) le lève pour élargir ce que l'on peut importer pour les espèces peu documentées. On perd
-la garantie portée par ce dataset : ses occurrences sont des observations iNaturalist *Research-grade*,
-dont l'identification a été confirmée par la communauté. Avec le filtre élargi, l'identification
-d'une photo dépend du dataset d'origine et n'est plus garantie « Research-grade ». On garde ce qui
-reste vérifiable : `basisOfRecord = HUMAN_OBSERVATION` (pas de planche d'herbier ni de spécimen
-conservé), une licence acceptée, et la provenance (`observation.dataset_id` vers
-`gbif_observation_dataset`, d'où l'élargissement de ce `id` en `integer`). La spec ne documente pas
-d'autre motif ; si la qualité d'identification devient un sujet, c'est ce filtre qu'il faut
-rétablir.
+- **Utilité** : ne demander l'archive qu'une fois et pouvoir y revenir. Des index uniques
+  garantissent un seul lot en envoi ou en attente par compte, et un seul import à la fois.
+- **Écrite** et **lue** par la voie lot, et par l'opérateur en cas d'arrêt.
+- **Durée de vie** : permanente. Seul le ZIP est effacé, après un import réussi ou 7 jours après un
+  échec.
+- **Sans elle** : un redémarrage provoquerait une seconde demande, et la source serait perdue.
 
-### `DETECTED` et `PRESENT` valent tous deux « présent »
+#### `gbif_batch_species`
 
-*Décision.* Les deux valeurs d'`occurrenceStatus` sont une présence, dans l'import des lots comme
-dans la voie rapide.
+Une espèce dans un lot : lignes reçues et ajoutées, position de l'import (`last_gbif_id`), résultat,
+manque (`deficit`) et motifs de rejet.
 
-*Pourquoi.* Lors du premier essai réel, GBIF écrivait `DETECTED` là où le prédicat demandait
-`PRESENT`, et zéro observation a été importée. Le prédicat de téléchargement reste `PRESENT` ;
-l'écho de l'historique GBIF est normalisé (`DETECTED` lu comme `PRESENT`) pour que le
-rapprochement d'un lot `UNCERTAIN` reconnaisse sa propre demande. Le statut brut reçu est conservé
-(`raw_status_counts`, `fast_diagnostic`), même inconnu du SDK, et chaque rejet est compté par
-motif et par espèce.
+- **Utilité** : juger et reprendre chaque espèce séparément. L'échec de l'une n'annule pas l'import
+  des autres.
+- **Écrite** quand le lot est figé puis pendant l'import, **lue** par l'import et au diagnostic.
+- **Durée de vie** : permanente, sauf si le lot finit en `QUOTA`.
+- **Sans elle** : une coupure obligerait à réimporter toute l'archive.
 
-### La cible de 1 000 n'est pas un plafond
+### Protéger les droits
 
-*Décision.* Deux seuils distincts, configurables sous `observation.taxon-observations-enrichment` :
-`observation-threshold` (100) décide **si** une espèce candidate au lot, `observation-target`
-(1 000) mesure le **manque** local. Elle ne limite rien.
+#### `observation_media_permanent_denial`
 
-*Vérification dans le code.* `observation-target` ne sert qu'à calculer
-`deficit = max(0, cible − O_final)` après l'import (`SpeciesCoverage.deficit`, utilisé par le
-fusionneur DwC-A et par le diagnostic). Rien ne tronque l'import à la cible : le lot importe tout
-l'exploitable de l'archive, y compris au-delà de 1 000 observations pour une espèce, et le
-plafond de lignes (`max-archive-records`, 3 000 000) borne l'archive entière, pas une espèce.
-Conséquences : une espèce pour laquelle GBIF n'a que 300 observations utilisables finit `PARTIAL`
-avec un manque de 700, sans erreur ; elle n'est pas redemandée avant 30 jours. Et `REACHED` veut
-dire « import terminé et manque nul », pas « 1 000 lignes ajoutées » : un autre flux peut avoir
-rempli le compteur local, ce que lit la couverture, pas l'issue.
+Le registre des photos interdites, identifiées par `gbif_id` et `url`.
 
-### Intention durable, livraison au moins une fois, reçu idempotent
+- **Utilité** : empêcher une photo refusée de revenir par un autre chemin, même si son observation
+  n'est pas en base.
+- **Écrite** par la voie lot et l'import en masse du projet, **lue** par tout ce qui enregistre des
+  photos, voie rapide comprise.
+- **Durée de vie** : permanente. Lever une interdiction demande un `DELETE` ciblé.
+- **Sans elle** : la prochaine lecture de GBIF pourrait republier une photo interdite.
 
-*Décision.* Le quiz écrit une intention dans sa transaction ; un livreur la transmet au moins une
-fois ; un reçu côté `observation` neutralise les rejeux. Un acquittement signifie « enregistré
-durablement », jamais « importé ».
+### Les tables voisines
 
-*Pourquoi.* La création d'un quiz ne doit dépendre ni de GBIF ni d'un autre module, et ne doit
-perdre aucune intention. Un broker ou une file générique n'ont pas été retenus ; le coût accepté est
-une petite écriture locale supplémentaire.
+Elles existent pour d'autres usages ; l'enrichissement les lit ou les complète.
 
-### Concurrence et reprise par baux
+| Table | Rôle ici |
+|---|---|
+| `observation`, `observation_media` | Le résultat : observations et photos. Elles servent aussi aux comptages. |
+| `gbif_observation_dataset` | Les jeux de données GBIF d'où viennent les observations. |
+| `taxon` (module `taxon`) | Dit si un identifiant est une espèce. Reçoit les sous-espèces manquantes. |
 
-*Décision.* Chaque travail verrouillé porte un jeton de bail aléatoire (60 s, renouvelé toutes les
-20 s), pris par transaction courte `FOR UPDATE SKIP LOCKED` ; chaque transaction qui applique un
-résultat revérifie le jeton et la validité sous verrou. Les verrous sont pris dans un ordre
-constant (coordination du lot, ligne du lot, lignes d'espèces par clé) et jamais maintenus pendant
-un appel HTTP, une attente ou une décompression. Après expiration d'un bail, un autre réplica
-reprend ; `SUBMITTING` est l'exception (il mène à `UNCERTAIN`, voir plus haut).
+## Les décisions à connaître
+
+**Deux voies plutôt qu'une.** La recherche GBIF répond tout de suite, mais par petites pages. Le
+téléchargement couvre tout et fournit un DOI citable, mais il est lent et limité par compte. Chaque
+voie a donc son objectif et son état, et l'arrêt de l'une ne bloque pas l'autre.
+
+**Une archive pour plusieurs quiz.** Une archive par espèce pourrait demander dix téléchargements
+pour un seul quiz. Le regroupement ménage la limite du compte. En contrepartie, une panne de
+l'archive touche toutes les espèces du lot qui ne sont pas encore importées.
+
+**La cible de 1 000 n'est pas un plafond.** `observation-target` sert seulement à calculer le manque
+après l'import : 1 000 moins les observations avec photo présentes en base. L'import prend tout ce
+qui est utilisable dans l'archive, même au-delà. Un manque ne relance rien à lui seul.
+
+**Les sous-espèces comptent pour leur espèce.** GBIF classe souvent une photo à la sous-espèce, alors
+qu'un quiz demande l'espèce. L'observation garde donc les deux : le taxon exact dans `taxon_id`,
+l'espèce dans `species_taxon_id`. Si la sous-espèce manque dans notre référentiel, elle est créée
+après confirmation par GBIF.
+
+**Tous les jeux de données sont admis, au prix d'une garantie.** Se limiter au jeu *iNaturalist
+Research-grade* assurait une identification confirmée par la communauté, mais privait les espèces
+rares de beaucoup de photos. Toute observation humaine est maintenant acceptée : la fiabilité de
+l'identification dépend du jeu d'origine, que `observation.dataset_id` permet de retrouver.
 
 ## Quand une espèce n'a rien reçu
 
-Les requêtes ci-dessous sont en lecture seule. Remplacer `<quiz_id>` et `<species_id>`.
+Suivez l'ordre du parcours et arrêtez-vous à la première réponse anormale. Les requêtes ne modifient
+rien.
 
-| Question | Où regarder | Lecture |
-|---|---|---|
-| Les travailleurs sont-ils actifs ? | variable `TAXON_OBSERVATIONS_ENRICHMENT_ENABLED`, serveur web (pas le profil `cli`) | Désactivés : l'outbox grossit sans bail. |
-| L'intention est-elle partie ? | `quiz_taxons_observations_enrichment_outbox` | Ligne présente : en attente ; `attempts` élevé = `accept` échoue (voir le journal). Absente : livrée, ou jamais créée. |
-| La demande a-t-elle été reçue ? | `taxon_observations_enrichment_request` | Pas de reçu : pas encore livrée. |
-| L'espèce a-t-elle été retenue ? | `..._request_species` | Pas de ligne : la clé n'est pas une espèce du référentiel (genre, sous-espèce, inconnue). |
-| La voie rapide s'est-elle lancée ? | `species_enrichment.fast_state` | `NULL` : `M` était déjà ≥ 20. `FAILED`, `EXHAUSTED`, `LIMITED` : voir `fast_diagnostic`. |
-| Le lot a-t-il pris l'espèce ? | `species_enrichment.batch_*` | Ni attente, ni lot, ni issue : `O ≥ 100` à la demande. `batch_eligible_at` dans le futur : sous garde. |
-| Que dit le lot ? | `gbif_batch`, `gbif_batch_species` | État, `error`, issue, `reason`, `rejection_counts`. |
+**1. La demande est-elle arrivée ?**
 
 ```sql
--- 1. L'intention est-elle encore dans la boîte d'envoi ?
-SELECT quiz_id, attempts, next_attempt_at, lease_until
-FROM quiz_taxons_observations_enrichment_outbox WHERE quiz_id = '<quiz_id>';
+SELECT attempts, next_attempt_at FROM quiz_taxons_observations_enrichment_outbox
+WHERE quiz_id = '<quiz_id>';
 
--- 2. Reçu et espèces retenues
 SELECT r.accepted_at, s.species_id, s.awaiting_batch
 FROM taxon_observations_enrichment_request r
 LEFT JOIN taxon_observations_enrichment_request_species s USING (trigger_type, source_id)
 WHERE r.trigger_type = 'QUIZ_CREATED' AND r.source_id = '<quiz_id>';
+```
 
--- 3. Ce que le système mesure aujourd'hui pour l'espèce (O et M)
-WITH matched AS (
-  SELECT o.id FROM observation o WHERE o.taxon_id = '<species_id>' OR o.species_taxon_id = '<species_id>'
-)
-SELECT count(DISTINCT m.observation_id) AS o_observations,
-       count(DISTINCT (m.observation_id, m.url)) AS m_media
-FROM matched JOIN observation_media m ON m.observation_id = matched.id
- AND m.type = 'STILL_IMAGE' AND m.license_type NOT IN ('ALL_RIGHTS_RESERVED', 'NO_DERIVATIVES');
+- Encore dans la boîte d'envoi avec `attempts = 0` : les tâches sont probablement désactivées.
+- Encore dans la boîte d'envoi avec `attempts` élevé : la livraison échoue, lisez le journal du
+  serveur.
+- Ni dans la boîte d'envoi ni dans les reçus : le quiz a été créé avant la mise en place du système.
+- Reçu présent, mais espèce absente : l'identifiant n'est pas celui d'une espèce du référentiel.
 
--- 4. État des deux voies pour l'espèce
-SELECT fast_state, fast_offset, fast_initial_media, fast_final_media, fast_added_media,
-       batch_waiting_since, batch_id, batch_outcome, batch_reason, batch_finished_at, batch_eligible_at
+**2. Qu'ont fait les deux voies ?**
+
+```sql
+SELECT fast_state, fast_added_media, batch_waiting_since, batch_id,
+       batch_outcome, batch_reason, batch_eligible_at
 FROM species_enrichment WHERE species_id = '<species_id>';
+```
 
--- 5. Ce que la voie rapide a reçu et écarté
+- `fast_state` vide : l'espèce avait déjà 20 photos.
+- `batch_waiting_since` rempli : elle attend un lot. Si cela dure, un autre lot occupe sans doute le
+  compte GBIF : cherchez un lot `POLLING`, `SUSPENDED` ou `UNCERTAIN`.
+- `batch_id` rempli : elle est dans un lot en cours ou arrêté.
+- `batch_eligible_at` dans le futur : elle est sous délai de garde.
+- Toutes les colonnes `batch_*` vides : elle avait au moins 100 observations avec photo.
+
+**3. Qu'a répondu GBIF, et qu'avons-nous écarté ?**
+
+```sql
 SELECT dimension, value, records FROM taxon_observations_enrichment_fast_diagnostic
-WHERE species_id = '<species_id>' ORDER BY dimension, records DESC;
+WHERE species_id = '<species_id>';
 
--- 6. Les lots qui ont contenu l'espèce
-SELECT b.id, b.state, b.error, b.download_key, b.doi, m.outcome, m.reason,
-       m.source_count, m.importable_count, m.added_count, m.deficit,
-       m.raw_status_counts, m.rejection_counts
+SELECT b.id, b.state, b.error, b.download_key, b.doi, m.outcome, m.reason, m.source_count,
+       m.importable_count, m.added_count, m.deficit, m.rejection_counts
 FROM gbif_batch_species m JOIN gbif_batch b ON b.id = m.batch_id
 WHERE m.species_id = '<species_id>' ORDER BY b.frozen_at DESC;
 ```
 
-Lecture des motifs de rejet (`rejection_counts`, ou `dimension = 'REJECT'` pour la voie rapide) :
+Si `state` est `UNCERTAIN`, `SUSPENDED` ou `ARCHIVE_HELD`, voir [La vie d'un lot](#la-vie-dun-lot).
+Sinon, les motifs de rejet expliquent le résultat :
 
-| Motif | Une occurrence est écartée parce que... |
+| Motif | L'observation a été écartée parce que... |
 |---|---|
-| `OCCURRENCE_STATUS` | son statut n'est ni `PRESENT` ni `DETECTED` |
-| `BASIS_OF_RECORD` | ce n'est pas une `HUMAN_OBSERVATION` |
-| `DATASET` | la clé de dataset est absente ou n'est pas un UUID (ou, pour un ancien lot, n'est pas le dataset gelé) |
-| `EVENT_DATE` | elle n'a pas de date exploitable |
-| `OCCURRENCE_LICENSE` | sa licence d'occurrence n'est pas acceptée |
-| `CONFLICTING_OCCURRENCE` | l'archive en donne des versions contradictoires (dataset, espèce, licence) |
-| `NO_REUSABLE_MEDIA` | aucun média réutilisable (licence inconnue ou non acceptée, ND, URL non web) |
-| `TAXON_CONFLICT` | elle est rattachée à une autre espèce que celle demandée |
-| `TAXON_NOT_CONFIRMED` | sa sous-espèce n'a pas pu être confirmée auprès de GBIF |
-| `MALFORMED_RECORD` | (voie rapide) la réponse est illisible |
-
-Si l'espèce est dans un lot `UNCERTAIN`, `SUSPENDED` ou `ARCHIVE_HELD`, ne rien relancer à la main :
-suivre [`enrichment.md`](enrichment.md#soumission-uncertain), la section sur les lots `SUSPENDED` et
-[les transitions d'opérateur](enrichment.md#transitions-opérateur-hors-api).
+| `NO_REUSABLE_MEDIA` | aucune de ses photos n'est réutilisable |
+| `OCCURRENCE_LICENSE` | sa propre licence n'est pas acceptée |
+| `OCCURRENCE_STATUS` | elle n'est ni `PRESENT` ni `DETECTED` |
+| `BASIS_OF_RECORD` | ce n'est pas une observation humaine |
+| `EVENT_DATE`, `DATASET` | sa date ou son jeu de données est absent ou invalide |
+| `TAXON_CONFLICT` | elle appartient à une autre espèce |
+| `TAXON_NOT_CONFIRMED` | son taxon n'a pas pu être rattaché à l'espèce |
+| `CONFLICTING_OCCURRENCE` | l'archive en donne des versions contradictoires |
+| `MALFORMED_RECORD` | elle est illisible (voie rapide seulement) |
 
 ## Configuration
 
-| Propriété (préfixe `observation.taxon-observations-enrichment`) | Défaut | Rôle |
+Les propriétés ont pour préfixe `observation.taxon-observations-enrichment`.
+
+| Propriété | Défaut | Effet |
 |---|---|---|
-| `enabled` (`TAXON_OBSERVATIONS_ENRICHMENT_ENABLED`) | `false` | Démarre les travailleurs (serveur web uniquement). |
-| `observation-threshold` | `100` | Une espèce sous ce nombre d'observations illustrées est candidate au lot. |
-| `observation-target` | `1000` | Sert à calculer le manque local après import ; ne plafonne rien. |
-| `archive-directory` | `var/taxon-observations-enrichment` | Répertoire privé des archives (un volume partagé permet de réutiliser un ZIP). |
-| `max-archive-records` | `3000000` | Plafond de lignes d'occurrence d'une archive (borne 1 à 3 000 000). |
-| `max-compressed-bytes` | 5 Gio | Taille maximale du ZIP. |
-| `max-expanded-bytes` | 50 Gio | Taille maximale décompressée. |
+| `enabled` | `false` | Démarre les tâches (`TAXON_OBSERVATIONS_ENRICHMENT_ENABLED`). |
+| `observation-threshold` | 100 | Sous ce nombre d'observations avec photo, l'espèce peut entrer dans un lot. |
+| `observation-target` | 1 000 | Sert à calculer le manque. Ne limite pas l'import. |
+| `archive-directory` | `var/taxon-observations-enrichment` | Dossier des archives. Partagé entre serveurs, il évite de retélécharger. |
+| `max-archive-records` | 3 000 000 | Lignes par archive. La valeur par défaut est aussi le maximum permis. |
+| `max-compressed-bytes`, `max-expanded-bytes` | 5 Gio, 50 Gio | Tailles maximales de l'archive, compressée puis décompressée. |
 
-Le compte GBIF vient de `GBIF_USERNAME` et `GBIF_PASSWORD` (`observation.ingest.gbif.*`), jamais
-d'un fichier versionné. Les valeurs suivantes sont des **constantes du code**, non configurables :
-cible de la voie rapide (20 médias), fenêtre de regroupement (60 s), bail (60 s, renouvelé toutes
-les 20 s), cadence de la voie rapide (350 ms), plafond d'offset (100 000), plafond d'espèces d'un
-lot (99 990), bloc d'import (500 occurrences par espèce), sonde du lot (60 s), seuil de suspension
-(5 lectures ou 24 h), garde d'espèce (30 jours, 1 heure après échec). Ce sont des choix
-d'exploitation initiaux, pas des promesses produit : le nombre de médias ou d'observations
-obtenu dépend de ce que GBIF publie pour l'espèce.
+Les autres valeurs citées dans ce document (20 photos, 60 s, 350 ms, 30 jours) sont des constantes du
+code.
 
-## Pour aller plus loin
-
-- [`enrichment.md`](enrichment.md) : activation et retour arrière, contrôles SQL, licences des
-  photos, reprise d'un lot suspendu, procédure d'un lot `UNCERTAIN` ou `ARCHIVE_HELD`, limites
-  connues, et le remplissage à la demande (`./enrich`).
-- [`ingestion.md`](ingestion.md) : `./ingest`, qui charge le référentiel et le cache d'observations
-  en masse et partage le chargeur et le registre d'interdictions.
-- [`modulith.md`](modulith.md) : frontières entre modules et ArchUnit.
-- [Spec](../specs/010-enrichir-observations-taxons/spec.md), [modèle de données et reprise](../specs/010-enrichir-observations-taxons/data-model.md), [recherche](../specs/010-enrichir-observations-taxons/research.md) :
-  les raisons et les règles normatives.
-
-### Régénérer les diagrammes
-
-Les `.svg` sont versionnés à côté de leur source `.puml`, pour s'afficher sur GitHub et dans
-l'éditeur sans plugin. Pour les régénérer en local (PlantUML et Graphviz, aucun service externe) :
-
-```bash
-cd api
-plantuml -tsvg docs/diagrams/*.puml
-```
-
-## Historique du document
-
-- 2026-12-18 : création. Remplace l'introduction de la section « enrichissement à la création d'un
-  quiz » de `enrichment.md`, qui ne garde que l'exploitation.
+Les diagrammes sont des fichiers SVG écrits à la main dans `docs/diagrams/` : ils se modifient
+directement, sans outil de génération.
