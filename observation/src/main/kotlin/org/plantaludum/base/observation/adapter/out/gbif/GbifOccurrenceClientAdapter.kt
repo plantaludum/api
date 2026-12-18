@@ -193,6 +193,7 @@ internal class GbifOccurrenceClientAdapter(
         val gbifId = key ?: return null
         val taxonId = exactTaxonId() ?: requestedTaxonId
         val images = media.orEmpty().mapNotNull { it.toMediaItem(taxonId, license, strict) }
+            .filterNot { strict && it.isUndocumented() }
             .groupBy { it.url.value }.values.flatMap { candidates ->
                 val nd = candidates.firstOrNull { it.license.type == LicenseType.NO_DERIVATIVES }
                 if (nd != null) listOf(nd)
@@ -250,7 +251,10 @@ internal class GbifOccurrenceClientAdapter(
                 taxonId = taxonId,
                 type = mediaType,
                 url = mediaUrl,
-                license = License(type = resolvedLicense, rightsHolder = rightsHolder ?: creator),
+                license = License(
+                    type = resolvedLicense,
+                    rightsHolder = if (strict) rightsHolder.trimmedOrNull() ?: creator.trimmedOrNull() else rightsHolder ?: creator,
+                ),
                 createdDate = created?.toLocalDateOrNull(),
                 hasDeclaredLicense = hasDeclaredLicense,
             )

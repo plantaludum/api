@@ -117,6 +117,32 @@ class GbifEnrichmentPageTest {
     }
 
     @Test
+    fun `a photograph with neither licence nor author is refused and any one of them keeps it`() = runBlocking {
+        fun bare(url: String, extra: String = "") = """{"type":"StillImage","identifier":"$url"$extra}"""
+        val licensed = "\"license\":\"CC_BY_4_0\","
+        val rows = listOf(
+            occurrence(71, media = bare("https://e.test/none.jpg")),
+            occurrence(72, media = bare("https://e.test/blank.jpg", ",\"rightsHolder\":\"  \",\"creator\":\" \"")),
+            occurrence(73, media = bare("https://e.test/creator.jpg", ",\"creator\":\"Ann\"")),
+            occurrence(74, media = bare("https://e.test/holder.jpg", ",\"rightsHolder\":\"Bob\",\"creator\":\"\"")),
+            occurrence(75, media = photo("https://e.test/licence-only.jpg")),
+            occurrence(76, media = bare("https://e.test/none-2.jpg") + "," + photo("https://e.test/other.jpg", "CC BY 4.0")),
+        ).map { it.replace("\"media\":", licensed + "\"media\":") }
+        val page = adapter(body = """{"endOfRecords":true,"results":[${rows.joinToString(",")}]}""")
+            .fetchEnrichmentPage("SP", 100, 0).getOrNull()!!
+        assertThat(page.rejects).isEqualTo(mapOf("NO_REUSABLE_MEDIA" to 2))
+        val kept = page.observations.associate { record ->
+            record.gbifRef.gbifId to record.media.map { "${it.license.type}:${it.license.rightsHolder}:${it.url.value.substringAfterLast('/')}" }
+        }
+        assertThat(kept).isEqualTo(mapOf(
+            73L to listOf("CC_BY:Ann:creator.jpg"),
+            74L to listOf("CC_BY:Bob:holder.jpg"),
+            75L to listOf("CC_BY:null:licence-only.jpg"),
+            76L to listOf("CC_BY:null:other.jpg"),
+        ))
+    }
+
+    @Test
     fun `429 reports its delay and a single request is made`() = runBlocking {
         val failure = adapter(HttpStatusCode.TooManyRequests, Headers.build { append(HttpHeaders.RetryAfter, "30") }, "").fetchEnrichmentPage("SP", 100, 0)
         assertThat(failure.leftOrNull()!!.problem).isEqualTo(DownloadProblem.QUOTA)

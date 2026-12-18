@@ -701,6 +701,30 @@ class DwcaImportIntegrationTest {
   }
 
   @Test
+  fun `a photo with neither licence nor author is left out without a denial and its lone observation is not added`() {
+    val zip = enrichmentZip(
+      "anonymous.zip",
+      listOf(940L, 941L, 942L, 943L, 944L).map { inatOccurrence(it, "SP1") },
+      listOf(
+        media(940, license = "", creator = ""),
+        media(941, license = "", creator = "Ann"),
+        media(942, license = "CC BY 4.0", creator = ""),
+        media(943, license = "", creator = "  "),
+        media(943, n = 2),
+        media(944, license = "", creator = "  ", rightsHolder = " "),
+      ),
+    )
+    val batch = importTaxonObservationsEnrichmentBatch(zip, listOf("SP1"))
+    assertThat(count("SELECT count(*) FROM observation WHERE gbif_id IN (940, 944)")).isEqualTo(0L)
+    assertThat(photoUrls(941)).isEqualTo(listOf("https://bs.plantnet.org/941-1.jpg"))
+    assertThat(value("SELECT m.license_type FROM observation_media m JOIN observation o ON o.id = m.observation_id WHERE o.gbif_id = 941")).isEqualTo("CC_BY")
+    assertThat(photoUrls(942)).isEqualTo(listOf("https://bs.plantnet.org/942-1.jpg"))
+    assertThat(photoUrls(943)).isEqualTo(listOf("https://bs.plantnet.org/943-2.jpg"))
+    assertThat(count("SELECT count(*) FROM observation_media_permanent_denial")).isEqualTo(0L)
+    assertThat(diagnostics(batch, "SP1", "rejection_counts->'NO_REUSABLE_MEDIA'")).isEqualTo("2")
+  }
+
+  @Test
   fun `a detected occurrence in a GBIF download is imported`() {
     val id = 935L
     val zip = enrichmentZip("detected.zip", listOf(inatOccurrence(id, "SP1").substringBeforeLast('\t') + "\tDETECTED"), listOf(media(id)))

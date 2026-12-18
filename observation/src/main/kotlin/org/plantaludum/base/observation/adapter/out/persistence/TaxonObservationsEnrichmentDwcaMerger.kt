@@ -221,6 +221,7 @@ internal class TaxonObservationsEnrichmentDwcaMerger(private val connection: Con
             GROUP BY m.gbif_id, m.url
             HAVING count(DISTINCT (coalesce(m.license_type,o.license_type),m.rights_holder)) = 1
               AND bool_and(coalesce(m.license_type,o.license_type) IN (:licenses))
+              AND (bool_or(m.license_type IS NOT NULL) OR bool_or(m.rights_holder IS NOT NULL))
             """.trimIndent(),
         ).param("licenses", licenses).update()
         jdbc.sql("CREATE INDEX ON dwca_enrichment_media(gbif_id)").update()

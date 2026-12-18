@@ -30,6 +30,13 @@ internal class MediaItem private constructor(
     /** A still image the app is legally allowed to re-display: an image under a reuse-permitting license. */
     fun isReusableImage(): Boolean = isImage() && license.allowsReuse()
 
+    /**
+     * A photo that declares no licence of its own and names no author. Its licence would only be
+     * borrowed from the occurrence and nobody could be credited, so enrichment refuses it. The
+     * archive lane applies the same rule in SQL when it builds `dwca_enrichment_media`.
+     */
+    fun isUndocumented(): Boolean = !hasDeclaredLicense && license.rightsHolder.isNullOrBlank()
+
     /** Same media item with a refreshed licence; identity (id/url...) is preserved. */
     fun withLicense(newLicense: License): MediaItem =
         MediaItem(id, taxonId, type, url, newLicense, createdDate, hasDeclaredLicense)
