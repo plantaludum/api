@@ -16,7 +16,7 @@ Sur l’arbre de `1afea52`, Java 21.0.10, Maven 3.9.15, Docker `desktop-linux`,
 
 ```bash
 mvn -o -fae -pl server -am \
-  -Dtest=QuizTaxonsObservationsEnrichmentBatchIntegrationTest,QuizTaxonsObservationsEnrichmentFlowIntegrationTest,CreateQuizOpenApiContractTest,QuizPersistenceAdapterArrowContractTest,ObservationPersistenceAdapterArrowContractTest,GbifDownloadAdapterTest,DependencyRuleTests,DwcaImportIntegrationTest,TaxonObservationsEnrichmentRequestStoreIntegrationTest,QuizEnrichmentMigrationTest,SpeciesCoverageTest \
+  -Dtest=QuizTaxonsObservationsEnrichmentBatchIntegrationTest,QuizTaxonsObservationsEnrichmentFlowIntegrationTest,CreateQuizOpenApiContractTest,QuizPersistenceAdapterArrowContractTest,ObservationPersistenceAdapterArrowContractTest,GbifDownloadAdapterTest,DependencyRuleTests,DwcaImportIntegrationTest,TaxonObservationsEnrichmentRequestStoreIntegrationTest,TaxonObservationsEnrichmentMigrationTest,SpeciesCoverageTest \
   -Dsurefire.failIfNoSpecifiedTests=false clean test
 ```
 
