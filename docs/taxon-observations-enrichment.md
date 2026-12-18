@@ -143,6 +143,10 @@ car sa licence peut différer de celle de l'observation :
 
 - CC0, CC BY, CC BY-NC, CC BY-SA et CC BY-NC-SA sont acceptées ;
 - une licence interdisant les modifications (clause ND) ou non reconnue est écartée ;
+- une photo qui ne déclare ni licence ni auteur est écartée : sa licence ne serait que celle de
+  l'observation et personne ne pourrait être crédité. Avec un auteur, elle garde la licence de
+  l'observation ; avec une licence, elle est acceptée même sans auteur. Ce refus n'entre pas dans le
+  registre des interdictions permanentes ;
 - une photo « tous droits réservés » est écartée. Quand c'est l'archive qui l'indique, ou qu'elle
   donne des droits contradictoires, la photo est aussi inscrite dans un registre d'interdictions
   permanentes.

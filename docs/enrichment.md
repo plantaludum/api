@@ -558,7 +558,7 @@ SELECT (SELECT count(*) FROM closed) AS transitioned,
 ### Limites connues
 
 - Un bloc d’import doit rester bien en dessous du bail de 60 s : le renouvellement du bail attend le verrou que le merge tient pendant le bloc. Les blocs de 500 occurrences par espèce tiennent en quelques secondes ; un bloc plus long serait annulé puis repris au dernier curseur.
-- Un média sans titulaire de droits dans l’archive et sans crédit déjà connu est conservé avec un titulaire absent ; la lecture affiche alors le crédit de repli existant.
+- Un média qui déclare une licence mais sans titulaire de droits dans l’archive et sans crédit déjà connu est conservé avec un titulaire absent ; un média sans licence ni titulaire est refusé, sans interdiction permanente ; la lecture affiche alors le crédit de repli existant.
 - Une interdiction de média enregistrée est définitive ; la lever demande une intervention SQL d’exploitation hors de cette procédure.
 - Le rapprochement d’un POST ambigu considère les demandes créées entre 5 minutes avant le gel et 6 minutes après (60 s d’envoi plus 5 minutes de décalage d’horloge entre la base et GBIF). Au-delà, le lot reste `UNCERTAIN`, ce qui est volontaire. Une correspondance unique reste exigée.
 - `ATTACH_ACCOUNT_BUSY` dans `gbif_batch.error` : la clé a été retrouvée mais un autre lot du compte est `SUBMITTING`, `POLLING` ou `SUSPENDED`. Le lot reste `UNCERTAIN` et se rattache seul quand cet autre lot quitte ces états. `DOWNLOAD_KEY_CONFLICT` : la clé appartient déjà à un autre lot, à examiner par l’opérateur.
