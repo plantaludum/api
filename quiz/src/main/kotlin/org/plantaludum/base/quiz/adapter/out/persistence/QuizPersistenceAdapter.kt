@@ -270,7 +270,7 @@ internal class QuizPersistenceAdapter(
     }
 
     /**
-     * Total order: the requested key, then recency in the same direction, then id ascending (D2).
+     * Total order: the requested key, then recency in the same direction, then id ascending.
      * Without a sort, only a name search reaches this branch and the primary key is relevance.
      */
     private fun orderBy(criteria: QuizSearchCriteria, tsQuery: String?): String {

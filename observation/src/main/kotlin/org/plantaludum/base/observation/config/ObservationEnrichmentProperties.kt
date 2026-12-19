@@ -37,7 +37,7 @@ class ObservationEnrichmentProperties(
    */
   class DetailProperties(
     /**
-     * Off by default (REF-01, Q10=B): the cache is filled by the GBIF occurrence import, and the
+     * Off by default: the cache is filled by the GBIF occurrence import, and the
      * detail serves the cache only. true restores the on-demand fill, with the same guards.
      */
     val enabled: Boolean = false,

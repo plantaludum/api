@@ -191,7 +191,7 @@ databaseChangeLog:
       id: quiz-6-editorial-quiz-type
       author: celestin.besson
       comment: >
-        EXP-02B: official Plantaludum quizzes get their own QuizType. The literal is
+        Official Plantaludum quizzes get their own QuizType. The literal is
         UUID.nameUUIDFromBytes("plantaludum:editorial-author") (EditorialQuizzesSeeder),
         pinned by EditorialAuthorDriftTest.
       changes:
@@ -205,7 +205,7 @@ databaseChangeLog:
         - sql:
             sql: UPDATE quiz SET type = 'USER_REGISTERED' WHERE type = 'EDITORIAL';
 
-  # REF-01: taxon ids become Catalogue of Life ids (VARCHAR). The stored ids are GBIF backbone
+  # Taxon ids become Catalogue of Life ids (VARCHAR). The stored ids are GBIF backbone
   # keys that no longer point to the right taxa, so the quiz data that holds them is purged on
   # every environment. This is acceptable only because the application is not deployed; the demo
   # and editorial quizzes are reseeded from the new referential (quiz-8 resets their seeders).
@@ -244,7 +244,7 @@ databaseChangeLog:
                 ALTER COLUMN correct_taxon_id TYPE BIGINT USING correct_taxon_id::bigint,
                 ALTER COLUMN answered_taxon_id TYPE BIGINT USING answered_taxon_id::bigint;
 
-  # REF-01: lets `./seed up` recreate the quizzes purged by quiz-7. The ids are the seeder ids
+  # Lets `./seed up` recreate the quizzes purged by quiz-7. The ids are the seeder ids
   # recorded by SeederRunner. seeder_history is created by the server changelog, which the master
   # runs after this one: on a new database the table does not exist yet and nothing is to reset.
   - changeSet:

@@ -45,7 +45,7 @@ parameter is optional and comes last. The API behaviour changes: without
 `build.gradle.kts` keeps the published `0.5.0` coordinates and the mobile app builds this
 source through `includeBuild("../api/sdk")`.
 
-## Version 0.8.0 — breaking (REF-01)
+## Version 0.8.0 — breaking
 
 Taxa are now identified by their Catalogue of Life id (alphanumeric, e.g. `3W7ZK`)
 instead of a GBIF backbone key:
@@ -89,7 +89,7 @@ through `includeBuild("../api/sdk")`, which substitutes the local build whatever
 declared version. Deploy the 008 API before shipping an app built on 0.7.0: an older
 API has no search endpoint.
 
-## Version 0.6.0 — additive (EXP-04)
+## Version 0.6.0 — additive (occurrence detail)
 
 0.6.0 is **additive**: a 0.5.0 client keeps working against the 0.6.0 API. No
 existing model changes.
@@ -111,11 +111,11 @@ Publishing: **not published, deferred until the app ships** (same decision as
 0.5.0). `sdk/build.gradle.kts` still carries `0.5.0`; the mobile app declares
 `0.6.0` and builds this source through `includeBuild("../api/sdk")`. When
 publishing, tag 0.5.0 by hand first (see below), then `scripts/release.sh minor`
-produces `0.6.0`. Deploy the EXP-04 API (with its `observation-3`/`observation-4`
+produces `0.6.0`. Deploy the matching API (with its `observation-3`/`observation-4`
 migration) before shipping an app built on 0.6.0: an older API has no detail
 endpoint.
 
-## Version 0.5.0 — additive (EXP-05)
+## Version 0.5.0 — additive (favorites)
 
 0.5.0 is **additive**: a 0.4.0 client keeps working against the 0.5.0 API, because
 it never sends the new values.
@@ -132,14 +132,14 @@ it never sends the new values.
   changes.
 
 Server vocabulary stays "like" (`QuizLikesApi`); the product calls it "favorite".
-The equivalence is defined once in `specs/EXP-05-quiz-favoris/spec.md` (FR-002).
+The equivalence is defined once in the `quiz-favorites` spec of the OpenSpec store.
 
 Publishing: `sdk/build.gradle.kts` still carries `0.4.0`; `scripts/release.sh
 minor` bumps it to `0.5.0` and tags `sdk-v0.5.0`. Run it from `main` after the API
 merge. **Deferred (2026-12-09):** not published while the app is not in production; the mobile app builds 0.5.0 through `includeBuild("../api/sdk")`. `build.gradle.kts` already carries `0.5.0`, so tag `sdk-v0.5.0` by hand when publishing (running `release.sh minor` again would produce 0.6.0). Deploy the API before shipping an app built on 0.5.0: an older API ignores
 `liked` and rejects `LIKED_AT`.
 
-## Version 0.4.0 — additive (EXP-02C)
+## Version 0.4.0 — additive (author search)
 
 0.4.0 is **additive**: a 0.3.0 client keeps working against the 0.4.0 API.
 
@@ -156,12 +156,11 @@ merge. **Deferred (2026-12-09):** not published while the app is not in producti
 Publishing: `sdk/build.gradle.kts` already carries `0.4.0`. **Do not run
 `scripts/release.sh minor`** for this release — it reads the current version and
 would bump it to 0.5.0. Tag the regeneration commit `sdk-v0.4.0` by hand and
-create the GitHub release from that tag (procedure in
-`specs/EXP-02C-rechercher-quiz-par-auteur/tasks.md`).
+create the GitHub release from that tag.
 
-## Version 0.3.0 — coordinated upgrade (EXP-02B)
+## Version 0.3.0 — coordinated upgrade (filters and sorting)
 
-0.3.0 follows the EXP-02B API change and is **not wire-compatible with 0.2.0
+0.3.0 follows the API change and is **not wire-compatible with 0.2.0
 clients** in one direction:
 
 - `QuizType` gains **`EDITORIAL`** (official Plantaludum quizzes, always `GLOBAL`).

@@ -1,13 +1,13 @@
 # Enrichment catch-up (`./enrich`)
 
 Operational, one-shot maintenance for the enrichment debts left by
-"enrichment only happens at registration". Since REF-01 the bulk data comes
+"enrichment only happens at registration". The bulk data comes
 from `./ingest` (`docs/ingestion.md`); `./enrich` repairs what remains.
 
 | Chantier | Debt | What `./enrich` does |
 |---|---|---|
 | **A** | A quiz taxon with no cached observation has no preview image. | Adds missing observations (up to 10 per taxon) from GBIF. |
-| ~~B~~ | French vernacular names. | Removed by REF-01: the names come from the ColDP import, in every language. |
+| ~~B~~ | French vernacular names. | Removed: the names come from the ColDP import, in every language. |
 | **C** | 417 media rows created before `5875934` kept `license_type = UNKNOWN`. | Re-parses cached media licences in the same GBIF pass as A. |
 
 A and C share one use case and one GBIF round trip per taxon, so they cannot
@@ -44,7 +44,7 @@ Then:
 ./enrich media                   # backfill media + licences
 ```
 
-`vernacular` is no longer a subcommand (REF-01). Options of `media`:
+`vernacular` is not a subcommand. Options of `media`:
 
 | Option | Effect |
 |---|---|
@@ -84,7 +84,7 @@ Per taxon, in one GBIF pass:
 3. page through GBIF (`limit` up to 300, at most 3 pages) with the same filters
    as ingestion (`StillImage`, `CC0`/`CC_BY`/`CC_BY_NC`, `PRESENT`), plus
    `HUMAN_OBSERVATION` (009), the
-   Catalogue of Life `taxonKey` and `checklistKey` (REF-01); each occurrence is
+   Catalogue of Life `taxonKey` and `checklistKey`; each occurrence is
    attached to its exact taxon and to its species, resolved by the taxon module;
 4. **unknown** observations with a reusable image are inserted, bounded by
    `observation.enrichment.media.max-observations-per-taxon` (default 10). The
@@ -107,10 +107,10 @@ The existing admin endpoint `POST /api/v1/observations/taxa/{id}/ingest` now
 runs this refresh with `force = true` (so it also repairs cached licences). Its
 HTTP contract is intentionally unchanged — same `limit` parameter, same
 `ingestedCount` response — because the endpoint is present in the generated
-SDK; `limit` now bounds the number of new observations for that call. The
+SDK; `limit` is a ceiling on the total number of observations of the taxon. The
 richer outcome is available in the CLI output.
 
-## Occurrence detail (D, EXP-04 / PLANT-59)
+## Occurrence detail (D, PLANT-59)
 
 Each cached observation also stores what the quiz detail shows in its
 information panel:
@@ -145,9 +145,9 @@ Target `A` now selects **registered** taxa only: a quiz may reference an id
 that is not a taxon (the demo seeder uses 1 to 4, which GBIF reads as whole
 kingdoms), and the CLI must not cache observations for it.
 
-## Quiz detail read-through (EXP-04)
+## Quiz detail read-through
 
-**Off by default since REF-01** (`enabled: false`): the cache is filled by
+**Off by default** (`enabled: false`): the cache is filled by
 `./ingest gbif`, and a species with nothing cached answers `UNAVAILABLE` without
 calling GBIF. When turned on, the rules below apply.
 
@@ -259,8 +259,8 @@ select last_outcome, count(*) from taxon_media_refresh group by 1;
 
 ## Backfill of 2026-11-30 (dev database)
 
-The two backfills below predate REF-01: their ids are GBIF backbone keys and
-their tables were purged by the REF-01 migrations. They are kept as a record.
+The two backfills below predate the Catalogue of Life referential: their ids are GBIF backbone keys and
+their tables were purged by its migrations. They are kept as a record.
 
 Before → after, on the seeded dev database:
 
@@ -283,7 +283,7 @@ default 10) was added and the excess pruned to 10 per taxon. No quiz observation
 was referenced at the time (`quiz_species_observation` was empty), so no quiz
 was affected.
 
-## Backfill of 2026-12-09 (EXP-04, copy of the dev database)
+## Backfill of 2026-12-09 (occurrence detail, copy of the dev database)
 
 Run on `plantaludum_exp04`, a `pg_dump` copy of the dev database, because a dev
 API instance of the previous code was running against `plantaludum` and still
@@ -310,7 +310,7 @@ A first attempt, before target `A` was restricted to registered taxa, cached 10
 observations for each of the ids 1 to 4 (whole kingdoms at GBIF); that copy was
 dropped and the measure above was made on a fresh copy. To apply on the dev
 database: stop the running API of the previous version, apply the two
-changeSets, deploy the EXP-04 code, run the same commands.
+changeSets, deploy the matching code, run the same commands.
 
 ## Mobile re-validation
 

@@ -1,4 +1,4 @@
-# Ingestion: taxon referential and GBIF occurrences (REF-01)
+# Ingestion: taxon referential and GBIF occurrences
 
 `./ingest` loads the two bulk data sets the API reads:
 
@@ -23,7 +23,7 @@ occurrence is reusable. See [the enrichment runbook](enrichment.md#licences-des-
 for existing cached photos and the permanent denial registry.
 
 ```
-mvn -N liquibase:update                                   # schema (and, on an older database, the REF-01 purge)
+mvn -N liquibase:update                                   # schema (and, on an older database, the purge of the GBIF backbone ids)
 ./ingest coldp --path <ColDP directory>                   # taxon referential
 ./seed up                                                 # DEV seeders
 ./seed up --type prod                                     # PROD seeders
@@ -32,7 +32,7 @@ mvn -N liquibase:update                                   # schema (and, on an o
 
 The quiz seeders resolve their species by canonical name in the referential, and
 the DWCA import attaches each occurrence to a taxon of the referential: both need
-`./ingest coldp` first. The purge done by the migrations on a pre-REF-01
+`./ingest coldp` first. The purge done by the migrations on a pre-Catalogue-of-Life
 database is described in `docs/seeders.md` and `docs/liquibase-notes.md`.
 
 ## Identifiers
@@ -58,10 +58,11 @@ database is described in `docs/seeders.md` and `docs/liquibase-notes.md`.
 
 - Reads `NameUsage.tsv` and `VernacularName.tsv` of an unzipped ColDP archive,
   columns by header name.
-- Keeps the accepted and provisionally accepted usages of every rank, with their
-  parent and the six classification columns; synonyms are skipped and counted.
-- Keeps the vernacular names in every language; the undetermined language (`und`)
-  is skipped. One name per taxon and language is marked preferred.
+- Keeps the accepted usages of every rank, with their parent and the six
+  classification columns. Provisionally accepted usages only serve to resolve
+  parents. Synonyms are skipped and counted.
+- Keeps the vernacular names in every language; the undetermined
+  language is stored as `und`. One name per taxon and language is marked preferred.
 - `--root` is off by default: the archive above is already limited to Plantae.
 - Prints the counters: lines read, usages retained, skips by reason, taxa
   inserted, updated, unchanged, and kept because they are no longer in the
@@ -106,7 +107,7 @@ nothing, left the 5,000 taxa unchanged and wrote no duplicate.
   a wrong filter.
 - **Account**: `GBIF_USERNAME` and `GBIF_PASSWORD` in the environment or the
   git-ignored `.env` (see `.env.example`). Without them `request` fails before
-  calling GBIF; `status` needs no account.
+  it submits the download, after the live count; `status` needs no account.
 - The archive is written to `<dir>/<key>.zip.part`, then renamed to
   `<key>.zip` once complete.
 

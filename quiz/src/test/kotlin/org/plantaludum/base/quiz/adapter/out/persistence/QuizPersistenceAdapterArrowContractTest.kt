@@ -787,7 +787,7 @@ class QuizPersistenceAdapterArrowContractTest {
     }
   }
 
-  // ── EXP-02B: aggregate sorts, explicit sort in FTS, direction, substitutability ──────────────
+  // ── Aggregate sorts, explicit sort in FTS, direction, substitutability ──────────────
 
   @Test
   fun `POPULARITY counts COMPLETED games only and orders by the metric then recency`() {

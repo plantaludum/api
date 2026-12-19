@@ -54,7 +54,7 @@ class QuizEditorialMigrationTest {
     }
 
     /**
-     * Applies the pending changeSets except the REF-01 purge (`quiz-7`, `quiz-8`, labelled
+     * Applies the pending changeSets except the Catalogue of Life purge (`quiz-7`, `quiz-8`, labelled
      * `ref01-purge`), which would delete the quizzes the test has just inserted.
      */
     private fun applyAllButThePurge() = migrate { it.update(Contexts(), LabelExpression("!ref01-purge and !taxon-observations-enrichment")) }

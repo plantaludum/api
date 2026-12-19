@@ -136,7 +136,7 @@ with `Cannot load driver class: org.h2.Driver`. This block has been removed.
 If it resurfaces (e.g. via a careless merge from the old template), delete it
 again rather than trying to make H2 work — the project is Postgres-only.
 
-## Quiz title search: `unaccent` + native full text (EXP-02A)
+## Quiz title search: `unaccent` + native full text
 
 The search slice adds three changesets, all additive and applied only by
 `mvn -N liquibase:update` — never at boot (see above):
@@ -260,7 +260,7 @@ full text machinery itself is PostgreSQL core and needs no extension. If
 Do not replace the extension with a divergent application-level definition of
 “unaccented”; one definition, in SQL, keeps the column and the term in sync.
 
-## Editorial quiz type: `quiz-6-editorial-quiz-type` (EXP-02B)
+## Editorial quiz type: `quiz-6-editorial-quiz-type`
 
 A **data-only** changeset: no DDL. The official Plantaludum quizzes already exist
 as `USER_REGISTERED` / `GLOBAL` rows authored by the synthetic editorial author;
@@ -289,7 +289,7 @@ WHERE type = 'USER_REGISTERED'
   ```
 
   Correct by construction as long as only the seeder creates `EDITORIAL` rows:
-  the API never does. After a rollback, redeploy the pre-EXP-02B API **after**
+  the API never does. After a rollback, redeploy the previous API **after**
   the rollback, not before.
 
 ### Deployment order and the transient window
@@ -299,7 +299,7 @@ The currently deployed API (`main@eda69bd`) does **not** know `EDITORIAL`:
 feed, get by id, game recording) fails with a 500. The order is therefore
 imposed:
 
-1. deploy the EXP-02B API (it reads both the old and the new rows),
+1. deploy the new API (it reads both the old and the new rows),
 2. then `mvn -N liquibase:update`.
 
 Between the two steps (new API online, migration not yet applied), the database
@@ -310,7 +310,7 @@ monitor except the expected empty result.
 Rollback is the reverse: `rollbackCount 1` first, then redeploy the previous
 API. Never run a migration at application boot (see the top of this document).
 
-### Aggregate sorts: measured `EXPLAIN` (T171)
+### Aggregate sorts: measured `EXPLAIN`
 
 `EXPLAIN (ANALYZE, BUFFERS)` on the enriched dev database: 33 quizzes
 (30 demo + 3 editorial), 224 `quiz_species` rows, 138 `quiz_game` rows
@@ -342,7 +342,7 @@ Limit (actual time=0.382..0.386 rows=20)
 Buffers: shared hit=6   Execution Time: 0.456 ms
 ```
 
-**Decision (FR-013): no index added.** At this volume both plans are sequential
+**Decision: no index added.** At this volume both plans are sequential
 scans with an in-memory quicksort, under 1 ms, and the sort is a page-level
 `LIMIT 20` after the join. The candidate indexes — `quiz_game (quiz_id) WHERE
 status = 'COMPLETED'` and `quiz_species (quiz_id)` — should be measured again
@@ -350,7 +350,7 @@ when the catalogue or game history grows (the current row estimates are 1, so
 the planner cannot yet choose an index path that would matter). Adding an index
 without that measurement is explicitly out of scope for v1.
 
-## Profile mirror: `user-profile-1..4` (EXP-02C)
+## Profile mirror: `user-profile-1..4`
 
 Changelog `user/src/main/resources/db/changelog/user/db.changelog-user-profile.yaml`,
 included by `db.changelog-user.yaml`. **No changeset touches `quiz`.**
@@ -408,7 +408,7 @@ expected; the plans below prove the indexes are usable):
 
 No new index on `quiz`.
 
-## Occurrence detail: `observation-3` / `observation-4` (EXP-04)
+## Occurrence detail: `observation-3` / `observation-4`
 
 Two changeSets in `db.changelog-observation.yaml`, separate so that the additive
 part and the destructive part can be rolled back or redeployed on their own.
@@ -424,7 +424,7 @@ checks the schema, and applies it again (container of its own).
 ### Deployment order
 
 The previous application code writes `country` on every ingestion, so it fails
-once `observation-4` has run. Deploy the EXP-04 code **with** the migration
+once `observation-4` has run. Deploy the matching code **with** the migration
 (single instance: stop the old API, `mvn -N liquibase:update`, start the new
 one). Rollback: `rollbackCount 1` for `observation-4` (or 2 for both), **then**
 redeploy the previous code. The old `country` values are not restored; the
@@ -438,7 +438,7 @@ sequential scan at this size (0.05 ms, 20 buffers); with sequential scans
 disabled it uses `idx_observation_taxon_id` (bitmap index scan, 6 buffers). The
 index is there for the detail read path as the cache grows.
 
-## Catalogue of Life referential: `taxon-4..7`, `observation-5/6`, `quiz-7/8` (REF-01)
+## Catalogue of Life referential: `taxon-4..7`, `observation-5/6`, `quiz-7/8`
 
 Taxon ids become Catalogue of Life ids (`VARCHAR(32)`, e.g. `3W7ZK`). The stored
 GBIF backbone keys cannot be converted, so these changeSets are **destructive on
@@ -480,7 +480,7 @@ before `quiz-4`: `quiz-4`'s rollback drops `plantaludum_unaccent` without
 `QuizEditorialMigrationTest` applies the quiz changelog with `!ref01-purge` to
 test the earlier changeSets on data the purge would erase.
 
-## Dataset dictionary: `observation-7` / `observation-8` (REF-01, after review)
+## Dataset dictionary: `observation-7` / `observation-8`
 
 Every observation carried the same 36-character dataset key as `text` (37 bytes per
 row, about 96 MB of the 587 MB heap on the dev database: 2,590,019 observations, one

@@ -15,7 +15,7 @@ import java.util.Collections
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
- * The quiz detail with the default configuration (REF-01, Q10=B): a registered species without
+ * The quiz detail with the default configuration: a registered species without
  * cached images is UNAVAILABLE and GBIF is never called. The admin ingestion, which stays active,
  * sends the Catalogue of Life id with the Catalogue of Life checklist key.
  */

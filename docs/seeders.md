@@ -37,14 +37,14 @@ boot logs:
 ./seed up -v --only quiz:demo-quizzes
 ```
 
-## Operator order on a database (REF-01)
+## Operator order on a database
 
 The quiz seeders resolve their species by canonical name in the Catalogue of Life
 referential, so the referential must be loaded before them, and the observation
 cache needs both:
 
 ```
-mvn -N liquibase:update                                   # schema, and the REF-01 purge on an existing database
+mvn -N liquibase:update                                   # schema, and the purge of the GBIF backbone ids on an existing database
 ./ingest coldp --path <ColDP directory>                   # taxon referential (docs/ingestion.md)
 ./seed up                                                 # DEV seeders: demo quizzes and games
 ./seed up --type prod                                     # PROD seeders: editorial quizzes
@@ -54,7 +54,7 @@ mvn -N liquibase:update                                   # schema, and the REF-
 A quiz seeder fails before writing anything when one of its canonical names is
 missing from the referential or matches several accepted species, and lists them.
 
-On a database created before REF-01, the migrations do the whole purge; no
+On a database created before the Catalogue of Life referential, the migrations do the whole purge; no
 manual command is needed:
 
 - `taxon-4` rebuilds the taxon tables with Catalogue of Life ids (taxa, names,
@@ -82,7 +82,7 @@ seed> exit
 
 ## Current quiz dataset (DEV)
 
-The quiz module ships three demo seeders that together demonstrate the EXP-02B
+The quiz module ships three demo seeders that together demonstrate the filter and sort
 screens (pagination > 20, `sort=POPULARITY`, `sort=PLANT_COUNT`):
 
 | Id | Type | Order | What it creates |
@@ -99,9 +99,9 @@ regeneration, not an accumulation (an interrupted run writes on its own
 connection, outside the runner's transaction).
 
 Editorial quizzes receive games only when the PROD seed already ran in that
-database; SC-007 does not depend on it.
+database; the demo data does not depend on it.
 
-### Demo authors (EXP-02C)
+### Demo authors
 
 The demo quizzes are authored by a deterministic pool of 8 demo authors
 (`DemoIdentities` in `common`, ids `UUID.nameUUIDFromBytes("demo-author:<n>")`),
@@ -114,7 +114,7 @@ mobile cards are demonstrable in dev:
 
 `SEED` rows are never deleted by the Keycloak synchronisation
 (`docs/keycloak-profile-sync.md`); `down` deletes exactly those 8 ids and never
-a real (`JWT`/`KEYCLOAK`) row. On a database seeded before EXP-02C the demo
+a real (`JWT`/`KEYCLOAK`) row. On a database seeded before the demo authors existed, the demo
 quizzes still carry random authors; regenerate them, then apply the new seeder:
 
 ```
@@ -128,7 +128,7 @@ of `jane.doe` with `authorName`.
 ### Changing the demo volume
 
 `demo-quizzes` ids are deterministic (`quiz:demo-quizzes:1`..`30`). The ten
-historical ids (1..10) are unchanged by the EXP-02B enlargement, so games
+historical ids (1..10) are unchanged by the enlargement to 30 quizzes, so games
 already attached to them remain valid. On an already-seeded dev database, the
 ledger skips `up`; use:
 

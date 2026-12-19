@@ -20,7 +20,7 @@ import org.plantaludum.common.logging.LoggerDelegate
 import org.plantaludum.common.workflow.WorkflowError
 
 /**
- * Imports the taxon referential from a ColDP archive (FR-001).
+ * Imports the taxon referential from a ColDP archive.
  *
  * Kept: `accepted` usages of every rank, with a valid Catalogue of Life id, a rank and a name.
  * `provisionally accepted` usages are staged too, only so that an accepted taxon below one of

@@ -94,7 +94,7 @@ already the `AuthenticatedUser` built in step 4 above.
 
 The server says "like", the product says "favorite": a favorite of a signed-in
 user is a server-side like. The equivalence is defined once in
-`specs/EXP-05-quiz-favoris/spec.md` (FR-002); this section only lists the rules.
+the `quiz-favorites` spec of the OpenSpec store; this section only lists the rules.
 
 | Endpoint | Access | Notes |
 |---|---|---|
@@ -137,7 +137,7 @@ existence of a quiz is never revealed. They never answer `403`.
 | Endpoint | Access | Notes |
 |---|---|---|
 | `GET /api/v1/quizzes/{id}/detail` | **public** (`permitAll` in `SecurityConfig`) | quiz, author name, per species names and up to three observations; `404` unknown or not readable; `500` when friends cannot be resolved |
-| `GET /api/v1/quizzes/{id}` | authenticated (`/api/**` rule) | raw `QuizDtoOut`; same read rule since EXP-04; `401` without a token |
+| `GET /api/v1/quizzes/{id}` | authenticated (`/api/**` rule) | raw `QuizDtoOut`; same read rule as the detail; `401` without a token |
 
 **Read rule.** Anyone reads a `GLOBAL` quiz and an official (editorial) quiz.
 A signed-in caller also reads their own quizzes (any visibility), the `FRIEND`
@@ -148,7 +148,7 @@ request (`500`) instead of answering "not found" or widening access.
 
 **Difference with the like rule.** Liking uses `Quiz.isVisibleTo`: a
 `SYSTEM_GENERATED` quiz can be read by its recipient but never liked. The two
-rules are separate functions on purpose (EXP-04 C-A5).
+rules are separate functions on purpose.
 
 The detail exposes no author or recipient id, only `authorName`. Its read-through
 can write the observation cache from a public request; GBIF is only asked about
@@ -172,8 +172,7 @@ fields are ignored, so an `author` field in the body has no effect.
 
 **Validation.** The request answers `400` when the name is
 empty, the visibility is not one of `GLOBAL`, `UNLISTED`, `FRIEND`, `PRIVATE`, or
-the quiz has fewer than 4 species (`MIN_SPECIES`) or more than 10 (`MAX_SPECIES`,
-added by `specs/008-creer-quiz-selection-especes`). The checks run in that order and
+the quiz has fewer than 4 species (`MIN_SPECIES`) or more than 10 (`MAX_SPECIES`). The checks run in that order and
 stop at the first failure, so the body carries one reason only. The OpenAPI contract
 announces the bounds as `minItems: 4` and `maxItems: 10` on `species`. The cap also
 applies when a quiz is read back, so no stored quiz may exceed it. What is **not**
@@ -193,8 +192,7 @@ the default.
 **My quizzes.** The author filter of the search is ANDed with the visibility group,
 which includes `author = caller`. So `search?author=<caller>` returns all the
 caller's quizzes, and the same request from another user returns only the `GLOBAL`
-ones. This is the contract for the future "Created" tab of the profile
-(`specs/007-creer-quiz`, FR-004).
+ones. This is the contract for the future "Created" tab of the profile.
 
 ## Searching taxa
 
@@ -257,7 +255,7 @@ This read never calls GBIF and never queues a fill.
 (`taxon-7`, `taxon-8`, `taxon-9`). `dev/bench-taxon-search.sh` measures it. On
 494,095 taxa (406,467 species) and 586,923 vernacular names: worst p95 236 ms over
 80 cases (`co`, about 23,800 matches), under 60 ms once a word has 3 characters
-(2026-12-14, `specs/009-creer-quiz-recherche-especes/`).
+(2026-12-14).
 
 ## Language of vernacular names
 
@@ -281,13 +279,13 @@ This read never calls GBIF and never queues a fill.
    `user/adapter/in/web/security/Annotations.kt` if the role will be
    checked in more than one place.
 
-## Why `user` has no workflows or persistence
+## What `user` stores
 
-Keycloak is the source of truth for identity — there's nothing for `user`
-to persist or orchestrate locally. The module exists purely to translate an
-already-verified JWT into the domain/DTO shapes the rest of the app needs,
-and to gate endpoints by role. `user/config/UserModuleConfig.kt` documents
-this in its own KDoc, and `user/arch/DependencyRuleTests.kt` only declares
-the layers that actually exist (`domain`, `adapter.in.web`,
-`adapter.in.keycloak`, `application.port.in`, `config`) — no
-`application.workflows`, `application/port/out`, or `adapter/out/*`.
+Keycloak is the source of truth for identity: the module translates an
+already-verified JWT into the domain/DTO shapes the rest of the app needs, and
+gates endpoints by role. It never stores credentials or roles. It owns two kinds
+of local data:
+
+- friendships and blocks (the `user-relationships` spec);
+- a copy of the Keycloak usernames, so that quizzes can be searched and shown by
+  author (the `user-profiles` spec and `keycloak-profile-sync.md`).

@@ -23,7 +23,7 @@ import picocli.CommandLine.Spec
 import java.util.concurrent.Callable
 
 /**
- * Data ingestion CLI (`./ingest`, FR-009): the Catalogue of Life referential and the GBIF
+ * Data ingestion CLI (`./ingest`): the Catalogue of Life referential and the GBIF
  * occurrences. Same quiet boot and prerequisites as `seed` and `enrich` (the schema is migrated).
  * Every write goes through the module import APIs. Unlike a seeder, it may run in production.
  */

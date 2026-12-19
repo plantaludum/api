@@ -10,6 +10,15 @@ The primary architectural rule is strict isolation:
 - Boundaries are enforced at compile time through Maven artifacts and at runtime through separate Spring application contexts.
 - Preserve that separation. Do not introduce shortcuts that couple one module's implementation to another module's implementation.
 
+## Specs and Changes
+
+Specs and changes live in the `plantaludum` OpenSpec store, the `specs` repository cloned next to this one. `openspec/config.yaml` points to it, so `openspec` commands run from here use it.
+
+- Start a feature from its Linear issue with the `openspec-propose` skill. It creates the feature branch in the store and in each affected repository.
+- Specs describe the current behavior. When the code and a spec disagree, reconcile them explicitly.
+- Read the section of `docs/implementation-notes.md` for each capability you change. Keep it up to date.
+- Load the `writing-code-comments` skill before you add or edit a code comment.
+
 ## Current Module Layout
 
 The root build is Maven-based. Current modules, as declared in `pom.xml`, are:
@@ -42,6 +51,7 @@ Within a bounded context, follow this package structure:
 - `application.service` when orchestration or reusable application logic is needed
 - `adapter.in.web`
 - `adapter.out.persistence`
+- `adapter.out.module` for calls to another context through its `*-api` module
 - `config`
 
 Keep names aligned with the actual package structure already used in this repository. Do not collapse everything into generic `application` or `adapter` packages when a more specific subpackage already exists.
@@ -97,7 +107,7 @@ These constraints are not aspirational only; the repository already enforces key
 - Use the repository's coroutine helpers such as `withContextIO` for IO-bound operations where appropriate.
 
 ### Comments and Documentation
-- Use KDoc for public APIs and for internal components whose behavior is not obvious.
+- Follow the `writing-code-comments` skill. Use KDoc for public APIs and internal components when it adds what the signature does not say.
 - Add comments for design decisions and non-obvious behavior, not to narrate simple code.
 - Keep documentation aligned with the current architecture and package structure.
 
@@ -108,11 +118,25 @@ These constraints are not aspirational only; the repository already enforces key
 - Maintain the repository's command/query/event style for inter-module and application interactions.
 - Do not accept broad, weakly-typed domain objects when a narrower state-specific type would express the valid input more precisely.
 
+## Persistence and Data
+- The database is PostgreSQL, accessed with Spring Data JDBC (not JPA).
+- Liquibase owns the schema, seeders own the data. Read `docs/liquibase-notes.md` before touching a migration: Spring Boot 4 does not run Liquibase at startup.
+- Every schema migration documents its rollback and its compatibility with the deployed version.
+- Seeders run only through `./seed`, never at startup. See `docs/seeders.md`.
+
+## API Contract and SDK
+- `sdk/` is a separate Gradle project that generates the Kotlin client from the OpenAPI document.
+- When an endpoint or DTO changes, regenerate `sdk/specs/api-docs.json` and the SDK sources together with `sdk/scripts/generate.sh`. Never edit them by hand.
+- Publish the SDK before the final validation of the mobile app. A breaking change needs an explicit versioning decision.
+- State the pagination, default order, permissions and errors of every endpoint you change, and update `docs/roles-and-permissions.md`.
+
 ## Testing Expectations
 - Preserve and extend ArchUnit coverage for architectural rules.
 - Add or update unit tests for domain and workflow changes.
 - Add integration tests when adapter behavior, web behavior, security behavior, or persistence behavior changes.
 - Prefer targeted Maven test runs while iterating, then broaden as confidence increases.
+
+Tests use JUnit 5, Kotest assertions, AssertK, ArchUnit and Testcontainers. Run `mvn test` before merging a change that spans several modules.
 
 Useful commands:
 
@@ -123,6 +147,10 @@ Useful commands:
 - `mvn -pl quiz -am test`
 - `mvn -pl feed -am test`
 - `mvn -pl server test`
+- `docker compose -f dev/docker-compose.yaml up -d`: Postgres on port 5455 and Keycloak on port 8095
+- `mvn -N liquibase:update`: apply the migrations
+- `./seed status`, `./seed up`: demo data
+- `./ingest`, `./enrich`: see `docs/ingestion.md` and `docs/enrichment.md`
 
 ## Change Guidance For Agents and Humans
 - Start by understanding the bounded context and module being changed.

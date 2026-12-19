@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Measures the species search (009, SC-001: p95 <= 300 ms per case) on an ingested database.
+# Measures the species search (target: p95 <= 300 ms per case) on an ingested database.
 #
 # For each term and language: EXPLAIN (ANALYZE, BUFFERS) of the search query, run twice, then
 # REQUESTS sequential HTTP requests with previews on and off. The first EXPLAIN is only as cold as
@@ -20,7 +20,7 @@
 #   REQUESTS       HTTP requests per case (default 200)
 #   SIZE           page size (default 20)
 #   PLANS_FILE     file that receives the full plans (default none)
-#   IMAGES_TERM    instead of the latency run, measure SC-002: search this term with a page of 5,
+#   IMAGES_TERM    instead of the latency run, measure the photo fill: search this term with a page of 5,
 #                  then time until no result is PENDING (<= 6 s on 5 taxa never fetched, with
 #                  the real GBIF)
 set -euo pipefail

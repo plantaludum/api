@@ -109,8 +109,7 @@ If the full suite passes except for `server`, treat that as an integration-envir
 If tests fail with `NoClassDefFoundError` on a class that obviously exists (for example a
 `common` type), or a module suddenly runs far fewer tests than usual, check whether an IDE
 language server is building the same workspace concurrently: an Eclipse JDT language server
-(m2e import) can rewrite `target/classes` without the Kotlin classes while Maven runs (observed
-during EXP-02C). Run the gate from a copy outside the watched workspace, e.g.
+(m2e import) can rewrite `target/classes` without the Kotlin classes while Maven runs. Run the gate from a copy outside the watched workspace, e.g.
 `rsync -a --exclude target/ --exclude .git/ api/ /tmp/api-gate/ && cd /tmp/api-gate && mvn clean test`,
 or with `-Dkotlin.compiler.incremental=false -Dkotlin.compiler.daemon=false`.
 
@@ -498,7 +497,7 @@ This gives us:
 * runtime isolation via separate Spring application contexts
 * explicit seams where a local adapter could later be replaced by a remote client
 
-### Example: author names in `quiz` through `UserProfileApi` (EXP-02C)
+### Example: author names in `quiz` through `UserProfileApi`
 
 The author-name search of quizzes needs data owned by `user` (the `user_profile`
 mirror of Keycloak usernames). `quiz` never reads that table: it calls the
@@ -542,7 +541,7 @@ module needs a new edge to carry it (`feed` does not depend on `taxon-api`). Onl
 `quiz` and `feed`); the value then travels in the queries of `taxon-api`, `quiz-api`
 and `feed-api`, whose default is English.
 
-### Example: bulk ingestion through `TaxonImportApi` and `ObservationImportApi` (REF-01)
+### Example: bulk ingestion through `TaxonImportApi` and `ObservationImportApi`
 
 `./ingest` lives in `server`, which composes the modules and owns no data. It drives
 the two imports through contracts published in the `*-api` modules, like `./seed`

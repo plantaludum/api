@@ -141,7 +141,7 @@ class UserProfilePersistenceAdapterArrowContractTest {
     }
 
     @Test
-    fun `a third-party rename reaches the mirror within one poll interval (SC-007b)`() = runBlocking {
+    fun `a third-party rename reaches the mirror within one poll interval`() = runBlocking {
         val interval = Duration.ofSeconds(15)
         val keycloak = FakeKeycloakDirectory()
         val sync = SyncUserProfilesUseCase(keycloak, adapter, syncState, eventsOverlap = Duration.ofMinutes(2))

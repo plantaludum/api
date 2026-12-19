@@ -176,7 +176,7 @@ databaseChangeLog:
         - dropTable:
             tableName: taxon_media_refresh
 
-  # PLANT-59 / EXP-04: occurrence detail shown in the quiz detail panel, plus the two indexes that
+  # Occurrence detail shown in the quiz detail panel, plus the two indexes that
   # the detail read path needs (one batch read by taxon, then the media of those observations).
   # Additive only, so it can be rolled back or redeployed independently of observation-4.
   - changeSet:
@@ -247,7 +247,7 @@ databaseChangeLog:
                   name: country
                   type: TEXT
 
-  # REF-01: taxon ids become Catalogue of Life ids (VARCHAR). The cached observations hold GBIF
+  # Taxon ids become Catalogue of Life ids (VARCHAR). The cached observations hold GBIF
   # backbone keys that no longer point to the right taxa, so the cache and its refresh state are
   # purged on every environment (acceptable only because the application is not deployed).
   # taxon_media_refresh.taxon_id (the PK of the refresh state) changes type too: the refresh
@@ -291,7 +291,7 @@ databaseChangeLog:
         - sql:
             sql: CREATE INDEX idx_observation_taxon_id ON observation (taxon_id);
 
-  # REF-01 (FR-006): the observation cache keeps only what the API serves or what the ingestion
+  # The observation cache keeps only what the API serves or what the ingestion
   # needs to stay idempotent. Credits stay in license_rights_holder, filled with the rights holder
   # or, without one, the creator at every write.
   # Rollback: the columns come back empty and nullable (verification_status included), because
@@ -338,7 +338,7 @@ databaseChangeLog:
                 ADD COLUMN license_attribution_required BOOLEAN,
                 ADD COLUMN license_source_url TEXT;
 
-  # REF-01: the dataset of an observation moves to a dictionary. Every row carried the same
+  # The dataset of an observation moves to a dictionary. Every row carried the same
   # 36-character dataset key as text (37 bytes, about 96 MB for 2.6 million observations, 16 % of
   # the heap); a smallint id takes 2. smallint bounds the dictionary to 32,767 datasets, far above
   # the few datasets this cache is fed from. The backfill keeps every observation; no purge.

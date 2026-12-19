@@ -10,7 +10,7 @@ private val EVENT_TIME = DateTimeFormatter.ofPattern("HH:mm:ss")
 
 /**
  * The detail view of an observation, or null when it has no displayable image. The source URL is
- * left out on purpose: it is stored but not part of the contract (EXP-04 D6). The country is sent
+ * left out on purpose: it is stored but not part of the contract. The country is sent
  * as a code only, because GBIF names countries in English and clients localise them.
  */
 internal fun Observation.toSpeciesObservationDtoOut(): SpeciesObservationDtoOut? {

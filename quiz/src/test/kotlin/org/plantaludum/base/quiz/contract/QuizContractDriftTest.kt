@@ -18,10 +18,8 @@ import java.nio.file.Paths
 /**
  * Anti-drift guard between the Kotlin enums and the committed OpenAPI snapshot.
  *
- * Created in T177, **in the same commit as the regenerated snapshot**: before that point the
- * committed `api-docs.json` still described two `type` values and two `sort` values, so the test
- * would have been red by construction (analyze A1). It fails if an enum evolves without
- * regenerating the contract, and also pins the `sort` parameter's absence of a default value.
+ * It fails if an enum evolves without regenerating the contract, and also pins the `sort`
+ * parameter's absence of a default value.
  */
 class QuizContractDriftTest {
 
@@ -142,7 +140,7 @@ class QuizContractDriftTest {
         @Suppress("UNCHECKED_CAST")
         val parameters = get["parameters"] as List<Map<String, Any?>>
         assertThat(parameters.map { it["name"] to it["in"] }).isEqualTo(listOf("id" to "path", "Accept-Language" to "header"))
-        // Optional, so that a client built before 009 stays valid.
+        // Optional, so that a client that does not send it stays valid.
         assertThat(parameters.last()["required"]).isEqualTo(false)
     }
 

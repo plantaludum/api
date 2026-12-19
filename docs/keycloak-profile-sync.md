@@ -1,8 +1,8 @@
 # Synchronisation des profils avec Keycloak — guide de mise en place
 
-> EXP-02C (PLANT-50 / PLANT-52). Ce guide se suit **sans lire le code**. Libellés de console
-> vérifiés sur **Keycloak 26.0.1** (instance dev de `dev/docker-compose.yaml`, spike T0 du
-> 2026-12-07, voir `specs/EXP-02C-rechercher-quiz-par-auteur/tasks.md`).
+> Recherche par auteur (PLANT-50 / PLANT-52). Ce guide se suit **sans lire le code**. Libellés de console
+> vérifiés sur **Keycloak 26.0.1** (instance dev de `dev/docker-compose.yaml`, essai du
+> 2026-12-07).
 
 ## 0. À quoi ça sert
 
@@ -160,7 +160,7 @@ SELECT events_cursor, last_full_scan_at FROM user_profile_sync_state;
   fraîcheur est dégradée.
 - **Suppression de compte** : la ligne est supprimée au rattrapage suivant ; les quiz de l'auteur
   perdent leur nom (pas d'erreur). Un jeton encore valide d'un compte supprimé peut réécrire la ligne
-  jusqu'à son expiration ; le rattrapage la retire ensuite.
+  jusqu'à son expiration ; la réconciliation complète suivante la retire.
 - **Parité complète** (tous les comptes Keycloak présents dans la copie) : garantie après la première
   réconciliation complète (démarrage), pas avant. Une réconciliation ne supprime rien si la lecture
   de Keycloak a échoué en cours de route, ni si elle devait supprimer plus de la moitié des lignes

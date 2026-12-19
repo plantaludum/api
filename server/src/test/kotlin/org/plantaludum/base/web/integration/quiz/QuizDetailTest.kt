@@ -50,7 +50,7 @@ class QuizDetailTest : BaseWebTest() {
         fun gbifStub(registry: DynamicPropertyRegistry) {
             registry.add("observation.gbif.base-url") { "http://127.0.0.1:${gbif.address.port}/v1" }
             registry.add("observation.enrichment.media.gbif-min-interval") { "0ms" }
-            // The read-through is off by default since REF-01; this class tests it.
+            // The read-through is off by default; this class tests it.
             registry.add("observation.enrichment.detail.enabled") { "true" }
         }
     }

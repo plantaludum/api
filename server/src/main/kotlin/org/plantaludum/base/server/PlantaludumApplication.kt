@@ -75,7 +75,7 @@ private fun runEnrichCli(enrichArgs: Array<String>): Int {
   }
 }
 
-/** Boots the same module graph as `seed` for the `ingest` batch commands (FR-009). */
+/** Boots the same module graph as `seed` for the `ingest` batch commands. */
 private fun runIngestCli(ingestArgs: Array<String>): Int {
   val verbose = ingestArgs.any { it == "-v" || it == "--verbose" }
   val cliArgs = ingestArgs.filterNot { it == "-v" || it == "--verbose" }.toTypedArray()

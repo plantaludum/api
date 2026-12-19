@@ -71,8 +71,8 @@ databaseChangeLog:
             referencedColumnNames: id
             onDelete: CASCADE
 
-  # EXP-01: French vernacular names. Additive — existing taxon rows stay valid with no name.
-  # One row per taxon and per language (PK taxon_id, language): EXP-01 exposes a single name,
+  # French vernacular names. Additive — existing taxon rows stay valid with no name.
+  # One row per taxon and per language (PK taxon_id, language): the API exposes a single name,
   # the preferred one, and a later spec can relax the key if several names per language are needed.
   # Rollback: dropTable taxon_vernacular_name (declared below), which also drops its index/FK.
   - changeSet:
@@ -148,7 +148,7 @@ databaseChangeLog:
             tableName: taxon
             columnName: vernacular_lookup_outcome
 
-  # REF-01: the taxon identity becomes the Catalogue of Life id (alphanumeric, e.g. '3W7ZK').
+  # The taxon identity becomes the Catalogue of Life id (alphanumeric, e.g. '3W7ZK').
   # Destructive on every environment: the stored ids are GBIF backbone keys that the GBIF
   # renumbering made wrong, so they cannot be converted. This is acceptable only because the
   # application is not deployed; the referential is rebuilt by `./ingest coldp`.
@@ -243,7 +243,7 @@ databaseChangeLog:
                 CONSTRAINT fk_taxon_ancestor_taxon FOREIGN KEY (taxon_id) REFERENCES taxon (id) ON DELETE CASCADE
               );
 
-  # REF-01 (Q6=C): every language of the referential, several names per language. At most one
+  # Every language of the referential, several names per language. At most one
   # name per (taxon, language) is preferred; the ingestion picks it deterministically.
   # Rollback: the table is emptied first, because the old key allows one name per language.
   - changeSet:
@@ -304,7 +304,7 @@ databaseChangeLog:
         - sql:
             sql: SELECT 1;
 
-  # REF-01 (FR-007): the search reads precomputed, accent-folded lowercase names. The trigram
+  # The search reads precomputed, accent-folded lowercase names. The trigram
   # indexes serve substring LIKE patterns of 3 characters or more; they do not add fuzzy matching.
   # The bulk loader drops and recreates these indexes around an initial load, from their
   # definitions in pg_indexes, so this changeSet stays their only source.
@@ -346,7 +346,7 @@ databaseChangeLog:
         - sql:
             sql: ALTER TABLE taxon DROP COLUMN IF EXISTS search_name;
 
-  # 009 (FR-004, FR-007): the search also matches whole words and their prefixes. A generated column
+  # The search also matches whole words and their prefixes. A generated column
   # cannot read another generated column, so both expressions repeat the folding of search_name.
   # The non-alphanumeric runs become spaces, as in FullTextSearch.VECTOR_TOKEN_SEPARATOR.
   - changeSet:
@@ -377,7 +377,7 @@ databaseChangeLog:
         - sql:
             sql: ALTER TABLE taxon DROP COLUMN IF EXISTS search_vector;
 
-  # 009 (FR-005): vernacular names are searched in any language, so the trigram index can no longer
+  # Vernacular names are searched in any language, so the trigram index can no longer
   # be limited to French.
   - changeSet:
       id: taxon-9-search-trgm-all-languages

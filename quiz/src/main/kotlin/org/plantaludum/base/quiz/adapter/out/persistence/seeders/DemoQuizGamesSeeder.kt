@@ -31,7 +31,7 @@ import java.util.UUID
  * players only, making `replay` a regeneration rather than an accumulation.
  *
  * Editorial quizzes are played only when they already exist (a PROD seed run before this DEV one);
- * they are not required for SC-007.
+ * they are not required to demonstrate the sorts.
  */
 @Component
 internal class DemoQuizGamesSeeder(

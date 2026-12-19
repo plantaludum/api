@@ -22,7 +22,7 @@ import java.util.UUID
 /**
  * DEV seeder: 30 public user-registered quizzes with faked names, each linking to 4..10 species
  * drawn from [speciesNames], with distinct creation dates — so pagination (> 20) and both
- * aggregate sorts are demonstrable (SC-007). [up] resolves the species ids by canonical name in
+ * aggregate sorts are demonstrable. [up] resolves the species ids by canonical name in
  * the ingested Catalogue of Life referential, and fails when a name is absent or ambiguous: run
  * `./ingest coldp` first. Quiz ids are deterministic (derived from the seeder id + index) so
  * [down] removes exactly the quizzes [up] inserted without a lookup. Authors come from the shared
@@ -51,7 +51,7 @@ internal class DemoQuizzesSeeder(
     // requires classes here to implement Seeder.
     private val count = 30
 
-    /** SC-007 range: 4..10 species per quiz; the deterministic formula below covers all of it. */
+    /** 4..10 species per quiz; the deterministic formula below covers all of it. */
     private val minSpeciesPerQuiz = 4
     private val maxSpeciesPerQuiz = 10
 

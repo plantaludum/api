@@ -17,7 +17,7 @@ internal fun interface QuizPopularityMetric {
 }
 
 /**
- * v1 (EXP-02B, Q2): popularity counts **completed** games only. `ABANDONED` is ignored, mirroring
+ * Popularity counts **completed** games only. `ABANDONED` is ignored, mirroring
  * `quiz_progression.times_played` (the stat exposed to players).
  */
 internal class CompletedGamesPopularity : QuizPopularityMetric {

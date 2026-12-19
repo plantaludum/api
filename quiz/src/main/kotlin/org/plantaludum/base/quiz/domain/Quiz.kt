@@ -14,7 +14,7 @@ import java.time.LocalDateTime
 internal const val MIN_SPECIES = 4
 
 /**
- * A quiz covers at most this many species (product decision of spec 008, aligned on the largest
+ * A quiz covers at most this many species (product decision, aligned on the largest
  * demo quiz). It applies when a quiz is read back too, because reads also go through
  * [Quiz.newQuizData]: a stored quiz above the cap would become unreadable.
  */

@@ -52,9 +52,9 @@ observation:
       # Failed fills in a row that pause every fill for breaker-cooldown.
       breaker-failures: 3
       breaker-cooldown: 60s
-    # Quiz detail read-through (EXP-04): species without images are filled from GBIF on demand.
+    # Quiz detail read-through: species without images are filled from GBIF on demand.
     detail:
-      # Off since REF-01: the GBIF occurrence import fills the cache. true restores the fill.
+      # Off by default: the GBIF occurrence import fills the cache. true restores the fill.
       enabled: false
       # Observations asked from GBIF per filled taxon; one fill gives a choice of images.
       top-up-target: 20

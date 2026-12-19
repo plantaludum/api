@@ -3,7 +3,7 @@ package org.plantaludum.base.observation.config
 import org.springframework.boot.context.properties.ConfigurationProperties
 
 /**
- * The GBIF occurrence download of `./ingest gbif` (FR-005). The defaults select the Pl@ntNet
+ * The GBIF occurrence download of `./ingest gbif`. The defaults select the Pl@ntNet
  * dataset under the Plantae root of the Catalogue of Life, records under a reusable licence only.
  * The account comes from the environment (`GBIF_USERNAME`, `GBIF_PASSWORD`), never from a file in
  * the repository.

@@ -77,7 +77,7 @@ class FeedTest : BaseWebTest() {
     }
 
     /**
-     * EXP-01 / mobile T015: a quiz card fetched with `includeTaxon=true` carries the French
+     * A quiz card fetched with `includeTaxon=true` carries the French
      * vernacular name of each registered species, so the mobile can display it instead of the
      * scientific name.
      */

@@ -31,7 +31,7 @@ import org.plantaludum.common.workflow.WorkflowError
 import java.time.LocalDate
 
 /**
- * Imports a GBIF `DWCA` download into the observation cache (FR-005).
+ * Imports a GBIF `DWCA` download into the observation cache.
  *
  * - Exact taxon: `taxonKey` (a Catalogue of Life id when the download was made with the Catalogue
  *   of Life checklist), else `acceptedTaxonKey`, whichever the referential holds; an occurrence

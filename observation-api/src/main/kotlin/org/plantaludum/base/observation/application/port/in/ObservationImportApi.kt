@@ -67,7 +67,7 @@ data class DwcaImportCounters(
 data class DwcaImportedEvent(val counters: DwcaImportCounters) : AppEvent()
 
 /**
- * Bulk ingestion of GBIF occurrences into the observation cache (FR-005): the download request and
+ * Bulk ingestion of GBIF occurrences into the observation cache: the download request and
  * follow-up, then the streaming import of a `DWCA` archive.
  */
 interface ObservationImportApi {

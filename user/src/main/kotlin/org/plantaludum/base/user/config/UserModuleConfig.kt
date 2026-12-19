@@ -13,7 +13,7 @@ import org.springframework.context.annotation.Import
  * Keycloak is the source of truth for *identity*: `user` translates an already-verified JWT into
  * domain/DTO shapes and gates endpoints by role (see `docs/roles-and-permissions.md`). It also
  * owns the User bounded context's *social* data — friendships and blocks — with its own
- * persistence and workflows (see `docs/specs/2026-07-05-user-social-slice-design.md`).
+ * persistence and workflows (see the `user-relationships` spec in the OpenSpec store).
  */
 @Configuration
 @EnableAutoConfiguration
