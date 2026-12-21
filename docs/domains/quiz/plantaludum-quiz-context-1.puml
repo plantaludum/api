@@ -91,10 +91,12 @@ class UserQuizGame <<AR>> <<Entity>> {
     +userId : UserId
     +quizId : QuizId
     +status : GameStatus
-    +score : Long
+    +settings : GameSettings
+    +questionCount : Int
+    +rightAnswerCount : Int
     +durationSeconds : Long
-    +startedAt : LocalDateTime
-    +finishedAt : LocalDateTime
+    +startedAt : Instant
+    +finishedAt : Instant
     +errors : List<UserQuizGameError>
 }
 note right of UserQuizGame
@@ -106,13 +108,28 @@ class UserQuizGameId <<VO>> {
     +value: String
 }
 
-class UserQuizGameError <<Entity>> {
-    +id
+class GameSettings <<VO>> {
+    +level : GameLevel
+    +plantCount : Int
+    +photosPerQuestion : Int
+    +names : GameNames
+    +timeLimitSeconds : Int?
+}
+
+class UserQuizGameError <<VO>> {
     +correctTaxonId : TaxonId
-    +answeredTaxonId : TaxonId
+    +reason : GameErrorReason
+    +answeredTaxonId : TaxonId?
+}
+
+enum GameErrorReason {
+    WRONG_ANSWER
+    SKIPPED
+    TIME_UP
 }
 note right of UserQuizGameError
-    Mauvaise reponse pendant une partie ; l'espece attendue et
+    Question non trouvee pendant une partie, avec sa raison ; le taxon
+    repondu n'existe que pour WRONG_ANSWER. L'espece attendue et
     le taxon repondu sont identifies par TaxonId (le quiz identifie
     ses especes par taxonId, il ne genere pas de QuizSpeciesId stable).
 end note
@@ -126,9 +143,8 @@ class UserQuizProgression <<AR>> <<Entity>> {
     +id : UserQuizProgressionId
     +userId : UserId
     +quizId : QuizId
-    +bestScore : Long
     +timesPlayed : Long
-    +lastPlayedAt : LocalDateTime
+    +lastPlayedAt : Instant
 }
 note right of UserQuizProgression
     Agregat de stats par couple (userId, quizId), alimente

@@ -11,6 +11,9 @@ import org.plantaludum.base.quiz.application.mappers.toPageDtoOut
 import org.plantaludum.base.quiz.application.port.`in`.CreateQuizCommand
 import org.plantaludum.base.quiz.application.port.`in`.CreateQuizDtoIn
 import org.plantaludum.base.quiz.application.port.`in`.GetQuizDetailQuery
+import org.plantaludum.base.quiz.application.port.`in`.GetQuizGamePhotosQuery
+import org.plantaludum.base.quiz.application.port.`in`.QuizGamePhotosDtoIn
+import org.plantaludum.base.quiz.application.port.`in`.QuizGamePhotosDtoOut
 import org.plantaludum.base.quiz.application.port.`in`.GetQuizWithIdQuery
 import org.plantaludum.base.quiz.application.port.`in`.QuizApi
 import org.plantaludum.base.quiz.application.port.`in`.QuizDetailDtoOut
@@ -131,6 +134,45 @@ class QuizController(
     quizApi.getQuizDetail(
       GetQuizDetailQuery(id, callerId = user?.id, language = LanguagePreference.fromAcceptLanguage(acceptLanguage)),
     ).fold({ it.toErrorResponse() }, { ResponseEntity.ok().varyByLanguage().body(it.detail) })
+
+  @Operation(
+    operationId = "getQuizGamePhotos",
+    summary = "Get the photos of a game on a quiz",
+    description = "Random photos for one game: for each species of the quiz, up to photosPerSpecies " +
+      "stored photos, one per observation, each with its credit and its licence. The photos listed in " +
+      "`seen` are served last, the oldest seen first. Public, under the read rule of getQuizDetail. " +
+      "A POST because the seen ids do not fit in a URL: the request writes nothing, stores nothing " +
+      "about the caller and never asks GBIF.",
+  )
+  @ApiResponse(
+    responseCode = "200",
+    description = "The photos, one entry per species of the quiz.",
+    content = [Content(schema = Schema(implementation = QuizGamePhotosDtoOut::class))],
+  )
+  @ApiResponse(
+    responseCode = "400",
+    description = "INVALID_GAME_PHOTOS_REQUEST: photosPerSpecies outside 1 to 6, or more than 500 seen ids for one species.",
+    content = [Content(schema = Schema(implementation = ApplicationError::class))],
+  )
+  @ApiResponse(
+    responseCode = "404",
+    description = "No quiz with this id, or the quiz is not visible to the caller.",
+    content = [Content(schema = Schema(implementation = ApplicationError::class))],
+  )
+  @ApiResponse(
+    responseCode = "500",
+    description = "The visibility of the quiz could not be decided (for example, friends could not be resolved).",
+    content = [Content(schema = Schema(implementation = ApplicationError::class))],
+  )
+  @PostMapping(V1QuizPaths.GET_QUIZ_GAME_PHOTOS)
+  suspend fun getGamePhotos(
+    @CurrentUser user: AuthenticatedUser?,
+    @Parameter(description = "Id of the quiz.") @PathVariable id: String,
+    @RequestBody request: QuizGamePhotosDtoIn,
+  ): ResponseEntity<*> =
+    quizApi.getQuizGamePhotos(
+      GetQuizGamePhotosQuery(id, callerId = user?.id, photosPerSpecies = request.photosPerSpecies, seen = request.seen),
+    ).fold({ it.toErrorResponse() }, { ResponseEntity.ok(it.photos) })
 
   @Operation(
     operationId = "searchQuizzes",

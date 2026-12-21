@@ -26,6 +26,7 @@ package org.plantaludum.api.sdk.api
 import org.plantaludum.api.sdk.model.ApplicationError
 import org.plantaludum.api.sdk.model.RecordUserQuizGameDtoIn
 import org.plantaludum.api.sdk.model.UserQuizGameDtoOut
+import org.plantaludum.api.sdk.model.UserQuizGameHistoryPageDtoOut
 
 import org.plantaludum.api.sdk.infrastructure.*
 import io.ktor.client.HttpClient
@@ -58,12 +59,14 @@ open class QuizGamesApi : ApiClient {
 
     /**
      * List played quiz games
-     * Returns the authenticated user&#39;s game history, optionally filtered to one quiz.
+     * Returns a page of the authenticated user&#39;s games, completed and abandoned, the latest end time first, then by id. Each game carries the name and a photo of its quiz when the user can still read it.
      * @param quizId When set, restrict the history to this quiz. (optional)
-     * @return kotlin.collections.List<UserQuizGameDtoOut>
+     * @param page Zero-based page index. (optional, default to 0)
+     * @param size Page size, clamped to 1..100. (optional, default to 20)
+     * @return UserQuizGameHistoryPageDtoOut
      */
     @Suppress("UNCHECKED_CAST")
-    open suspend fun getQuizGameHistory(quizId: kotlin.String? = null): HttpResponse<kotlin.collections.List<UserQuizGameDtoOut>> {
+    open suspend fun getQuizGameHistory(quizId: kotlin.String? = null, page: kotlin.Int? = 0, size: kotlin.Int? = 20): HttpResponse<UserQuizGameHistoryPageDtoOut> {
 
         val localVariableAuthNames = listOf<String>()
 
@@ -72,6 +75,8 @@ open class QuizGamesApi : ApiClient {
 
         val localVariableQuery = mutableMapOf<String, List<String>>()
         quizId?.apply { localVariableQuery["quizId"] = listOf("$quizId") }
+        page?.apply { localVariableQuery["page"] = listOf("$page") }
+        size?.apply { localVariableQuery["size"] = listOf("$size") }
         val localVariableHeaders = mutableMapOf<String, String>()
 
         val localVariableConfig = RequestConfig<kotlin.Any?>(
@@ -86,22 +91,13 @@ open class QuizGamesApi : ApiClient {
             localVariableConfig,
             localVariableBody,
             localVariableAuthNames
-        ).wrap<GetQuizGameHistoryResponse>().map { value }
+        ).wrap()
     }
 
-    @Serializable(GetQuizGameHistoryResponse.Companion::class)
-    private class GetQuizGameHistoryResponse(val value: List<UserQuizGameDtoOut>) {
-        companion object : KSerializer<GetQuizGameHistoryResponse> {
-            private val serializer: KSerializer<List<UserQuizGameDtoOut>> = serializer<List<UserQuizGameDtoOut>>()
-            override val descriptor = serializer.descriptor
-            override fun serialize(encoder: Encoder, value: GetQuizGameHistoryResponse) = serializer.serialize(encoder, value.value)
-            override fun deserialize(decoder: Decoder) = GetQuizGameHistoryResponse(serializer.deserialize(decoder))
-        }
-    }
 
     /**
      * Record a played quiz game
-     * Persists a completed or abandoned game the authenticated user played.
+     * Records a completed or abandoned game of the authenticated user, under the game id chosen by the client. Sending the same id again records nothing and answers 200 with the game first recorded. A game has no score.
      * @param recordUserQuizGameDtoIn 
      * @return UserQuizGameDtoOut
      */

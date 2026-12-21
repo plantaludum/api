@@ -51,6 +51,17 @@ data class GetCachedImagesForTaxaQuery(
 ): Query
 
 /**
+ * Up to [perTaxon] observations per taxon for one game, each with one displayable image, read from
+ * the cache only. [seen] maps a taxon to the observation ids its player has already seen, from the
+ * oldest to the latest.
+ */
+data class DrawPhotosForTaxaQuery(
+    val taxonIds: List<String>,
+    val perTaxon: Int,
+    val seen: Map<String, List<Long>> = emptyMap(),
+): Query
+
+/**
  * Refreshes everything the observation cache knows about one taxon in a single GBIF pass:
  * missing observations (media backfill) and the licences of already-cached media.
  *
@@ -121,6 +132,11 @@ data class ObservationsForTaxaRetrievedEvent(
     val byTaxon: Map<String, TaxonObservationsDto>,
 ): AppEvent(), ObservationEvent
 
+/** One entry per requested taxon; a taxon without a cached displayable image has an empty list. */
+data class PhotosDrawnEvent(
+    val byTaxon: Map<String, List<SpeciesObservationDtoOut>>,
+): AppEvent(), ObservationEvent
+
 /** One entry per requested taxon. */
 data class SearchPreviewsRetrievedEvent(
     val byTaxon: Map<String, TaxonPreviewDto>,
@@ -176,6 +192,15 @@ interface ObservationApi {
      * not fill a cold taxon.
      */
     suspend fun getCachedImagesForTaxa(query: GetCachedImagesForTaxaQuery): Either<ApplicationError, CachedImagesRetrievedEvent>
+
+    /**
+     * Batch, cache-only: up to [DrawPhotosForTaxaQuery.perTaxon] observations per taxon, drawn at
+     * random, those not in [DrawPhotosForTaxaQuery.seen] first; the seen ones complete a short
+     * list, the oldest seen first. It never calls GBIF and never writes. Unlike
+     * [getObservationsForTaxa] the choice changes at each call and pinned observations have no
+     * priority.
+     */
+    suspend fun drawPhotosForTaxa(query: DrawPhotosForTaxaQuery): Either<ApplicationError, PhotosDrawnEvent>
 
     /**
      * Previews of a search page: the cached image of each taxon, and a background fill from GBIF

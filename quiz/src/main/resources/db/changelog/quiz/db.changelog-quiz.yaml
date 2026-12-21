@@ -284,3 +284,79 @@ databaseChangeLog:
       rollback:
         - sql:
             sql: DROP TABLE quiz_taxons_observations_enrichment_outbox;
+
+  # A game has no score any more: it carries its number of questions, its right answers, its
+  # settings and the reason of each mistake. The stored games have none of these, and their number
+  # of questions cannot be derived, so the three tables are emptied. This is acceptable only
+  # because the application is not deployed and the app has never sent a game. In development,
+  # `./seed replay quiz:demo-quiz-games` records the demo games again.
+  # Times become TIMESTAMPTZ: they are exchanged as instants in UTC.
+  # idx_quiz_game_history serves GET /quiz-games, which lists the games of one user, the latest
+  # end time first, then by id.
+  # Compatibility: the previous API cannot read or write these tables after this changeSet. Apply
+  # it together with the API that ships SDK 0.10.0.
+  # Rollback: the previous columns come back, with empty tables (the games recorded since are lost).
+  - changeSet:
+      id: quiz-10-games-without-score
+      author: celestin.besson
+      labels: games-without-score
+      changes:
+        - sql:
+            sql: TRUNCATE TABLE quiz_game, quiz_game_error, quiz_progression;
+        - sql:
+            sql: |
+              ALTER TABLE quiz_game
+                DROP COLUMN score,
+                ADD COLUMN level VARCHAR(20) NOT NULL,
+                ADD COLUMN plant_count INTEGER NOT NULL,
+                ADD COLUMN photos_per_question INTEGER NOT NULL,
+                ADD COLUMN names VARCHAR(20) NOT NULL,
+                ADD COLUMN time_limit_seconds INTEGER,
+                ADD COLUMN question_count INTEGER NOT NULL,
+                ADD COLUMN right_answer_count INTEGER NOT NULL,
+                ALTER COLUMN started_at TYPE TIMESTAMPTZ USING started_at AT TIME ZONE 'UTC',
+                ALTER COLUMN finished_at TYPE TIMESTAMPTZ USING finished_at AT TIME ZONE 'UTC';
+        - sql:
+            sql: |
+              ALTER TABLE quiz_game_error
+                ADD COLUMN reason VARCHAR(20) NOT NULL,
+                ADD COLUMN position INTEGER NOT NULL,
+                ALTER COLUMN answered_taxon_id DROP NOT NULL,
+                ADD CONSTRAINT uq_quiz_game_error_position UNIQUE (game_id, position);
+        - sql:
+            sql: |
+              ALTER TABLE quiz_progression
+                DROP COLUMN best_score,
+                ALTER COLUMN last_played_at TYPE TIMESTAMPTZ USING last_played_at AT TIME ZONE 'UTC';
+        - sql:
+            sql: CREATE INDEX idx_quiz_game_history ON quiz_game (user_id, finished_at DESC, id);
+      rollback:
+        - sql:
+            sql: TRUNCATE TABLE quiz_game, quiz_game_error, quiz_progression;
+        - sql:
+            sql: DROP INDEX idx_quiz_game_history;
+        - sql:
+            sql: |
+              ALTER TABLE quiz_progression
+                ADD COLUMN best_score BIGINT NOT NULL,
+                ALTER COLUMN last_played_at TYPE TIMESTAMP USING last_played_at AT TIME ZONE 'UTC';
+        - sql:
+            sql: |
+              ALTER TABLE quiz_game_error
+                DROP CONSTRAINT uq_quiz_game_error_position,
+                DROP COLUMN reason,
+                DROP COLUMN position,
+                ALTER COLUMN answered_taxon_id SET NOT NULL;
+        - sql:
+            sql: |
+              ALTER TABLE quiz_game
+                ADD COLUMN score BIGINT NOT NULL,
+                DROP COLUMN level,
+                DROP COLUMN plant_count,
+                DROP COLUMN photos_per_question,
+                DROP COLUMN names,
+                DROP COLUMN time_limit_seconds,
+                DROP COLUMN question_count,
+                DROP COLUMN right_answer_count,
+                ALTER COLUMN started_at TYPE TIMESTAMP USING started_at AT TIME ZONE 'UTC',
+                ALTER COLUMN finished_at TYPE TIMESTAMP USING finished_at AT TIME ZONE 'UTC';

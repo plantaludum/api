@@ -15,12 +15,6 @@ data class GetUserQuizProgressionQuery(
 // Events
 sealed interface UserQuizProgressionEvent
 
-/**
- * Emitted internally when a COMPLETED game updates a user's progression. Not exposed on
- * [UserQuizProgressionApi]; it drives the progression output port from within the quiz module.
- */
-data class UserQuizProgressionUpdatedEvent(val progression: UserQuizProgressionDtoOut) : AppEvent(), UserQuizProgressionEvent
-
 data class UserQuizProgressionListRetrievedEvent(val progressions: List<UserQuizProgressionDtoOut>) :
     AppEvent(), UserQuizProgressionEvent
 

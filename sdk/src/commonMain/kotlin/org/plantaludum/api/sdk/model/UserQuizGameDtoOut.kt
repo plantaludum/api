@@ -23,6 +23,7 @@
 
 package org.plantaludum.api.sdk.model
 
+import org.plantaludum.api.sdk.model.GameSettingsDto
 import org.plantaludum.api.sdk.model.UserQuizGameErrorDtoOut
 
 import kotlinx.serialization.*
@@ -32,21 +33,23 @@ import kotlinx.serialization.encoding.*
 /**
  * A recorded quiz game.
  *
- * @param id Unique game id.
+ * @param id Id of the game, as chosen by the client.
  * @param userId Id of the player.
  * @param quizId Id of the quiz that was played.
  * @param status The terminal state a recorded quiz game ended in.
- * @param score Final score.
+ * @param settings 
+ * @param questionCount Number of questions of the game.
+ * @param rightAnswerCount Number of right answers.
  * @param durationSeconds Play duration in seconds.
- * @param startedAt When the game started.
- * @param finishedAt When the game finished.
- * @param errors 
+ * @param startedAt When the game started, as an instant in UTC.
+ * @param finishedAt When the game finished, as an instant in UTC.
+ * @param errors Questions not found, in the order of the game.
  */
 @Serializable
 
 data class UserQuizGameDtoOut (
 
-    /* Unique game id. */
+    /* Id of the game, as chosen by the client. */
     @SerialName(value = "id") @Required val id: kotlin.String,
 
     /* Id of the player. */
@@ -58,18 +61,24 @@ data class UserQuizGameDtoOut (
     /* The terminal state a recorded quiz game ended in. */
     @SerialName(value = "status") val status: UserQuizGameDtoOut.Status = UserQuizGameDtoOut.Status.UNKNOWN_DEFAULT_OPEN_API,
 
-    /* Final score. */
-    @SerialName(value = "score") @Required val score: kotlin.Long,
+    @SerialName(value = "settings") @Required val settings: GameSettingsDto,
+
+    /* Number of questions of the game. */
+    @SerialName(value = "questionCount") @Required val questionCount: kotlin.Int,
+
+    /* Number of right answers. */
+    @SerialName(value = "rightAnswerCount") @Required val rightAnswerCount: kotlin.Int,
 
     /* Play duration in seconds. */
     @SerialName(value = "durationSeconds") @Required val durationSeconds: kotlin.Long,
 
-    /* When the game started. */
+    /* When the game started, as an instant in UTC. */
     @SerialName(value = "startedAt") @Required val startedAt: kotlin.String,
 
-    /* When the game finished. */
+    /* When the game finished, as an instant in UTC. */
     @SerialName(value = "finishedAt") @Required val finishedAt: kotlin.String,
 
+    /* Questions not found, in the order of the game. */
     @SerialName(value = "errors") @Required val errors: kotlin.collections.List<UserQuizGameErrorDtoOut>
 
 ) {

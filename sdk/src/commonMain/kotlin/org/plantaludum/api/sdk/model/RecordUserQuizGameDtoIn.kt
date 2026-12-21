@@ -23,6 +23,7 @@
 
 package org.plantaludum.api.sdk.model
 
+import org.plantaludum.api.sdk.model.GameSettingsDto
 import org.plantaludum.api.sdk.model.UserQuizGameErrorDtoIn
 
 import kotlinx.serialization.*
@@ -32,17 +33,23 @@ import kotlinx.serialization.encoding.*
 /**
  * Request body to record a played quiz game.
  *
+ * @param id Id of the game, a UUID chosen by the client. Sending the same id again records nothing new.
  * @param quizId Id of the quiz that was played.
  * @param status The terminal state a recorded quiz game ended in.
- * @param score Final score.
+ * @param settings 
+ * @param questionCount Number of questions of the game, at most two per plant played.
+ * @param rightAnswerCount Number of right answers.
  * @param durationSeconds Play duration in seconds.
- * @param startedAt When the game started.
- * @param finishedAt When the game finished.
- * @param errors Species answered wrong during the game; empty for a flawless run.
+ * @param startedAt When the game started, as an instant in UTC.
+ * @param finishedAt When the game finished, as an instant in UTC.
+ * @param errors Questions not found, in the order of the game. Optional: empty by default, for a flawless game.
  */
 @Serializable
 
 data class RecordUserQuizGameDtoIn (
+
+    /* Id of the game, a UUID chosen by the client. Sending the same id again records nothing new. */
+    @SerialName(value = "id") @Required val id: kotlin.String,
 
     /* Id of the quiz that was played. */
     @SerialName(value = "quizId") @Required val quizId: kotlin.String,
@@ -50,19 +57,24 @@ data class RecordUserQuizGameDtoIn (
     /* The terminal state a recorded quiz game ended in. */
     @SerialName(value = "status") @Required val status: RecordUserQuizGameDtoIn.Status,
 
-    /* Final score. */
-    @SerialName(value = "score") @Required val score: kotlin.Long,
+    @SerialName(value = "settings") @Required val settings: GameSettingsDto,
+
+    /* Number of questions of the game, at most two per plant played. */
+    @SerialName(value = "questionCount") @Required val questionCount: kotlin.Int,
+
+    /* Number of right answers. */
+    @SerialName(value = "rightAnswerCount") @Required val rightAnswerCount: kotlin.Int,
 
     /* Play duration in seconds. */
     @SerialName(value = "durationSeconds") @Required val durationSeconds: kotlin.Long,
 
-    /* When the game started. */
+    /* When the game started, as an instant in UTC. */
     @SerialName(value = "startedAt") @Required val startedAt: kotlin.String,
 
-    /* When the game finished. */
+    /* When the game finished, as an instant in UTC. */
     @SerialName(value = "finishedAt") @Required val finishedAt: kotlin.String,
 
-    /* Species answered wrong during the game; empty for a flawless run. */
+    /* Questions not found, in the order of the game. Optional: empty by default, for a flawless game. */
     @SerialName(value = "errors") @Required val errors: kotlin.collections.List<UserQuizGameErrorDtoIn>
 
 ) {

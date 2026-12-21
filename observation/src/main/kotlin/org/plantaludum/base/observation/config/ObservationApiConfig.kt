@@ -5,6 +5,7 @@ import org.plantaludum.base.observation.adapter.out.gbif.GbifOccurrenceClientAda
 import org.plantaludum.base.observation.adapter.out.gbif.PacedGbifOccurrenceClient
 import org.plantaludum.base.observation.application.port.`in`.GetCachedImagesForTaxaQuery
 import org.plantaludum.base.observation.application.port.`in`.GetImagesForTaxonQuery
+import org.plantaludum.base.observation.application.port.`in`.DrawPhotosForTaxaQuery
 import org.plantaludum.base.observation.application.port.`in`.GetObservationsForTaxaQuery
 import org.plantaludum.base.observation.application.port.`in`.GetPreviewImagesForTaxaQuery
 import org.plantaludum.base.observation.application.port.`in`.GetSearchPreviewsQuery
@@ -17,6 +18,7 @@ import org.plantaludum.base.observation.application.port.out.FindObservationPort
 import org.plantaludum.base.observation.application.port.out.MediaRefreshStatePort
 import org.plantaludum.base.observation.application.port.out.ObservationEventPort
 import org.plantaludum.base.observation.application.port.out.TaxonResolutionPort
+import org.plantaludum.base.observation.application.workflows.DrawPhotosForTaxaUseCase
 import org.plantaludum.base.observation.application.workflows.GetCachedImagesForTaxaUseCase
 import org.plantaludum.base.observation.application.workflows.GetImagesForTaxonUseCase
 import org.plantaludum.base.observation.application.workflows.GetObservationsForTaxaUseCase
@@ -124,6 +126,7 @@ class ObservationApiConfig {
     val getImagesForTaxonUseCase = GetImagesForTaxonUseCase(findMediaPort, ingestObservationsForTaxonUseCase)
     val getPreviewImagesForTaxaUseCase = GetPreviewImagesForTaxaUseCase(findMediaPort)
     val getCachedImagesForTaxaUseCase = GetCachedImagesForTaxaUseCase(findObservationPort)
+    val drawPhotosForTaxaUseCase = DrawPhotosForTaxaUseCase(findObservationPort)
     val getObservationsForTaxaUseCase = GetObservationsForTaxaUseCase(
       findObservationPort = findObservationPort,
       mediaFillPort = mediaFillScheduler,
@@ -165,6 +168,9 @@ class ObservationApiConfig {
 
       override suspend fun getCachedImagesForTaxa(query: GetCachedImagesForTaxaQuery) =
         getCachedImagesForTaxaUseCase.execute(query)
+
+      override suspend fun drawPhotosForTaxa(query: DrawPhotosForTaxaQuery) =
+        drawPhotosForTaxaUseCase.execute(query)
 
       override suspend fun getSearchPreviews(query: GetSearchPreviewsQuery) =
         getSearchPreviewsUseCase.execute(query)

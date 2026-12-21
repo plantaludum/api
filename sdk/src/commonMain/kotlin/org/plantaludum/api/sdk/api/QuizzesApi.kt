@@ -27,6 +27,8 @@ import org.plantaludum.api.sdk.model.ApplicationError
 import org.plantaludum.api.sdk.model.CreateQuizDtoIn
 import org.plantaludum.api.sdk.model.QuizDetailDtoOut
 import org.plantaludum.api.sdk.model.QuizDtoOut
+import org.plantaludum.api.sdk.model.QuizGamePhotosDtoIn
+import org.plantaludum.api.sdk.model.QuizGamePhotosDtoOut
 import org.plantaludum.api.sdk.model.QuizSearchPageDtoOut
 
 import org.plantaludum.api.sdk.infrastructure.*
@@ -157,6 +159,40 @@ open class QuizzesApi : ApiClient {
             localVariableAuthNames
         ).wrap()
     }
+
+
+    /**
+     * Get the photos of a game on a quiz
+     * Random photos for one game: for each species of the quiz, up to photosPerSpecies stored photos, one per observation, each with its credit and its licence. The photos listed in &#x60;seen&#x60; are served last, the oldest seen first. Public, under the read rule of getQuizDetail. A POST because the seen ids do not fit in a URL: the request writes nothing, stores nothing about the caller and never asks GBIF.
+     * @param id Id of the quiz.
+     * @param quizGamePhotosDtoIn 
+     * @return QuizGamePhotosDtoOut
+     */
+    @Suppress("UNCHECKED_CAST")
+    open suspend fun getQuizGamePhotos(id: kotlin.String, quizGamePhotosDtoIn: QuizGamePhotosDtoIn): HttpResponse<QuizGamePhotosDtoOut> {
+
+        val localVariableAuthNames = listOf<String>()
+
+        val localVariableBody = quizGamePhotosDtoIn
+
+        val localVariableQuery = mutableMapOf<String, List<String>>()
+        val localVariableHeaders = mutableMapOf<String, String>()
+
+        val localVariableConfig = RequestConfig<kotlin.Any?>(
+            RequestMethod.POST,
+            "/api/v1/quizzes/{id}/game-photos".replace("{" + "id" + "}", "$id"),
+            query = localVariableQuery,
+            headers = localVariableHeaders,
+            requiresAuthentication = false,
+        )
+
+        return jsonRequest(
+            localVariableConfig,
+            localVariableBody,
+            localVariableAuthNames
+        ).wrap()
+    }
+
 
 
 

@@ -137,6 +137,79 @@
         }
       }
     },
+    "/api/v1/quizzes/{id}/game-photos": {
+      "post": {
+        "tags": [
+          "quizzes"
+        ],
+        "summary": "Get the photos of a game on a quiz",
+        "description": "Random photos for one game: for each species of the quiz, up to photosPerSpecies stored photos, one per observation, each with its credit and its licence. The photos listed in `seen` are served last, the oldest seen first. Public, under the read rule of getQuizDetail. A POST because the seen ids do not fit in a URL: the request writes nothing, stores nothing about the caller and never asks GBIF.",
+        "operationId": "getQuizGamePhotos",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Id of the quiz.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/QuizGamePhotosDtoIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The photos, one entry per species of the quiz.",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/QuizGamePhotosDtoOut"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "INVALID_GAME_PHOTOS_REQUEST: photosPerSpecies outside 1 to 6, or more than 500 seen ids for one species.",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApplicationError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No quiz with this id, or the quiz is not visible to the caller.",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApplicationError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The visibility of the quiz could not be decided (for example, friends could not be resolved).",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApplicationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/quiz-likes": {
       "get": {
         "tags": [
@@ -218,7 +291,7 @@
           "quiz-games"
         ],
         "summary": "List played quiz games",
-        "description": "Returns the authenticated user's game history, optionally filtered to one quiz.",
+        "description": "Returns a page of the authenticated user's games, completed and abandoned, the latest end time first, then by id. Each game carries the name and a photo of its quiz when the user can still read it.",
         "operationId": "getQuizGameHistory",
         "parameters": [
           {
@@ -229,18 +302,37 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "description": "Zero-based page index.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "default": 0
+            }
+          },
+          {
+            "name": "size",
+            "in": "query",
+            "description": "Page size, clamped to 1..100.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "default": 20
+            }
           }
         ],
         "responses": {
           "200": {
-            "description": "The user's recorded games.",
+            "description": "A page of the user's recorded games.",
             "content": {
               "*/*": {
                 "schema": {
-                  "type": "array",
-                  "items": {
-                    "$ref": "#/components/schemas/UserQuizGameDtoOut"
-                  }
+                  "$ref": "#/components/schemas/UserQuizGameHistoryPageDtoOut"
                 }
               }
             }
@@ -252,7 +344,7 @@
           "quiz-games"
         ],
         "summary": "Record a played quiz game",
-        "description": "Persists a completed or abandoned game the authenticated user played.",
+        "description": "Records a completed or abandoned game of the authenticated user, under the game id chosen by the client. Sending the same id again records nothing and answers 200 with the game first recorded. A game has no score.",
         "operationId": "recordQuizGame",
         "requestBody": {
           "content": {
@@ -266,7 +358,17 @@
         },
         "responses": {
           "201": {
-            "description": "The recorded game.",
+            "description": "The game was recorded.",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserQuizGameDtoOut"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "This user already recorded this game id: the game first recorded, unchanged.",
             "content": {
               "*/*": {
                 "schema": {
@@ -276,7 +378,27 @@
             }
           },
           "400": {
-            "description": "Invalid game payload (e.g. inconsistent errors or unknown species).",
+            "description": "Invalid game: INVALID_GAME, INVALID_GAME_ERRORS or UNKNOWN_QUIZ_SPECIES.",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApplicationError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No quiz has this id (QUIZ_NOT_FOUND).",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApplicationError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Another user already recorded this game id (GAME_ID_CONFLICT).",
             "content": {
               "*/*": {
                 "schema": {
@@ -1904,6 +2026,170 @@
           "scientificName"
         ]
       },
+      "QuizGamePhotosDtoIn": {
+        "type": "object",
+        "description": "Request for the photos of one game on a quiz.",
+        "properties": {
+          "photosPerSpecies": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Photos wanted for each species of the quiz.",
+            "example": 6,
+            "maximum": 6,
+            "minimum": 1
+          },
+          "seen": {
+            "type": "array",
+            "description": "Photos the player has already seen, per species. Optional. These photos are served last. A species outside the quiz and an unknown photo id are ignored.",
+            "items": {
+              "$ref": "#/components/schemas/SeenPhotosDtoIn"
+            }
+          }
+        },
+        "required": [
+          "photosPerSpecies",
+          "seen"
+        ]
+      },
+      "SeenPhotosDtoIn": {
+        "type": "object",
+        "description": "The photos of one species that a player has already seen.",
+        "properties": {
+          "taxonId": {
+            "type": "string",
+            "description": "Catalogue of Life id of the species.",
+            "example": "3W7ZK"
+          },
+          "photoIds": {
+            "type": "array",
+            "description": "Ids of the photos seen (the id of their observation), from the oldest seen to the latest; 500 at most.",
+            "example": [
+              201,
+              305
+            ],
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        },
+        "required": [
+          "photoIds",
+          "taxonId"
+        ]
+      },
+      "QuizGamePhotosDtoOut": {
+        "type": "object",
+        "description": "The photos of one game: one entry per species of the quiz, in the quiz order. Not paginated.",
+        "properties": {
+          "species": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/QuizGameSpeciesPhotosDtoOut"
+            }
+          }
+        },
+        "required": [
+          "species"
+        ]
+      },
+      "QuizGameSpeciesPhotosDtoOut": {
+        "type": "object",
+        "description": "The photos drawn for one species.",
+        "properties": {
+          "taxonId": {
+            "type": "string",
+            "description": "Catalogue of Life id of the species.",
+            "example": "3W7ZK"
+          },
+          "photos": {
+            "type": "array",
+            "description": "Photos drawn at random, one per observation, those never seen first; then the seen ones, the oldest seen first. Fewer than asked when the species has fewer stored photos, and empty when it has none.",
+            "items": {
+              "$ref": "#/components/schemas/SpeciesObservationDtoOut"
+            }
+          }
+        },
+        "required": [
+          "photos",
+          "taxonId"
+        ]
+      },
+      "SpeciesImageDtoOut": {
+        "type": "object",
+        "description": "A reuse-permitting image with its credit.",
+        "properties": {
+          "url": {
+            "type": "string",
+            "description": "Direct URL to the image.",
+            "example": "https://inaturalist-open-data.s3.amazonaws.com/photos/1/original.jpg"
+          },
+          "attributionText": {
+            "type": "string",
+            "description": "Attribution text to display alongside the image.",
+            "example": "Alex — CC_BY_NC"
+          },
+          "licenseType": {
+            "type": "string",
+            "description": "License identifier.",
+            "example": "CC_BY_NC"
+          },
+          "rightsHolder": {
+            "type": "string",
+            "description": "Rights holder of the image (its creator when the source names no rights holder), when known."
+          }
+        },
+        "required": [
+          "attributionText",
+          "licenseType",
+          "url"
+        ]
+      },
+      "SpeciesObservationDtoOut": {
+        "type": "object",
+        "description": "One observation of a species: one displayable image and where and when it was taken.",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Observation id.",
+            "example": 201
+          },
+          "image": {
+            "$ref": "#/components/schemas/SpeciesImageDtoOut"
+          },
+          "eventDate": {
+            "type": "string",
+            "description": "Date of the observation (ISO 8601).",
+            "example": "2021-05-21"
+          },
+          "eventTime": {
+            "type": "string",
+            "description": "Local time at the place of observation (HH:mm:ss), without offset; often absent.",
+            "example": "10:59:13"
+          },
+          "countryCode": {
+            "type": "string",
+            "description": "ISO 3166-1 alpha-2 code; clients localise the country name.",
+            "example": "ES"
+          },
+          "locality": {
+            "type": "string",
+            "description": "Most precise place name, in the language of the source, never translated.",
+            "example": "Marroquina, 28030 Madrid, España"
+          },
+          "institutionCode": {
+            "type": "string",
+            "description": "Institution that published the record.",
+            "example": "iNaturalist"
+          }
+        },
+        "required": [
+          "eventDate",
+          "id",
+          "image"
+        ]
+      },
       "LikeQuizDtoIn": {
         "type": "object",
         "description": "Request body to like a quiz.",
@@ -1948,10 +2234,64 @@
           "userId"
         ]
       },
+      "GameSettingsDto": {
+        "type": "object",
+        "description": "The settings a game was played with.",
+        "properties": {
+          "level": {
+            "type": "string",
+            "description": "The level of a game. CUSTOM stands for advanced settings.",
+            "enum": [
+              "DISCOVERY",
+              "INTERMEDIATE",
+              "EXPERT",
+              "CUSTOM"
+            ]
+          },
+          "plantCount": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Number of plants really played: 4 at least, and at most the species of the quiz.",
+            "example": 8
+          },
+          "photosPerQuestion": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Photos shown per question, from 1 to 3.",
+            "example": 2
+          },
+          "names": {
+            "type": "string",
+            "description": "The names of the plants shown in the answers of a game.",
+            "enum": [
+              "BOTH",
+              "COMMON",
+              "SCIENTIFIC"
+            ]
+          },
+          "timeLimitSeconds": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Time limit per question in seconds; null without a limit.",
+            "example": 20
+          }
+        },
+        "required": [
+          "level",
+          "names",
+          "photosPerQuestion",
+          "plantCount"
+        ]
+      },
       "RecordUserQuizGameDtoIn": {
         "type": "object",
         "description": "Request body to record a played quiz game.",
         "properties": {
+          "id": {
+            "type": "string",
+            "description": "Id of the game, a UUID chosen by the client. Sending the same id again records nothing new.",
+            "example": "5f0c1f0e-3d0a-4c58-9c55-0d8a7c0f6f11"
+          },
           "quizId": {
             "type": "string",
             "description": "Id of the quiz that was played.",
@@ -1965,11 +2305,20 @@
               "ABANDONED"
             ]
           },
-          "score": {
+          "settings": {
+            "$ref": "#/components/schemas/GameSettingsDto"
+          },
+          "questionCount": {
             "type": "integer",
-            "format": "int64",
-            "description": "Final score.",
-            "example": 42
+            "format": "int32",
+            "description": "Number of questions of the game, at most two per plant played.",
+            "example": 16
+          },
+          "rightAnswerCount": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Number of right answers.",
+            "example": 13
           },
           "durationSeconds": {
             "type": "integer",
@@ -1980,16 +2329,18 @@
           "startedAt": {
             "type": "string",
             "format": "date-time",
-            "description": "When the game started."
+            "description": "When the game started, as an instant in UTC.",
+            "example": "2026-07-06T10:00:00Z"
           },
           "finishedAt": {
             "type": "string",
             "format": "date-time",
-            "description": "When the game finished."
+            "description": "When the game finished, as an instant in UTC.",
+            "example": "2026-07-06T10:03:00Z"
           },
           "errors": {
             "type": "array",
-            "description": "Species answered wrong during the game; empty for a flawless run.",
+            "description": "Questions not found, in the order of the game. Optional: empty by default, for a flawless game.",
             "items": {
               "$ref": "#/components/schemas/UserQuizGameErrorDtoIn"
             }
@@ -1999,30 +2350,42 @@
           "durationSeconds",
           "errors",
           "finishedAt",
+          "id",
+          "questionCount",
           "quizId",
-          "score",
+          "rightAnswerCount",
+          "settings",
           "startedAt",
           "status"
         ]
       },
       "UserQuizGameErrorDtoIn": {
         "type": "object",
-        "description": "A wrong answer: the species shown versus the one the player picked.",
+        "description": "A question not found: the species shown, why it was missed and, for a wrong answer, the taxon answered.",
         "properties": {
           "correctTaxonId": {
             "type": "string",
             "description": "Catalogue of Life id of the correct species.",
             "example": "3W7ZK"
           },
+          "reason": {
+            "type": "string",
+            "description": "Why a question was not found.",
+            "enum": [
+              "WRONG_ANSWER",
+              "SKIPPED",
+              "TIME_UP"
+            ]
+          },
           "answeredTaxonId": {
             "type": "string",
-            "description": "Catalogue of Life id the player answered instead.",
+            "description": "Catalogue of Life id the player answered. Required for WRONG_ANSWER, refused for the other reasons.",
             "example": "6Z5L7"
           }
         },
         "required": [
-          "answeredTaxonId",
-          "correctTaxonId"
+          "correctTaxonId",
+          "reason"
         ]
       },
       "UserQuizGameDtoOut": {
@@ -2031,8 +2394,8 @@
         "properties": {
           "id": {
             "type": "string",
-            "description": "Unique game id.",
-            "example": "8a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d"
+            "description": "Id of the game, as chosen by the client.",
+            "example": "5f0c1f0e-3d0a-4c58-9c55-0d8a7c0f6f11"
           },
           "userId": {
             "type": "string",
@@ -2050,11 +2413,20 @@
               "ABANDONED"
             ]
           },
-          "score": {
+          "settings": {
+            "$ref": "#/components/schemas/GameSettingsDto"
+          },
+          "questionCount": {
             "type": "integer",
-            "format": "int64",
-            "description": "Final score.",
-            "example": 42
+            "format": "int32",
+            "description": "Number of questions of the game.",
+            "example": 16
+          },
+          "rightAnswerCount": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Number of right answers.",
+            "example": 13
           },
           "durationSeconds": {
             "type": "integer",
@@ -2065,15 +2437,16 @@
           "startedAt": {
             "type": "string",
             "format": "date-time",
-            "description": "When the game started."
+            "description": "When the game started, as an instant in UTC."
           },
           "finishedAt": {
             "type": "string",
             "format": "date-time",
-            "description": "When the game finished."
+            "description": "When the game finished, as an instant in UTC."
           },
           "errors": {
             "type": "array",
+            "description": "Questions not found, in the order of the game.",
             "items": {
               "$ref": "#/components/schemas/UserQuizGameErrorDtoOut"
             }
@@ -2084,8 +2457,10 @@
           "errors",
           "finishedAt",
           "id",
+          "questionCount",
           "quizId",
-          "score",
+          "rightAnswerCount",
+          "settings",
           "startedAt",
           "status",
           "userId"
@@ -2093,22 +2468,30 @@
       },
       "UserQuizGameErrorDtoOut": {
         "type": "object",
-        "description": "A wrong answer: the species shown versus the one the player picked.",
+        "description": "A question not found: the species shown, why it was missed and, for a wrong answer, the taxon answered.",
         "properties": {
           "correctTaxonId": {
             "type": "string",
             "description": "Catalogue of Life id of the correct species.",
             "example": "3W7ZK"
           },
+          "reason": {
+            "type": "string",
+            "description": "Why a question was not found.",
+            "enum": [
+              "WRONG_ANSWER",
+              "SKIPPED",
+              "TIME_UP"
+            ]
+          },
           "answeredTaxonId": {
             "type": "string",
-            "description": "Catalogue of Life id the player answered instead.",
-            "example": "6Z5L7"
+            "description": "Catalogue of Life id the player answered; null unless the reason is WRONG_ANSWER."
           }
         },
         "required": [
-          "answeredTaxonId",
-          "correctTaxonId"
+          "correctTaxonId",
+          "reason"
         ]
       },
       "IngestObservationsDtoOut": {
@@ -2472,81 +2855,6 @@
           "taxonId"
         ]
       },
-      "SpeciesImageDtoOut": {
-        "type": "object",
-        "description": "A reuse-permitting image with its credit.",
-        "properties": {
-          "url": {
-            "type": "string",
-            "description": "Direct URL to the image.",
-            "example": "https://inaturalist-open-data.s3.amazonaws.com/photos/1/original.jpg"
-          },
-          "attributionText": {
-            "type": "string",
-            "description": "Attribution text to display alongside the image.",
-            "example": "Alex — CC_BY_NC"
-          },
-          "licenseType": {
-            "type": "string",
-            "description": "License identifier.",
-            "example": "CC_BY_NC"
-          },
-          "rightsHolder": {
-            "type": "string",
-            "description": "Rights holder of the image (its creator when the source names no rights holder), when known."
-          }
-        },
-        "required": [
-          "attributionText",
-          "licenseType",
-          "url"
-        ]
-      },
-      "SpeciesObservationDtoOut": {
-        "type": "object",
-        "description": "One observation of a species: one displayable image and where and when it was taken.",
-        "properties": {
-          "id": {
-            "type": "integer",
-            "format": "int64",
-            "description": "Observation id.",
-            "example": 201
-          },
-          "image": {
-            "$ref": "#/components/schemas/SpeciesImageDtoOut"
-          },
-          "eventDate": {
-            "type": "string",
-            "description": "Date of the observation (ISO 8601).",
-            "example": "2021-05-21"
-          },
-          "eventTime": {
-            "type": "string",
-            "description": "Local time at the place of observation (HH:mm:ss), without offset; often absent.",
-            "example": "10:59:13"
-          },
-          "countryCode": {
-            "type": "string",
-            "description": "ISO 3166-1 alpha-2 code; clients localise the country name.",
-            "example": "ES"
-          },
-          "locality": {
-            "type": "string",
-            "description": "Most precise place name, in the language of the source, never translated.",
-            "example": "Marroquina, 28030 Madrid, España"
-          },
-          "institutionCode": {
-            "type": "string",
-            "description": "Institution that published the record.",
-            "example": "iNaturalist"
-          }
-        },
-        "required": [
-          "eventDate",
-          "id",
-          "image"
-        ]
-      },
       "QuizSearchPageDtoOut": {
         "type": "object",
         "description": "A page of quizzes; `totalPages` derives from `totalElements` and `size`.",
@@ -2608,12 +2916,6 @@
             "type": "string",
             "description": "Id of the quiz."
           },
-          "bestScore": {
-            "type": "integer",
-            "format": "int64",
-            "description": "Best score achieved so far.",
-            "example": 42
-          },
           "timesPlayed": {
             "type": "integer",
             "format": "int64",
@@ -2623,16 +2925,145 @@
           "lastPlayedAt": {
             "type": "string",
             "format": "date-time",
-            "description": "When the quiz was last played."
+            "description": "Latest end time of the completed games on this quiz, as an instant in UTC."
           }
         },
         "required": [
-          "bestScore",
           "id",
           "lastPlayedAt",
           "quizId",
           "timesPlayed",
           "userId"
+        ]
+      },
+      "UserQuizGameHistoryItemDtoOut": {
+        "type": "object",
+        "description": "A game of the history, with the name and a photo of its quiz when the caller can still read it.",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Id of the game, as chosen by the client.",
+            "example": "5f0c1f0e-3d0a-4c58-9c55-0d8a7c0f6f11"
+          },
+          "userId": {
+            "type": "string",
+            "description": "Id of the player."
+          },
+          "quizId": {
+            "type": "string",
+            "description": "Id of the quiz that was played."
+          },
+          "status": {
+            "type": "string",
+            "description": "The terminal state a recorded quiz game ended in.",
+            "enum": [
+              "COMPLETED",
+              "ABANDONED"
+            ]
+          },
+          "settings": {
+            "$ref": "#/components/schemas/GameSettingsDto"
+          },
+          "questionCount": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Number of questions of the game.",
+            "example": 16
+          },
+          "rightAnswerCount": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Number of right answers.",
+            "example": 13
+          },
+          "durationSeconds": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Play duration in seconds.",
+            "example": 180
+          },
+          "startedAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When the game started, as an instant in UTC."
+          },
+          "finishedAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When the game finished, as an instant in UTC."
+          },
+          "errors": {
+            "type": "array",
+            "description": "Questions not found, in the order of the game.",
+            "items": {
+              "$ref": "#/components/schemas/UserQuizGameErrorDtoOut"
+            }
+          },
+          "quizName": {
+            "type": "string",
+            "description": "Name of the quiz; null when the caller can no longer read the quiz."
+          },
+          "quizPhoto": {
+            "$ref": "#/components/schemas/MediaDtoOut",
+            "description": "One stored displayable photo of a plant of the quiz, with its credit; null when there is none or when the caller can no longer read the quiz."
+          }
+        },
+        "required": [
+          "durationSeconds",
+          "errors",
+          "finishedAt",
+          "id",
+          "questionCount",
+          "quizId",
+          "rightAnswerCount",
+          "settings",
+          "startedAt",
+          "status",
+          "userId"
+        ]
+      },
+      "UserQuizGameHistoryPageDtoOut": {
+        "type": "object",
+        "description": "A page of recorded games; `totalPages` derives from `totalElements` and `size`.",
+        "properties": {
+          "items": {
+            "type": "array",
+            "description": "Games of this page, the latest end time first, then by id.",
+            "items": {
+              "$ref": "#/components/schemas/UserQuizGameHistoryItemDtoOut"
+            }
+          },
+          "page": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Zero-based page index actually served (clamped to >= 0).",
+            "example": 0
+          },
+          "size": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Page size actually served (clamped to 1..100).",
+            "example": 20
+          },
+          "totalElements": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Number of games matching the filter, across all pages.",
+            "example": 25
+          },
+          "totalPages": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Number of pages for this size; 0 when `size` is 0.",
+            "example": 2
+          }
+        },
+        "required": [
+          "items",
+          "page",
+          "size",
+          "totalElements",
+          "totalPages"
         ]
       },
       "TaxonPreviewDtoOut": {

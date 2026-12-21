@@ -4,6 +4,7 @@ import arrow.core.Either
 import io.swagger.v3.oas.annotations.media.Schema
 import org.plantaludum.common.application.error.ApplicationError
 import org.plantaludum.common.application.error.NotFoundApplicationError
+import org.plantaludum.common.application.error.ValidationApplicationError
 import org.plantaludum.common.application.pagination.PageQuery
 import org.plantaludum.common.application.pagination.PagedResult
 import org.plantaludum.common.application.pagination.SortDirection
@@ -25,6 +26,17 @@ data class GetQuizDetailQuery(
     val quizId: String,
     val callerId: String?,
     val language: LanguagePreference = LanguagePreference.DEFAULT,
+) : Query
+
+/**
+ * The photos of one game on a quiz, under the visibility rule and the 404 of [GetQuizWithIdQuery].
+ * [seen] lists, per species, the photos the player has already seen, from the oldest to the latest.
+ */
+data class GetQuizGamePhotosQuery(
+    val quizId: String,
+    val callerId: String?,
+    val photosPerSpecies: Int,
+    val seen: List<SeenPhotosDtoIn> = emptyList(),
 ) : Query
 
 data class CreateQuizCommand(
@@ -104,6 +116,10 @@ data class QuizDetailRetrievedEvent(
     val detail: QuizDetailDtoOut,
 ) : AppEvent(), QuizEvent
 
+data class QuizGamePhotosDrawnEvent(
+    val photos: QuizGamePhotosDtoOut,
+) : AppEvent(), QuizEvent
+
 data class QuizzesSearchedEvent(
     val result: PagedResult<QuizDtoOut>,
 ) : AppEvent(), QuizEvent
@@ -118,6 +134,13 @@ data class QuizNotFoundError(
     override val metadata: Map<String, String> = emptyMap()
 }
 
+data class InvalidGamePhotosRequestError(
+    override val message: String,
+) : QuizError, ValidationApplicationError {
+    override val code = "INVALID_GAME_PHOTOS_REQUEST"
+    override val metadata: Map<String, String> = emptyMap()
+}
+
 interface QuizApi {
     suspend fun getQuizWithId(query: GetQuizWithIdQuery): Either<ApplicationError, QuizRetrievedEvent>
     suspend fun createQuiz(command: CreateQuizCommand): Either<ApplicationError, QuizCreatedEvent>
@@ -128,4 +151,10 @@ interface QuizApi {
      * show. May fetch the media of a registered species from GBIF, bounded in time.
      */
     suspend fun getQuizDetail(query: GetQuizDetailQuery): Either<ApplicationError, QuizDetailRetrievedEvent>
+
+    /**
+     * Random photos for one game on a quiz, those the player has not seen first. Reads the stored
+     * photos only: it never asks GBIF and stores nothing about the player.
+     */
+    suspend fun getQuizGamePhotos(query: GetQuizGamePhotosQuery): Either<ApplicationError, QuizGamePhotosDrawnEvent>
 }

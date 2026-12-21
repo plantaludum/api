@@ -67,7 +67,7 @@ a note when the code it describes changes.
 
 ## media-licensing
 
-- The reuse rule exists in several forms that must change together: License.allowsReuse, REUSABLE_MEDIA_PREDICATE, the accepted licences of ImportDwcaUseCase and the SQL of EnrichmentTargets.
+- The reuse rule exists in several forms that must change together: License.allowsReuse, REUSABLE_MEDIA_PREDICATE (also used by the draw of the photos of a game, for the seen photos too), the accepted licences of ImportDwcaUseCase and the SQL of EnrichmentTargets.
 - The OpenAPI examples of MediaDtoOut (`© Jane Doe (CC BY 4.0)`, `CC_BY_4_0`) do not match the served values, which look like `Jane Doe — CC_BY` and `CC_BY`.
 - ./ingest replaces the stored media of an occurrence with those of the archive, including a missing credit, whereas the on-demand refresh and the enrichment archive keep a credit that is already known.
 
@@ -94,12 +94,13 @@ a note when the code it describes changes.
 
 ## quiz-play-records
 
-- Recording a game does not apply the quiz read rule: any existing quiz id is accepted, so POST /api/v1/quiz-games answers 201 for another user's PRIVATE quiz and 404 for an unknown id, which reveals that the quiz exists, unlike the like and detail endpoints.
-- The game and the progression are written in two separate steps without a shared transaction: if the progression update fails, the request fails but the game stays in the history, and a client retry records a second game.
-- The progression update reads, computes, then writes without a lock: concurrent completed games of one user on one quiz can lose an increment or hit the (user_id, quiz_id) unique constraint.
-- POST /api/v1/quiz-games has no idempotency key: each call creates a new game and increments the progression if completed, so a future offline queue in the app needs deduplication.
-- lastPlayedAt takes the client-supplied finishedAt of the last recorded completed game, not the latest date, so a game sent late can move it backward.
-- The score is computed by the client and only checked to be non-negative. Add an upper bound or a server check before building any ranking on it.
+- Recording a game does not apply the quiz read rule: any existing quiz id is accepted, so POST /api/v1/quiz-games answers 201 for another user's PRIVATE quiz and 404 for an unknown id, which reveals that the quiz exists, unlike the like and detail endpoints. The history does apply the read rule: such a game is listed with neither the name nor a photo of the quiz.
+- The game, its mistakes and the progression are written in one transaction with plain SQL (`UserQuizGamePersistenceAdapter.record`), not through a Spring Data aggregate: the insert uses `ON CONFLICT (id) DO NOTHING` so that two simultaneous sendings of one game neither fail nor count twice, and the progression is one upsert that increments in the database.
+- The game id comes from the client. A second sending by the same user answers 200 with the game first recorded, whatever the new body holds; the content is still validated first, so an invalid second sending is refused with 400. An id recorded by another user answers 409 `GAME_ID_CONFLICT`.
+- lastPlayedAt is the latest finishedAt of the completed games (`GREATEST`), so a game sent late counts without moving it backward. finishedAt is supplied by the client and is not compared with the server clock.
+- The numbers of a game are supplied by the client and only checked for consistency (counts against the settings and the mistakes, mistakes against the species of the quiz). Add a server check before building any ranking on them.
+- Instants are truncated to microseconds before they are stored, so the answer to the first sending equals the game read back later.
+- `errors` may be omitted from the body: `@JsonSetter(nulls = AS_EMPTY)` on the DTO makes this work, because the HTTP converter does not apply the Kotlin default value.
 
 ## data-seeding
 
@@ -115,3 +116,13 @@ a note when the code it describes changes.
 
 - `POST /api/v1/quizzes` has no idempotency key and quiz names are not unique, so a retry after a timeout can create a duplicate. This was accepted for the MVP.
 - In `QuizPersistenceAdapter`, a failure while saving the quiz and its outbox row must leave the transaction block as an exception and become an `Either` outside it. A `Left` returned inside `TransactionTemplate` commits instead of rolling back.
+
+## quiz-play
+
+- `POST /api/v1/quizzes/{id}/game-photos` shuffles the observation ids of a species before it checks their images (`ObservationPersistenceAdapter.drawDisplayCandidates`): checking every image first costs about four times more on a species with thousands of observations. `OFFSET 0` in the shuffled subquery keeps the planner from moving the checks below the sort; do not remove it.
+- One statement draws for every species of the quiz, and the drawn observations and their media are read in two queries (`loadByIds`), where the repository would read the media of each observation in its own query. The seen ids are sent as two parallel arrays (taxon, id) and compared per species: an id listed for another species is not excluded.
+- The shuffle lists every observation id of a species, so it must be answered by the `(species_taxon_id, id)` and `(taxon_id, id)` indexes alone. This holds only where the visibility map of `observation` is set (see `observation-11` in the Liquibase notes). In `EXPLAIN (ANALYZE)`, a `Bitmap Heap Scan on observation` or a large `Heap Fetches` under the two index scans means the table needs a `VACUUM`.
+- Measured on the local database (PostgreSQL 17, 2.6 million observations), 6 photos per species, once warm. On a quiz of 9 species (700 to 7,700 observations each): about 0.07 s per request in 14 queries, the same with 500 seen ids per species; before the single statement and the vacuum, 0.36 s in about 75 queries, and about 3 s for a first game on species not read yet. On a quiz of the 10 species with the most observations (8,100 to 15,600 each): 0.14 to 0.18 s per request, the same with 500 seen ids per species, and 0.50 s for the first request after the API starts; the request took 0.67 to 0.80 s before. The limit of the spec is 300 ms once warm. If the species grow much larger, limit the shuffle to a random range of ids.
+- The draw has no GBIF port and no write port. A species whose photos are not stored yet has an empty list, and the quiz detail is what fills it.
+- The photos pinned by the author of a quiz have no priority in a game, unlike in the detail.
+- The id of a photo is the id of its observation: a draw gives one image per observation, the first displayable one by media id, as in the detail.

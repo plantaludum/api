@@ -34,9 +34,8 @@ import kotlinx.serialization.encoding.*
  * @param id Unique progression id.
  * @param userId Id of the user.
  * @param quizId Id of the quiz.
- * @param bestScore Best score achieved so far.
  * @param timesPlayed Number of completed games on this quiz.
- * @param lastPlayedAt When the quiz was last played.
+ * @param lastPlayedAt Latest end time of the completed games on this quiz, as an instant in UTC.
  */
 @Serializable
 
@@ -51,13 +50,10 @@ data class UserQuizProgressionDtoOut (
     /* Id of the quiz. */
     @SerialName(value = "quizId") @Required val quizId: kotlin.String,
 
-    /* Best score achieved so far. */
-    @SerialName(value = "bestScore") @Required val bestScore: kotlin.Long,
-
     /* Number of completed games on this quiz. */
     @SerialName(value = "timesPlayed") @Required val timesPlayed: kotlin.Long,
 
-    /* When the quiz was last played. */
+    /* Latest end time of the completed games on this quiz, as an instant in UTC. */
     @SerialName(value = "lastPlayedAt") @Required val lastPlayedAt: kotlin.String
 
 ) {

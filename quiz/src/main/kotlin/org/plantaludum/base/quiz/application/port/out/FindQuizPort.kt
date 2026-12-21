@@ -7,5 +7,6 @@ import org.plantaludum.common.workflow.WorkflowError
 
 internal interface FindQuizPort {
     suspend fun findById(id: String): Either<WorkflowError, Quiz?>
+    suspend fun findByIds(ids: Set<String>): Either<WorkflowError, List<Quiz>>
     suspend fun search(criteria: QuizSearchCriteria): Either<WorkflowError, PagedResult<Quiz>>
 }

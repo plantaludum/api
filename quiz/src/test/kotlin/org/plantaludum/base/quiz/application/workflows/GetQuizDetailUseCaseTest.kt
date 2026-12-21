@@ -55,6 +55,7 @@ import java.time.LocalDateTime
 private const val DETAIL_AUTHOR = "author-0001"
 
 private class DetailFindQuizPort(private val quiz: Quiz?) : FindQuizPort {
+  override suspend fun findByIds(ids: Set<String>): Either<WorkflowError, List<Quiz>> = TODO()
   override suspend fun findById(id: String): Either<WorkflowError, Quiz?> = Either.Right(quiz)
   override suspend fun search(criteria: QuizSearchCriteria): Either<WorkflowError, PagedResult<Quiz>> = TODO()
 }
@@ -104,6 +105,7 @@ private class DetailObservationApi(private val failing: Boolean = false) : Obser
   override suspend fun getImagesForTaxon(query: GetImagesForTaxonQuery) = TODO()
   override suspend fun ingestObservationsForTaxon(command: IngestObservationsForTaxonCommand) = TODO()
   override suspend fun refreshTaxonMedia(command: RefreshTaxonMediaCommand) = TODO()
+  override suspend fun drawPhotosForTaxa(query: org.plantaludum.base.observation.application.port.`in`.DrawPhotosForTaxaQuery): Nothing = TODO()
   override suspend fun getCachedImagesForTaxa(query: org.plantaludum.base.observation.application.port.`in`.GetCachedImagesForTaxaQuery) = TODO()
 }
 

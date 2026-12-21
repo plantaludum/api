@@ -29,10 +29,11 @@ import kotlinx.serialization.descriptors.*
 import kotlinx.serialization.encoding.*
 
 /**
- * A wrong answer: the species shown versus the one the player picked.
+ * A question not found: the species shown, why it was missed and, for a wrong answer, the taxon answered.
  *
  * @param correctTaxonId Catalogue of Life id of the correct species.
- * @param answeredTaxonId Catalogue of Life id the player answered instead.
+ * @param reason Why a question was not found.
+ * @param answeredTaxonId Catalogue of Life id the player answered; null unless the reason is WRONG_ANSWER.
  */
 @Serializable
 
@@ -41,11 +42,26 @@ data class UserQuizGameErrorDtoOut (
     /* Catalogue of Life id of the correct species. */
     @SerialName(value = "correctTaxonId") @Required val correctTaxonId: kotlin.String,
 
-    /* Catalogue of Life id the player answered instead. */
-    @SerialName(value = "answeredTaxonId") @Required val answeredTaxonId: kotlin.String
+    /* Why a question was not found. */
+    @SerialName(value = "reason") val reason: UserQuizGameErrorDtoOut.Reason = UserQuizGameErrorDtoOut.Reason.UNKNOWN_DEFAULT_OPEN_API,
+
+    /* Catalogue of Life id the player answered; null unless the reason is WRONG_ANSWER. */
+    @SerialName(value = "answeredTaxonId") val answeredTaxonId: kotlin.String? = null
 
 ) {
 
+    /**
+     * Why a question was not found.
+     *
+     * Values: WRONG_ANSWER,SKIPPED,TIME_UP,UNKNOWN_DEFAULT_OPEN_API
+     */
+    @Serializable
+    enum class Reason(val value: kotlin.String) {
+        @SerialName(value = "WRONG_ANSWER") WRONG_ANSWER("WRONG_ANSWER"),
+        @SerialName(value = "SKIPPED") SKIPPED("SKIPPED"),
+        @SerialName(value = "TIME_UP") TIME_UP("TIME_UP"),
+        @SerialName(value = "unknown_default_open_api") UNKNOWN_DEFAULT_OPEN_API("unknown_default_open_api");
+    }
 
 }
 

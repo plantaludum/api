@@ -194,6 +194,49 @@ which includes `author = caller`. So `search?author=<caller>` returns all the
 caller's quizzes, and the same request from another user returns only the `GLOBAL`
 ones. This is the contract for the future "Created" tab of the profile.
 
+## Photos of a game
+
+| Endpoint | Access | Notes |
+|---|---|---|
+| `POST /api/v1/quizzes/{id}/game-photos` | **public** (`permitAll` in `SecurityConfig`, for `POST` on this exact path) | `200` one entry per species of the quiz; `400 INVALID_GAME_PHOTOS_REQUEST` when `photosPerSpecies` is outside 1 to 6 or one species has more than 500 seen ids; `404` unknown or not readable; `401` with an invalid token; `500` when friends cannot be resolved |
+
+The read rule and the `404` are those of the quiz detail (it goes through the
+same `GetQuizUseCase`): a guest reads `GLOBAL` and official quizzes, and a quiz
+the caller may not read answers like an unknown id. The limits of the request
+are checked before the quiz is read.
+
+It is a `POST` only because the ids of the photos already seen (up to 500 per
+species) do not fit in a URL. It writes nothing: the photos seen are kept by the
+client and sent at each request, never stored on the server. It reads the stored
+photos only and never asks GBIF, so, unlike the detail, a public request cannot
+write the observation cache. A species outside the quiz and an unknown photo id
+in `seen` are ignored. Only photos under a licence that allows display are
+served, including among the seen ones.
+
+## Recording and reading games
+
+| Endpoint | Access | Notes |
+|---|---|---|
+| `POST /api/v1/quiz-games` | role `USER` | `201` recorded; `200` the same user already recorded this id (the game first recorded is returned); `400 INVALID_GAME`, `INVALID_GAME_ERRORS` or `UNKNOWN_QUIZ_SPECIES`; `404 QUIZ_NOT_FOUND`; `409 GAME_ID_CONFLICT`; `401` without a token, `403` without the `USER` role |
+| `GET /api/v1/quiz-games?quizId=&page=&size=` | role `USER` | the caller's games only, completed and abandoned, the latest end time first then by id; `size` 20 by default, 100 at most; `500` when friends cannot be resolved |
+| `GET /api/v1/quiz-progression?quizId=` | role `USER` | the caller's progression: one entry per quiz with a completed game |
+
+The user is always the token subject; no body or parameter names another user.
+
+**Recording.** The checks run in this order: the quiz exists (`404`), the
+content is valid (`400`), then the id. The quiz read rule is not applied: a game
+on any existing quiz is accepted. An id already recorded by another user answers
+`409` with a message that names only the id sent, so nothing of the other game
+is revealed.
+
+**History.** Each game carries `quizName` and `quizPhoto` only when the caller
+may read the quiz (`Quiz.isReadableBy`, the rule of the quiz detail). A game on
+a quiz that was deleted or that the caller may no longer read is still listed,
+with both fields `null`. Friends are resolved at most once per page, and only
+when the page holds a `FRIEND` quiz of another author; a failed lookup fails
+the request instead of hiding or showing a name. The photo comes from the
+observation cache only (never GBIF) and is `null` when the cache has none.
+
 ## Searching taxa
 
 | Endpoint | Access | Notes |

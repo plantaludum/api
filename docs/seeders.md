@@ -88,7 +88,7 @@ screens (pagination > 20, `sort=POPULARITY`, `sort=PLANT_COUNT`):
 | Id | Type | Order | What it creates |
 |---|---|---|---|
 | `quiz:demo-quizzes` | DEV | 30 | 30 `GLOBAL` user-registered quizzes, distinct `created_at` (one per hour), 4..10 species each |
-| `quiz:demo-quiz-games` | DEV | 35 | ~135 games over the first 15 demo quizzes, 5 synthetic players, non-uniform `COMPLETED`/`ABANDONED` distribution, written through `UserQuizGameApi` |
+| `quiz:demo-quiz-games` | DEV | 35 | ~135 games over the first 15 demo quizzes, 5 synthetic players, non-uniform `COMPLETED`/`ABANDONED` distribution, `DISCOVERY` settings on every species of the quiz, no mistakes, written through `UserQuizGameApi` |
 | `quiz:editorial-quizzes` | PROD | 40 | 3 `EDITORIAL` official quizzes (also visible as soon as `./seed up --type prod` ran) |
 
 `quiz:demo-quiz-games` writes through the same use case as
@@ -97,6 +97,14 @@ screens (pagination > 20, `sort=POPULARITY`, `sort=PLANT_COUNT`):
 players before (re)creating data, so `./seed replay quiz:demo-quiz-games` is a
 regeneration, not an accumulation (an interrupted run writes on its own
 connection, outside the runner's transaction).
+
+Each demo game has a fixed id derived from its rank in the run, plays every
+species of its quiz twice (`questionCount = 2 × plantCount`) and lists no
+mistake: a completed game has every answer right, an abandoned one half of
+them. Demo quiz `k` (1 to 15) keeps `16 - k` completed games, so the order by
+popularity is quizzes 1 to 15. After the `quiz-10-games-without-score`
+migration, which empties the game tables, replay this seeder to get the demo
+games back.
 
 Editorial quizzes receive games only when the PROD seed already ran in that
 database; the demo data does not depend on it.

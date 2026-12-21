@@ -59,6 +59,7 @@ import java.time.LocalDateTime
 
 private class RecordingFindQuizPort(private val result: PagedResult<Quiz>) : FindQuizPort {
     var lastCriteria: QuizSearchCriteria? = null
+    override suspend fun findByIds(ids: Set<String>): Either<WorkflowError, List<Quiz>> = TODO()
     override suspend fun findById(id: String): Either<WorkflowError, Quiz?> = Either.Right(null)
     override suspend fun search(criteria: QuizSearchCriteria): Either<WorkflowError, PagedResult<Quiz>> {
         lastCriteria = criteria
@@ -91,6 +92,7 @@ private class FakeObservationApi(private val previews: Map<Long, MediaDtoOut>) :
     override suspend fun ingestObservationsForTaxon(command: IngestObservationsForTaxonCommand) = TODO()
     override suspend fun refreshTaxonMedia(command: RefreshTaxonMediaCommand) = TODO()
     override suspend fun getObservationsForTaxa(query: org.plantaludum.base.observation.application.port.`in`.GetObservationsForTaxaQuery) = TODO()
+    override suspend fun drawPhotosForTaxa(query: org.plantaludum.base.observation.application.port.`in`.DrawPhotosForTaxaQuery): Nothing = TODO()
     override suspend fun getCachedImagesForTaxa(query: org.plantaludum.base.observation.application.port.`in`.GetCachedImagesForTaxaQuery) = TODO()
 }
 

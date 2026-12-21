@@ -28,7 +28,7 @@ package "Plantaludum" {
 
   rectangle "**Observation**\n<<Bounded Context>>\noccurrences, localisation,\nidentification, medias + licences" as OBS #d5e8d4
 
-  rectangle "**Quiz / Learning**\n<<Bounded Context>>\ncoeur metier : tirage des questions,\nprogression, score" as QUIZ #dae8fc
+  rectangle "**Quiz / Learning**\n<<Bounded Context>>\ncoeur metier : tirage des questions,\nprogression, parties" as QUIZ #dae8fc
 
   rectangle "**User**\n<<Bounded Context>>\nprofil, amis, favoris" as USER #dae8fc
 

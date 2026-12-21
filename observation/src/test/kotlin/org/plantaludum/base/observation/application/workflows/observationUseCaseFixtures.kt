@@ -57,6 +57,19 @@ internal class FakeObservationStore(
   override suspend fun findByGbifIds(gbifIds: Collection<Long>): Either<WorkflowError, List<Observation>> =
     Either.Right(observations.filter { it.gbifRef.gbifId in gbifIds })
 
+  /** Same rule as the real adapter, without the shuffle: unseen by id, then seen in the order sent. */
+  override suspend fun drawDisplayCandidates(
+    taxonIds: Collection<String>,
+    perTaxon: Int,
+    seen: Map<String, List<Long>>,
+  ): Either<WorkflowError, Map<String, List<Observation>>> = Either.Right(
+    taxonIds.associateWith { taxonId ->
+      val shown = observations.filter { it.belongsTo(taxonId) && it.hasUsableMedia() }.sortedBy { it.id.value }
+      val seenIds = seen[taxonId].orEmpty()
+      (shown.filter { it.id.value !in seenIds } + seenIds.mapNotNull { id -> shown.firstOrNull { it.id.value == id } }).take(perTaxon)
+    },
+  )
+
   var findDisplayCandidatesCalls: Int = 0
     private set
 

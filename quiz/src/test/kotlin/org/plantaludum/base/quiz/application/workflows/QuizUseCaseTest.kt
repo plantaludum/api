@@ -44,6 +44,7 @@ private class FakeQuizEventPort : QuizEventPort {
 }
 
 private class FakeFindQuizPort(private val quiz: Quiz?) : FindQuizPort {
+  override suspend fun findByIds(ids: Set<String>): Either<WorkflowError, List<Quiz>> = TODO()
   override suspend fun findById(id: String): Either<WorkflowError, Quiz?> = Either.Right(quiz)
   override suspend fun search(criteria: QuizSearchCriteria): Either<WorkflowError, PagedResult<Quiz>> =
     Either.Right(PagedResult(emptyList(), criteria.page.safePage, criteria.page.safeSize, 0L))

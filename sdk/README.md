@@ -23,6 +23,39 @@ Everything related to the SDK lives in this `sdk/` directory — it is a standal
 Gradle build nested inside the (Maven-based) `api` repository and does not interact
 with the application's `pom.xml`.
 
+## Version 0.10.0 — breaking (games, progression, photos of a game)
+
+0.10.0 is **not source compatible** for the games and the progression. Deploy it with the
+API that carries the `quiz-10-games-without-score` migration: the previous SDK cannot
+record or read a game on that API.
+
+- A game has **no score**. `RecordUserQuizGameDtoIn` and `UserQuizGameDtoOut` lose `score`
+  and gain `settings` (`GameSettingsDto`: `level`, `plantCount`, `photosPerQuestion`,
+  `names`, `timeLimitSeconds`), `questionCount` and `rightAnswerCount`.
+  `UserQuizProgressionDtoOut` loses `bestScore`.
+- `RecordUserQuizGameDtoIn.id` is required: the client chooses the id of the game (a UUID).
+  `QuizGamesApi.recordQuizGame` answers `201` for a new game and `200` with the game first
+  recorded when the same user sends the id again, so a retry is safe. `409 GAME_ID_CONFLICT`
+  means that the id belongs to another user.
+- A mistake carries a `reason` (`WRONG_ANSWER`, `SKIPPED`, `TIME_UP`); `answeredTaxonId` is
+  set for `WRONG_ANSWER` only.
+- `startedAt`, `finishedAt` and `lastPlayedAt` are instants in UTC (`2026-07-06T20:00:00Z`).
+  A time without an offset is refused.
+- `QuizGamesApi.getQuizGameHistory(quizId, page, size)` is paginated and returns
+  `UserQuizGameHistoryPageDtoOut` instead of a list. Each `UserQuizGameHistoryItemDtoOut`
+  carries `quizName` and `quizPhoto`, both `null` when the user can no longer read the quiz.
+- New `QuizzesApi.getQuizGamePhotos(id, QuizGamePhotosDtoIn)`
+  (`POST /api/v1/quizzes/{id}/game-photos`), public: random photos for one game, 1 to 6 per
+  species, those listed in `seen` last. `SeenPhotosDtoIn.photoIds` are observation ids, from
+  the oldest seen to the latest, 500 at most per species. `seen` is optional for the API but
+  generated as required: pass an empty list.
+- The generator gives the enums of `GameSettingsDto` a default value
+  (`UNKNOWN_DEFAULT_OPEN_API`), which the API refuses: always set `level` and `names`.
+
+0.10.0 is **not published, no tag, no GitHub release** (the app is not deployed):
+`build.gradle.kts` keeps the published `0.5.0` coordinates and the mobile app builds this
+source through `includeBuild("../api/sdk")`.
+
 ## Version 0.9.0 — 009 (species search)
 
 0.9.0 is **source compatible** for calls with named or defaulted arguments: every new

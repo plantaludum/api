@@ -29,6 +29,20 @@ internal interface FindObservationPort {
         reuse: MediaReusePolicy = MediaReusePolicy.REUSABLE_ONLY,
     ): Either<WorkflowError, Map<String, List<Observation>>>
 
+    /**
+     * At most [perTaxon] observations per requested taxon that carry an image the app may show,
+     * drawn at random among those whose id is not in [seen] for the taxon. When they are too few,
+     * the list is completed with the seen ones, in the order of [seen]. A seen id that is unknown,
+     * belongs to another taxon or has no such image is ignored. An observation belongs to a taxon
+     * as its exact taxon or as its species. A taxon without such an observation maps to an empty
+     * list.
+     */
+    suspend fun drawDisplayCandidates(
+        taxonIds: Collection<String>,
+        perTaxon: Int,
+        seen: Map<String, List<Long>>,
+    ): Either<WorkflowError, Map<String, List<Observation>>>
+
     /** Number of cached observations of [taxonId], as exact taxon or as species. */
     suspend fun countByTaxonId(taxonId: String): Either<WorkflowError, Int>
 }

@@ -28,6 +28,7 @@ private abstract class StubQuizApi : QuizApi {
     override suspend fun getQuizWithId(query: GetQuizWithIdQuery): Either<ApplicationError, QuizRetrievedEvent> = TODO()
     override suspend fun createQuiz(command: CreateQuizCommand): Either<ApplicationError, QuizCreatedEvent> = TODO()
     override suspend fun getQuizDetail(query: org.plantaludum.base.quiz.application.port.`in`.GetQuizDetailQuery) = TODO()
+    override suspend fun getQuizGamePhotos(query: org.plantaludum.base.quiz.application.port.`in`.GetQuizGamePhotosQuery) = TODO()
 }
 
 class QuizSearchControllerTest {

@@ -1,7 +1,6 @@
 package org.plantaludum.base.quiz.adapter.out.config
 
 import org.plantaludum.base.quiz.adapter.out.persistence.game.UserQuizGamePersistenceAdapter
-import org.plantaludum.base.quiz.adapter.out.persistence.game.UserQuizGameRepository
 import org.plantaludum.base.quiz.adapter.out.persistence.like.UserQuizLikePersistenceAdapter
 import org.plantaludum.base.quiz.adapter.out.persistence.like.UserQuizLikeRepository
 import org.plantaludum.base.quiz.adapter.out.persistence.QuizPersistenceAdapter
@@ -44,10 +43,13 @@ internal class QuizPersistenceConfig {
       UserQuizLikePersistenceAdapter(quizLikeRepository, jdbcAggregateOperations)
 
   @Bean
-  fun quizGamePersistenceAdapter(quizGameRepository: UserQuizGameRepository, jdbcAggregateOperations: JdbcAggregateOperations): UserQuizGamePersistenceAdapter =
-      UserQuizGamePersistenceAdapter(quizGameRepository, jdbcAggregateOperations)
+  fun quizGamePersistenceAdapter(
+      namedParameterJdbcTemplate: NamedParameterJdbcTemplate,
+      transactionManager: PlatformTransactionManager,
+  ): UserQuizGamePersistenceAdapter =
+      UserQuizGamePersistenceAdapter(namedParameterJdbcTemplate, transactionManager)
 
   @Bean
-  fun quizProgressionPersistenceAdapter(quizProgressionRepository: UserQuizProgressionRepository, jdbcAggregateOperations: JdbcAggregateOperations): UserQuizProgressionPersistenceAdapter =
-      UserQuizProgressionPersistenceAdapter(quizProgressionRepository, jdbcAggregateOperations)
+  fun quizProgressionPersistenceAdapter(quizProgressionRepository: UserQuizProgressionRepository): UserQuizProgressionPersistenceAdapter =
+      UserQuizProgressionPersistenceAdapter(quizProgressionRepository)
 }

@@ -567,3 +567,21 @@ databaseChangeLog:
               ALTER TABLE gbif_observation_dataset ALTER COLUMN id TYPE smallint;
               ALTER SEQUENCE gbif_observation_dataset_id_seq AS smallint;
               ALTER TABLE observation ADD CONSTRAINT fk_observation_dataset FOREIGN KEY (dataset_id) REFERENCES gbif_observation_dataset(id);
+
+  # The draw of the photos of a game lists the ids of every observation of a species. It reads them
+  # from the `(species_taxon_id, id)` and `(taxon_id, id)` indexes alone only where the visibility
+  # map is set, and the table rewrites of observation-8 and observation-10 left it empty: each
+  # species then cost thousands of table pages. Autovacuum keeps the map up to date afterwards.
+  # VACUUM cannot run inside a transaction.
+  # Rollback: nothing to undo.
+  - changeSet:
+      id: observation-11-set-observation-visibility-map
+      author: plantaludum
+      labels: game-photos
+      runInTransaction: false
+      changes:
+        - sql:
+            sql: VACUUM (ANALYZE) observation;
+      rollback:
+        - sql:
+            sql: SELECT 1;

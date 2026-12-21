@@ -10,6 +10,7 @@ import org.plantaludum.base.quiz.application.port.`in`.QuizCreatedEvent
 import org.plantaludum.base.quiz.application.port.`in`.QuizDtoOut
 import org.plantaludum.base.quiz.application.port.`in`.QuizEvent
 import org.plantaludum.base.quiz.application.port.`in`.QuizDetailRetrievedEvent
+import org.plantaludum.base.quiz.application.port.`in`.QuizGamePhotosDrawnEvent
 import org.plantaludum.base.quiz.application.port.`in`.QuizRetrievedEvent
 import org.plantaludum.base.quiz.application.port.`in`.QuizSortField
 import org.plantaludum.base.quiz.application.port.`in`.QuizType
@@ -61,6 +62,13 @@ internal class QuizPersistenceAdapter(
         either {
             val entity = workflowBoundary { quizRepository.findById(id).orElse(null) } ?: return@either null
             entity.toRegisteredQuiz().bind()
+        }
+    }
+
+    override suspend fun findByIds(ids: Set<String>): Either<WorkflowError, List<Quiz>> = withContextIO {
+        either {
+            if (ids.isEmpty()) return@either emptyList()
+            workflowBoundary { quizRepository.findAllById(ids).toList() }.map { it.toRegisteredQuiz().bind() }
         }
     }
 
@@ -368,6 +376,7 @@ internal class QuizPersistenceAdapter(
                 is QuizRetrievedEvent -> raise(ServerError("QuizRetrievedEvent is not a persistable event"))
                 is QuizzesSearchedEvent -> raise(ServerError("QuizzesSearchedEvent is not a persistable event"))
                 is QuizDetailRetrievedEvent -> raise(ServerError("QuizDetailRetrievedEvent is not a persistable event"))
+                is QuizGamePhotosDrawnEvent -> raise(ServerError("QuizGamePhotosDrawnEvent is not a persistable event"))
             }
         }
     }

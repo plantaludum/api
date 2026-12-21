@@ -2,6 +2,7 @@ package org.plantaludum.base.quiz.adapter.out.module
 
 import org.plantaludum.base.quiz.application.port.`in`.CreateQuizCommand
 import org.plantaludum.base.quiz.application.port.`in`.GetQuizDetailQuery
+import org.plantaludum.base.quiz.application.port.`in`.GetQuizGamePhotosQuery
 import org.plantaludum.base.quiz.application.port.`in`.GetQuizWithIdQuery
 import org.plantaludum.base.quiz.application.port.`in`.QuizApi
 import org.plantaludum.base.quiz.application.port.`in`.SearchQuizzesQuery
@@ -19,4 +20,7 @@ class LocalQuizApi : QuizApi {
 
   override suspend fun getQuizDetail(query: GetQuizDetailQuery) =
     ModuleApiRegistry.require(QuizApi::class).getQuizDetail(query)
+
+  override suspend fun getQuizGamePhotos(query: GetQuizGamePhotosQuery) =
+    ModuleApiRegistry.require(QuizApi::class).getQuizGamePhotos(query)
 }

@@ -44,6 +44,10 @@ class SecurityConfig(
         // the same rule but stays authenticated: no client needs it anonymously, the
         // detail is the public read. Must precede the /api/** rule (matched top-down).
         .requestMatchers(HttpMethod.GET, "/api/v1/quizzes/*/detail").permitAll()
+        // Public photos of a game: same read rule and same 404 as the detail. A POST only because
+        // the ids of the photos already seen do not fit in a URL; it writes nothing. Must precede
+        // the /api/** rule (matched top-down).
+        .requestMatchers(HttpMethod.POST, "/api/v1/quizzes/*/game-photos").permitAll()
         // Public feed: like search, the query is visibility-scoped (anonymous -> GLOBAL only), so
         // it's safe unauthenticated. Must precede the /api/** rule (matched top-down).
         .requestMatchers(HttpMethod.GET, "/api/v1/feed").permitAll()

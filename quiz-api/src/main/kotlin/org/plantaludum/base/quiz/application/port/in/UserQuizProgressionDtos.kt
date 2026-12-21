@@ -1,7 +1,7 @@
 package org.plantaludum.base.quiz.application.port.`in`
 
 import io.swagger.v3.oas.annotations.media.Schema
-import java.time.LocalDateTime
+import java.time.Instant
 
 // Out
 @Schema(description = "A user's progression on a single quiz.")
@@ -12,10 +12,8 @@ data class UserQuizProgressionDtoOut(
     val userId: String,
     @get:Schema(description = "Id of the quiz.")
     val quizId: String,
-    @get:Schema(description = "Best score achieved so far.", example = "42")
-    val bestScore: Long,
     @get:Schema(description = "Number of completed games on this quiz.", example = "7")
     val timesPlayed: Long,
-    @get:Schema(description = "When the quiz was last played.")
-    val lastPlayedAt: LocalDateTime,
+    @get:Schema(description = "Latest end time of the completed games on this quiz, as an instant in UTC.")
+    val lastPlayedAt: Instant,
 )

@@ -143,8 +143,9 @@ class QuizPersistenceAdapterArrowContractTest {
   private fun insertGame(quizId: String, status: String, userId: String = "player-1") {
     val now = LocalDateTime.now()
     namedParameterJdbcTemplate.update(
-      "INSERT INTO quiz_game (id, user_id, quiz_id, status, score, duration_seconds, started_at, finished_at) " +
-        "VALUES (:id, :userId, :quizId, :status, 10, 60, :startedAt, :finishedAt)",
+      "INSERT INTO quiz_game (id, user_id, quiz_id, status, level, plant_count, photos_per_question, names, " +
+        "question_count, right_answer_count, duration_seconds, started_at, finished_at) " +
+        "VALUES (:id, :userId, :quizId, :status, 'DISCOVERY', 4, 3, 'BOTH', 8, 8, 60, :startedAt, :finishedAt)",
       mapOf(
         "id" to UUID.randomUUID().toString(),
         "userId" to userId,

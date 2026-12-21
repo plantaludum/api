@@ -24,6 +24,9 @@ import org.plantaludum.common.workflow.WorkflowValidationError
 import org.springframework.jdbc.core.simple.JdbcClient
 import org.springframework.transaction.PlatformTransactionManager
 import org.springframework.transaction.support.TransactionTemplate
+import java.sql.Types
+import java.time.LocalDate
+import java.time.LocalTime
 
 internal class ObservationPersistenceAdapter(
     private val observationRepository: ObservationRepository,
@@ -50,7 +53,7 @@ internal class ObservationPersistenceAdapter(
     override suspend fun findByIds(ids: Collection<Long>): Either<WorkflowError, List<Observation>> = withContextIO {
         either {
             if (ids.isEmpty()) return@either emptyList()
-            workflowBoundary { observationRepository.findAllById(ids.toSet()) }.map { it.toDomain().bind() }
+            workflowBoundary { loadByIds(ids.toSet()) }.map { it.toDomain().bind() }
         }
     }
 
@@ -60,6 +63,81 @@ internal class ObservationPersistenceAdapter(
         reuse: MediaReusePolicy,
     ): Either<WorkflowError, Map<String, List<Observation>>> = withContextIO {
         either { candidates(taxonIds.distinct(), perTaxon, reuse).bind() }
+    }
+
+    /**
+     * The ids of the taxon are shuffled before the images are checked: checking the image of every
+     * observation of a species that has thousands of them costs more than the shuffle, and the
+     * walk stops at [perTaxon]. `OFFSET 0` keeps the planner from moving the checks below the sort.
+     */
+    override suspend fun drawDisplayCandidates(
+        taxonIds: Collection<String>,
+        perTaxon: Int,
+        seen: Map<String, List<Long>>,
+    ): Either<WorkflowError, Map<String, List<Observation>>> = withContextIO {
+        either {
+            val requested = taxonIds.distinct()
+            if (perTaxon <= 0) return@either requested.associateWith { emptyList() }
+            val seenPairs = requested.flatMap { taxonId -> seen[taxonId].orEmpty().map { taxonId to it } }
+            val drawn = workflowBoundary {
+                val freshByTaxon = jdbcClient.sql(
+                    """
+                    SELECT t.id AS requested_id, d.id AS observation_id
+                    FROM unnest(:taxonIds::varchar[]) AS t (id)
+                    CROSS JOIN LATERAL (
+                        SELECT coalesce(array_agg(s.id), '{}') AS ids
+                        FROM unnest(:seenTaxonIds::varchar[], :seenIds::bigint[]) AS s (taxon_id, id)
+                        WHERE s.taxon_id = t.id
+                    ) seen
+                    CROSS JOIN LATERAL (
+                        SELECT o.id FROM (
+                            SELECT u.id FROM (
+                                SELECT id FROM observation WHERE species_taxon_id = t.id
+                                UNION
+                                SELECT id FROM observation WHERE taxon_id = t.id
+                            ) u
+                            ORDER BY random()
+                            OFFSET 0
+                        ) o
+                        WHERE o.id <> ALL(seen.ids) AND $REUSABLE_IMAGE
+                        LIMIT :limit
+                    ) d
+                    """.trimIndent()
+                )
+                    .param("taxonIds", requested.toTypedArray(), Types.ARRAY)
+                    .param("seenTaxonIds", seenPairs.map { it.first }.toTypedArray(), Types.ARRAY)
+                    .param("seenIds", seenPairs.map { it.second }.toTypedArray(), Types.ARRAY)
+                    .param("limit", perTaxon)
+                    .query { row, _ -> row.getString("requested_id") to row.getLong("observation_id") }
+                    .list()
+                    .groupBy({ it.first }, { it.second })
+                requested.associateWith { taxonId ->
+                    val seenIds = seen[taxonId].orEmpty().toTypedArray()
+                    val fresh = freshByTaxon[taxonId].orEmpty()
+                    if (fresh.size >= perTaxon || seenIds.isEmpty()) return@associateWith fresh
+                    fresh + jdbcClient.sql(
+                        """
+                        SELECT o.id FROM (
+                            SELECT s.id, max(s.rank) AS rank FROM unnest(:seen::bigint[]) WITH ORDINALITY AS s (id, rank) GROUP BY s.id
+                        ) latest
+                        JOIN observation o ON o.id = latest.id
+                        WHERE (o.species_taxon_id = :taxonId OR o.taxon_id = :taxonId) AND $REUSABLE_IMAGE
+                        ORDER BY latest.rank
+                        LIMIT :limit
+                        """.trimIndent()
+                    )
+                        .param("taxonId", taxonId)
+                        .param("seen", seenIds, Types.ARRAY)
+                        .param("limit", perTaxon - fresh.size)
+                        .query { row, _ -> row.getLong(1) }
+                        .list()
+                }
+            }
+            val ids = drawn.values.flatten().toSet()
+            val byId = if (ids.isEmpty()) emptyMap() else
+                workflowBoundary { loadByIds(ids) }.map { it.toDomain().bind() }.associateBy { it.id.value }
+            drawn.mapValues { (_, observationIds) -> observationIds.mapNotNull(byId::get) }
+        }
     }
 
     override suspend fun countByTaxonId(taxonId: String): Either<WorkflowError, Int> = withContextIO {
@@ -132,9 +210,66 @@ internal class ObservationPersistenceAdapter(
         }
         val ids = pairs.map { it.second }.toSet()
         val byId = if (ids.isEmpty()) emptyMap() else
-            workflowBoundary { observationRepository.findAllById(ids) }.map { it.toDomain().bind() }.associateBy { it.id.value }
+            workflowBoundary { loadByIds(ids) }.map { it.toDomain().bind() }.associateBy { it.id.value }
         val grouped = pairs.groupBy({ it.first }, { it.second })
         taxonIds.associateWith { taxonId -> grouped[taxonId].orEmpty().sorted().mapNotNull(byId::get) }
+    }
+
+    /**
+     * Reads the observations and their media in two queries. The repository would read the media
+     * of each observation in a query of its own.
+     */
+    private fun loadByIds(ids: Set<Long>): List<ObservationEntity> {
+        if (ids.isEmpty()) return emptyList()
+        val idArray = ids.toTypedArray()
+        val media = jdbcClient.sql(
+            """
+            SELECT observation_id, id, type, url, license_type, license_rights_holder, created_date
+            FROM observation_media WHERE observation_id = ANY(:ids::bigint[]) ORDER BY id
+            """.trimIndent()
+        )
+            .param("ids", idArray, Types.ARRAY)
+            .query { rs, _ ->
+                rs.getLong("observation_id") to MediaRecord(
+                    id = rs.getLong("id"),
+                    type = rs.getString("type"),
+                    url = rs.getString("url"),
+                    licenseType = rs.getString("license_type"),
+                    licenseRightsHolder = rs.getString("license_rights_holder"),
+                    createdDate = rs.getObject("created_date", LocalDate::class.java),
+                )
+            }
+            .list()
+            .groupBy({ it.first }, { it.second })
+        return jdbcClient.sql(
+            """
+            SELECT id, taxon_id, species_taxon_id, gbif_id, dataset_id, event_date, event_time, recorded_by,
+                   decimal_latitude, decimal_longitude, country_code, locality, institution_code, source_url
+            FROM observation WHERE id = ANY(:ids::bigint[])
+            """.trimIndent()
+        )
+            .param("ids", idArray, Types.ARRAY)
+            .query { rs, _ ->
+                val id = rs.getLong("id")
+                ObservationEntity(
+                    id = id,
+                    taxonId = rs.getString("taxon_id"),
+                    speciesTaxonId = rs.getString("species_taxon_id"),
+                    gbifId = rs.getLong("gbif_id"),
+                    datasetId = rs.getObject("dataset_id", Int::class.javaObjectType),
+                    eventDate = rs.getObject("event_date", LocalDate::class.java),
+                    eventTime = rs.getObject("event_time", LocalTime::class.java),
+                    recordedBy = rs.getString("recorded_by"),
+                    decimalLatitude = rs.getObject("decimal_latitude", Double::class.javaObjectType),
+                    decimalLongitude = rs.getObject("decimal_longitude", Double::class.javaObjectType),
+                    countryCode = rs.getString("country_code"),
+                    locality = rs.getString("locality"),
+                    institutionCode = rs.getString("institution_code"),
+                    sourceUrl = rs.getString("source_url"),
+                    media = media[id].orEmpty().toSet(),
+                )
+            }
+            .list()
     }
 
     // Both image queries return images only; REUSABLE_ONLY additionally restricts to reuse-permitting

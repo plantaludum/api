@@ -5,6 +5,7 @@ import org.plantaludum.base.quiz.application.port.`in`.GetLikedQuizzesQuery
 import org.plantaludum.base.quiz.application.port.`in`.GetUserQuizGameHistoryQuery
 import org.plantaludum.base.quiz.application.port.`in`.GetUserQuizProgressionQuery
 import org.plantaludum.base.quiz.application.port.`in`.GetQuizDetailQuery
+import org.plantaludum.base.quiz.application.port.`in`.GetQuizGamePhotosQuery
 import org.plantaludum.base.quiz.application.port.`in`.GetQuizWithIdQuery
 import org.plantaludum.base.quiz.application.port.`in`.LikeQuizCommand
 import org.plantaludum.base.quiz.application.port.`in`.QuizApi
@@ -19,14 +20,14 @@ import org.plantaludum.base.quiz.application.port.out.like.FindUserQuizLikePort
 import org.plantaludum.base.quiz.application.port.out.FindQuizPort
 import org.plantaludum.base.quiz.application.port.out.progression.FindUserQuizProgressionPort
 import org.plantaludum.base.quiz.application.port.out.QuizEventPort
-import org.plantaludum.base.quiz.application.port.out.game.UserQuizGameEventPort
+import org.plantaludum.base.quiz.application.port.out.game.RecordUserQuizGamePort
 import org.plantaludum.base.quiz.application.port.out.like.UserQuizLikeEventPort
-import org.plantaludum.base.quiz.application.port.out.progression.UserQuizProgressionEventPort
 import org.plantaludum.base.quiz.application.workflows.CreateQuizUseCase
 import org.plantaludum.base.quiz.application.workflows.like.GetLikedQuizzesUseCase
 import org.plantaludum.base.quiz.application.workflows.game.GetUserQuizGameHistoryUseCase
 import org.plantaludum.base.quiz.application.workflows.progression.GetUserQuizProgressionUseCase
 import org.plantaludum.base.quiz.application.workflows.GetQuizDetailUseCase
+import org.plantaludum.base.quiz.application.workflows.GetQuizGamePhotosUseCase
 import org.plantaludum.base.quiz.application.workflows.GetQuizUseCase
 import org.plantaludum.base.quiz.application.workflows.like.LikeQuizUseCase
 import org.plantaludum.base.quiz.application.workflows.game.RecordUserQuizGameUseCase
@@ -57,6 +58,7 @@ class QuizApiConfig {
     val createQuizUseCase = CreateQuizUseCase(quizEventPort)
     val searchQuizzesUseCase = SearchQuizzesUseCase(findQuizPort, friendshipApi, observationApi, taxonApi, userProfileApi)
     val getQuizDetailUseCase = GetQuizDetailUseCase(getQuizUseCase, taxonApi, userProfileApi, observationApi)
+    val getQuizGamePhotosUseCase = GetQuizGamePhotosUseCase(getQuizUseCase, observationApi)
 
     return ModuleApiRegistry.register(QuizApi::class, object : QuizApi {
       override suspend fun getQuizWithId(query: GetQuizWithIdQuery) =
@@ -70,6 +72,9 @@ class QuizApiConfig {
 
       override suspend fun getQuizDetail(query: GetQuizDetailQuery) =
         getQuizDetailUseCase.execute(query)
+
+      override suspend fun getQuizGamePhotos(query: GetQuizGamePhotosQuery) =
+        getQuizGamePhotosUseCase.execute(query)
     })
   }
 
@@ -94,14 +99,14 @@ class QuizApiConfig {
   @Bean
   internal fun quizGameApiRegistration(
     findQuizPort: FindQuizPort,
-    quizGameEventPort: UserQuizGameEventPort,
+    recordUserQuizGamePort: RecordUserQuizGamePort,
     findUserQuizGamePort: FindUserQuizGamePort,
-    findUserQuizProgressionPort: FindUserQuizProgressionPort,
-    quizProgressionEventPort: UserQuizProgressionEventPort,
+    friendshipApi: FriendshipApi,
+    observationApi: ObservationApi,
   ): ModuleApiRegistration<UserQuizGameApi> {
-    val recordUserQuizGameUseCase =
-      RecordUserQuizGameUseCase(findQuizPort, quizGameEventPort, findUserQuizProgressionPort, quizProgressionEventPort)
-    val getUserQuizGameHistoryUseCase = GetUserQuizGameHistoryUseCase(findUserQuizGamePort)
+    val recordUserQuizGameUseCase = RecordUserQuizGameUseCase(findQuizPort, recordUserQuizGamePort)
+    val getUserQuizGameHistoryUseCase =
+      GetUserQuizGameHistoryUseCase(findUserQuizGamePort, findQuizPort, friendshipApi, observationApi)
 
     return ModuleApiRegistry.register(UserQuizGameApi::class, object : UserQuizGameApi {
       override suspend fun recordUserQuizGame(command: RecordUserQuizGameCommand) = recordUserQuizGameUseCase.execute(command)

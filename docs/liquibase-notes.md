@@ -503,3 +503,42 @@ Apply with `mvn -N liquibase:update`, API stopped (the previous code writes
 `dataset_key`). Rollback: `dataset_key` comes back as text, filled from the
 dictionary.
 
+## Games without a score: `quiz-10-games-without-score`
+
+The changeSet empties `quiz_game`, `quiz_game_error` and `quiz_progression`,
+then replaces the score columns by the number of questions, the right answers,
+the settings and the reason of each mistake. Times become `TIMESTAMPTZ`.
+Emptying is acceptable only because the application is not deployed and the app
+has never sent a game; the stored rows could not be converted.
+
+- `quiz_game.id` is supplied by the client and is the idempotency key of
+  `POST /api/v1/quiz-games`.
+- `idx_quiz_game_history` serves the history: the games of one user, the latest
+  end time first, then by id.
+
+### Deployment order
+
+Apply the changeSet together with the API that ships SDK 0.10.0: the previous
+API can neither read nor write these tables afterwards. In development, run
+`./seed replay quiz:demo-quiz-games` after the migration.
+
+### Rollback
+
+`rollbackCount 1` restores the previous columns on empty tables: the games
+recorded since the migration are lost. `QuizGamesWithoutScoreMigrationTest`
+covers the update and the rollback. The changeSet carries the label
+`games-without-score`, which `QuizEditorialMigrationTest` excludes so that its
+own rollback counts still target `quiz-6..8`.
+
+## Visibility map of `observation`: `observation-11`
+
+`observation-11-set-observation-visibility-map` runs `VACUUM (ANALYZE) observation`, outside a
+transaction as `observation-8` does. `VACUUM FULL` (`observation-8`) and the type change of
+`observation-10` rewrite the table and leave its visibility map empty, and autovacuum had not run
+since. Without the map an index-only scan reads the table for every row: the draw of the photos of
+a game (`POST /api/v1/quizzes/{id}/game-photos`) then read 7,000 to 15,000 table pages per
+species, about 3 s for a first game.
+
+The changeSet has the label `game-photos`, which `ObservationMigrationTest` leaves out with
+`taxon-observations-enrichment`: its rollbacks count changeSets from the end of the changelog.
+After a migration that rewrites `observation`, run the `VACUUM` again.

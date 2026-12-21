@@ -6,14 +6,22 @@ import assertk.assertions.isTrue
 import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import org.plantaludum.base.quiz.application.port.`in`.GameLevelDto
+import org.plantaludum.base.quiz.application.port.`in`.GameNamesDto
+import org.plantaludum.base.quiz.application.port.`in`.GameSettingsDto
 import org.plantaludum.base.quiz.application.port.`in`.GameStatusDto
+import org.plantaludum.base.quiz.application.port.`in`.QuizApi
+import org.plantaludum.base.quiz.application.port.`in`.QuizSortField
+import org.plantaludum.base.quiz.application.port.`in`.SearchQuizzesQuery
+import org.plantaludum.common.application.pagination.PageQuery
+import org.plantaludum.common.application.pagination.SortDirection
 import org.plantaludum.base.quiz.application.port.`in`.RecordUserQuizGameCommand
 import org.plantaludum.base.quiz.application.port.`in`.RecordUserQuizGameDtoIn
 import org.plantaludum.base.quiz.application.port.`in`.UserQuizGameApi
 import org.plantaludum.common.seeder.SeederType
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.jdbc.core.JdbcTemplate
-import java.time.LocalDateTime
+import java.time.Instant
 import java.util.UUID
 
 /**
@@ -27,6 +35,7 @@ class DemoQuizGamesSeederTest : SeederTestSupport() {
     @Autowired lateinit var jdbcTemplate: JdbcTemplate
     @Autowired lateinit var history: SeederHistoryRepository
     @Autowired lateinit var userQuizGameApi: UserQuizGameApi
+    @Autowired lateinit var quizApi: QuizApi
 
     private val seederId = "quiz:demo-quiz-games"
     private val playerIds: List<String> =
@@ -100,6 +109,46 @@ class DemoQuizGamesSeederTest : SeederTestSupport() {
     }
 
     @Test
+    fun `the seeded games have no score and carry valid settings and numbers`() {
+        seedQuizzesAndGames()
+
+        assertThat(
+            count(
+                "select count(*) from quiz_game g where g.user_id in (${playersInSql()}) and (" +
+                    "g.plant_count <> (select count(*) from quiz_species s where s.quiz_id = g.quiz_id) " +
+                    "or g.question_count <> 2 * g.plant_count " +
+                    "or (g.status = 'COMPLETED' and g.right_answer_count <> g.question_count) " +
+                    "or (g.status = 'ABANDONED' and g.right_answer_count >= g.question_count))",
+            ),
+        ).isEqualTo(0)
+        assertThat(count("select count(distinct id) from quiz_game where user_id in (${playersInSql()})")).isEqualTo(135)
+    }
+
+    /**
+     * The popularity counts the completed games and never read the score. Demo quiz `k` has
+     * `16 - k` completed games, as before the score left, so the sort gives quizzes 1 to 15 in order.
+     */
+    @Test
+    fun `the order by popularity is the same as before the score left`() {
+        seedQuizzesAndGames()
+
+        val byPopularity = runBlocking {
+            quizApi.searchQuizzes(
+                SearchQuizzesQuery(
+                    callerId = null,
+                    sort = QuizSortField.POPULARITY,
+                    direction = SortDirection.DESC,
+                    page = PageQuery(page = 0, size = 15),
+                ),
+            )
+        }.getOrNull()!!
+
+        assertThat(byPopularity.result.items.map { it.id }).isEqualTo(
+            (1..15).map { UUID.nameUUIDFromBytes("quiz:demo-quizzes:$it".toByteArray()).toString() },
+        )
+    }
+
+    @Test
     fun `replay regenerates games and progression instead of accumulating them`() {
         seedQuizzesAndGames()
         assertThat(gameCount()).isEqualTo(135)
@@ -131,19 +180,22 @@ class DemoQuizGamesSeederTest : SeederTestSupport() {
         runner.up(SeederType.DEV, only = "quiz:demo-quizzes")
         val quizId = UUID.nameUUIDFromBytes("quiz:demo-quizzes:1".toByteArray()).toString()
         val player = playerIds.first()
-        val startedAt = LocalDateTime.of(2026, 1, 20, 12, 0)
+        val startedAt = Instant.parse("2026-01-20T12:00:00Z")
 
         val result = runBlocking {
             userQuizGameApi.recordUserQuizGame(
                 RecordUserQuizGameCommand(
                     userId = player,
                     game = RecordUserQuizGameDtoIn(
+                        id = UUID.randomUUID().toString(),
                         quizId = quizId,
                         status = GameStatusDto.COMPLETED,
-                        score = 10,
+                        settings = GameSettingsDto(GameLevelDto.DISCOVERY, 4, 3, GameNamesDto.BOTH),
+                        questionCount = 8,
+                        rightAnswerCount = 8,
                         durationSeconds = 60,
                         startedAt = startedAt,
-                        finishedAt = startedAt.plusMinutes(1),
+                        finishedAt = startedAt.plusSeconds(60),
                     ),
                 ),
             )

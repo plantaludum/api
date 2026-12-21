@@ -70,6 +70,9 @@ internal class TestPersistenceConfig {
 class ObservationPersistenceAdapterArrowContractTest {
 
   companion object {
+    // JUnit builds one instance per test, so the counter lives with the shared container.
+    private val nextGbifId = java.util.concurrent.atomic.AtomicLong(880_000_000L)
+
     @Container
     @JvmStatic
     val postgres: PostgreSQLContainer<*> = PostgreSQLContainer("postgres:17-alpine")
@@ -460,5 +463,133 @@ class ObservationPersistenceAdapterArrowContractTest {
       assertThat((0..4).all { candidates.getValue("LIC$it").size == 1 }).isTrue()
       assertThat(candidates.getValue("LIC5")).isEmpty()
     }
+  }
+
+  /** One stored observation with one image under [license]; returns the observation id. */
+  private fun insertPhoto(taxonId: String, speciesTaxonId: String? = null, license: String = "CC_BY"): Long {
+    val gbifId = nextGbifId.getAndIncrement()
+    val id = jdbcClient.sql(
+      "INSERT INTO observation (taxon_id, species_taxon_id, gbif_id, event_date, institution_code) " +
+        "VALUES (:taxon, :species, :gbif, '2024-05-01', 'iNaturalist') RETURNING id",
+    ).param("taxon", taxonId).param("species", speciesTaxonId).param("gbif", gbifId).query(Long::class.java).single()
+    jdbcClient.sql(
+      "INSERT INTO observation_media (observation_id, type, url, license_type, license_rights_holder) " +
+        "VALUES (:observation, 'STILL_IMAGE', :url, :license, 'Jane Doe')",
+    ).param("observation", id).param("url", "https://example.org/$gbifId.jpg").param("license", license).update()
+    return id
+  }
+
+  private fun draw(taxonId: String, perTaxon: Int, seen: List<Long> = emptyList()): List<Long> = runBlocking {
+    (observationPersistenceAdapter.drawDisplayCandidates(listOf(taxonId), perTaxon, mapOf(taxonId to seen)) as Either.Right)
+      .value.getValue(taxonId).map { it.id.value }
+  }
+
+  @Test
+  fun `a draw gives different photos of the species, and two draws differ`() {
+    val ids = List(200) { insertPhoto("DRAW-MANY") }
+
+    val draws = List(5) { draw("DRAW-MANY", 6) }
+
+    draws.forEach { drawn ->
+      assertThat(drawn.size).isEqualTo(6)
+      assertThat(drawn.toSet().size).isEqualTo(6)
+      assertThat(ids.containsAll(drawn)).isTrue()
+    }
+    assertThat(draws.toSet().size > 1).isTrue()
+    assertThat(draws.any { it != ids.take(6) }).isTrue()
+  }
+
+  @Test
+  fun `a species with fewer photos than asked gives them all, and one without a photo gives none`() {
+    val ids = List(2) { insertPhoto("DRAW-FEW") }
+
+    assertThat(draw("DRAW-FEW", 6).toSet()).isEqualTo(ids.toSet())
+    assertThat(draw("DRAW-NONE", 6)).isEmpty()
+    assertThat(draw("DRAW-FEW", 0)).isEmpty()
+  }
+
+  @Test
+  fun `photos never seen are served before the seen ones`() {
+    val ids = List(20) { insertPhoto("DRAW-SEEN") }
+    val seen = ids.take(10)
+
+    repeat(5) {
+      val drawn = draw("DRAW-SEEN", 6, seen)
+      assertThat(drawn.size).isEqualTo(6)
+      assertThat(drawn.none { it in seen }).isTrue()
+    }
+  }
+
+  @Test
+  fun `too few new photos are completed with the seen ones, the oldest seen first`() {
+    val ids = List(8) { insertPhoto("DRAW-SHORT") }
+    val fresh = ids.take(2)
+    val seen = ids.drop(2).reversed()
+
+    val drawn = draw("DRAW-SHORT", 4, seen)
+
+    assertThat(drawn.take(2).toSet()).isEqualTo(fresh.toSet())
+    assertThat(drawn.drop(2)).isEqualTo(seen.take(2))
+  }
+
+  @Test
+  fun `when every photo was seen the ones seen the longest ago come back, a photo seen twice at its latest rank`() {
+    val (a, b, c, d) = List(4) { insertPhoto("DRAW-ALL-SEEN") }
+
+    assertThat(draw("DRAW-ALL-SEEN", 2, listOf(c, a, d, b))).isEqualTo(listOf(c, a))
+    assertThat(draw("DRAW-ALL-SEEN", 3, listOf(c, a, d, b, c))).isEqualTo(listOf(a, d, b))
+    assertThat(draw("DRAW-ALL-SEEN", 6, listOf(c, a, d, b))).isEqualTo(listOf(c, a, d, b))
+  }
+
+  @Test
+  fun `a seen id that is unknown or belongs to another species is ignored`() {
+    val own = insertPhoto("DRAW-OWN")
+    val foreign = insertPhoto("DRAW-FOREIGN")
+
+    assertThat(draw("DRAW-OWN", 6, listOf(999_999_999L, foreign, own))).isEqualTo(listOf(own))
+    assertThat(draw("DRAW-FOREIGN", 6, emptyList())).isEqualTo(listOf(foreign))
+  }
+
+  @Test
+  fun `a photo under a forbidden licence is never drawn, even when it was seen and is the only one`() {
+    val reserved = insertPhoto("DRAW-LICENCE", license = "ALL_RIGHTS_RESERVED")
+    val noDerivatives = insertPhoto("DRAW-LICENCE", license = "NO_DERIVATIVES")
+    val unknown = insertPhoto("DRAW-LICENCE", license = "UNKNOWN")
+    val open = insertPhoto("DRAW-LICENCE", license = "CC0")
+
+    repeat(5) { assertThat(draw("DRAW-LICENCE", 6).toSet()).isEqualTo(setOf(unknown, open)) }
+    assertThat(draw("DRAW-LICENCE", 6, listOf(reserved, noDerivatives, open, unknown))).isEqualTo(listOf(open, unknown))
+
+    val onlyForbidden = insertPhoto("DRAW-FORBIDDEN", license = "ALL_RIGHTS_RESERVED")
+    assertThat(draw("DRAW-FORBIDDEN", 6, listOf(onlyForbidden))).isEmpty()
+  }
+
+  @Test
+  fun `a photo of a variety counts for its species, once`() {
+    val ofSpecies = insertPhoto("DRAW-SPECIES", speciesTaxonId = "DRAW-SPECIES")
+    val ofVariety = insertPhoto("DRAW-VARIETY", speciesTaxonId = "DRAW-SPECIES")
+
+    val drawn = draw("DRAW-SPECIES", 6)
+    assertThat(drawn.size).isEqualTo(2)
+    assertThat(drawn.toSet()).isEqualTo(setOf(ofSpecies, ofVariety))
+    assertThat(draw("DRAW-VARIETY", 6)).isEqualTo(listOf(ofVariety))
+    assertThat(draw("DRAW-SPECIES", 6, listOf(ofSpecies, ofVariety))).isEqualTo(listOf(ofSpecies, ofVariety))
+  }
+
+  @Test
+  fun `several species are drawn in one call, each with its own seen photos`() {
+    val first = List(3) { insertPhoto("DRAW-BATCH-1") }
+    val second = List(3) { insertPhoto("DRAW-BATCH-2") }
+
+    val drawn = runBlocking {
+      observationPersistenceAdapter.drawDisplayCandidates(
+        listOf("DRAW-BATCH-1", "DRAW-BATCH-2", "DRAW-BATCH-3"), 2, mapOf("DRAW-BATCH-1" to first.take(2), "DRAW-BATCH-2" to first),
+      )
+    }.getOrNull()!!.mapValues { (_, observations) -> observations.map { it.id.value } }
+
+    assertThat(drawn.getValue("DRAW-BATCH-1")).isEqualTo(listOf(first[2], first[0]))
+    assertThat(second.containsAll(drawn.getValue("DRAW-BATCH-2"))).isTrue()
+    assertThat(drawn.getValue("DRAW-BATCH-2").size).isEqualTo(2)
+    assertThat(drawn.getValue("DRAW-BATCH-3")).isEmpty()
   }
 }
