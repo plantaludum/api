@@ -6,7 +6,7 @@ package org.plantaludum.base.quiz.adapter.out.persistence.ranking
  *
  * Only this component (and its own test) changes when the definition changes: the adapter injects
  * it and wraps [scoreSql] in a `LEFT JOIN`, so switching to likes, a composite, or a snapshot is a
- * new implementation plus a bean change. No caller, contract, or mobile code is affected.
+ * new implementation plus a bean change. No caller or contract is affected.
  *
  * Contract for [scoreSql]: a single `SELECT` with exactly two columns named `quiz_id` and `score`,
  * no trailing semicolon (it is embedded as a derived table). A quiz absent from the result scores

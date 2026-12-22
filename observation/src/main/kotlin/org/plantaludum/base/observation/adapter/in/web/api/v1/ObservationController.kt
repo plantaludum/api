@@ -2,13 +2,18 @@ package org.plantaludum.base.observation.adapter.`in`.web.api.v1
 
 import io.swagger.v3.oas.annotations.Operation
 import io.swagger.v3.oas.annotations.Parameter
+import io.swagger.v3.oas.annotations.headers.Header
 import io.swagger.v3.oas.annotations.media.ArraySchema
 import io.swagger.v3.oas.annotations.media.Content
 import io.swagger.v3.oas.annotations.media.Schema
 import io.swagger.v3.oas.annotations.responses.ApiResponse
 import io.swagger.v3.oas.annotations.tags.Tag
 import org.plantaludum.base.observation.adapter.`in`.web.V1ObservationPaths
+import org.plantaludum.base.observation.application.port.`in`.DEFAULT_RANDOM_IMAGES
 import org.plantaludum.base.observation.application.port.`in`.GetImagesForTaxonQuery
+import org.plantaludum.base.observation.application.port.`in`.GetRandomImagesPort
+import org.plantaludum.base.observation.application.port.`in`.GetRandomImagesQuery
+import org.plantaludum.base.observation.application.port.`in`.MAX_RANDOM_IMAGES
 import org.plantaludum.base.observation.application.port.`in`.GetTaxaPreviewsPort
 import org.plantaludum.base.observation.application.port.`in`.GetTaxaPreviewsQuery
 import org.plantaludum.base.observation.application.port.`in`.MAX_PREVIEW_TAXA
@@ -37,7 +42,42 @@ import org.springframework.web.bind.annotation.RestController
 class ObservationController internal constructor(
   private val observationApi: ObservationApi,
   private val getTaxaPreviewsPort: GetTaxaPreviewsPort,
+  private val getRandomImagesPort: GetRandomImagesPort,
 ) {
+
+  @Operation(
+    operationId = "getRandomImages",
+    summary = "Draw random photos of distinct species",
+    description = "Displayable photos drawn at random from the stored observations, at most one per " +
+      "species, each with its credit and licence. No pagination and no stable order: two calls " +
+      "usually differ. The list is shorter, or empty, when fewer species have a displayable photo. " +
+      "It reads the stored photos only, never calls GBIF and never queues a fetch. Public: no token " +
+      "is needed. Rate limited per client address.",
+  )
+  @ApiResponse(
+    responseCode = "200",
+    description = "At most `limit` photos of distinct species.",
+    content = [Content(array = ArraySchema(schema = Schema(implementation = MediaDtoOut::class)))],
+  )
+  @ApiResponse(
+    responseCode = "400",
+    description = "A limit outside 1 to $MAX_RANDOM_IMAGES (VALIDATION_ERROR).",
+    content = [Content(schema = Schema(implementation = ApplicationError::class))],
+  )
+  @ApiResponse(
+    responseCode = "429",
+    description = "Too many requests from this client address (TOO_MANY_REQUESTS). The `Retry-After` " +
+      "header gives the seconds to wait.",
+    headers = [Header(name = "Retry-After", description = "Seconds to wait before the next request.", schema = Schema(type = "integer"))],
+    content = [Content(schema = Schema(implementation = ApplicationError::class))],
+  )
+  @GetMapping(V1ObservationPaths.GET_RANDOM_IMAGES)
+  suspend fun getRandomImages(
+    @Parameter(description = "Number of photos, 1 to $MAX_RANDOM_IMAGES.", example = "8")
+    @RequestParam(defaultValue = "$DEFAULT_RANDOM_IMAGES") limit: Int,
+  ): ResponseEntity<*> =
+    getRandomImagesPort.getRandomImages(GetRandomImagesQuery(limit))
+      .fold({ it.toErrorResponse() }, { ResponseEntity.ok(it.images) })
 
   @Operation(
     operationId = "getTaxaPreviews",

@@ -34,6 +34,9 @@
         <springdoc.version>3.0.2</springdoc.version>
         <picocli.version>4.7.6</picocli.version>
         <kotlin-faker.version>1.16.0</kotlin-faker.version>
+        <bucket4j.version>8.23.0</bucket4j.version>
+        <!-- The version managed by Spring Boot, written here so that the rate limiter states its dependencies. -->
+        <caffeine.version>3.2.3</caffeine.version>
 
         <gatling.version>3.14.9</gatling.version>
         <gatling-maven-plugin.version>4.8.2</gatling-maven-plugin.version>

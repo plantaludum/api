@@ -288,7 +288,7 @@ databaseChangeLog:
   # A game has no score any more: it carries its number of questions, its right answers, its
   # settings and the reason of each mistake. The stored games have none of these, and their number
   # of questions cannot be derived, so the three tables are emptied. This is acceptable only
-  # because the application is not deployed and the app has never sent a game. In development,
+  # because the application is not deployed: no real game was ever recorded. In development,
   # `./seed replay quiz:demo-quiz-games` records the demo games again.
   # Times become TIMESTAMPTZ: they are exchanged as instants in UTC.
   # idx_quiz_game_history serves GET /quiz-games, which lists the games of one user, the latest

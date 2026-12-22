@@ -7,8 +7,8 @@ import org.plantaludum.common.types.ValidationErrors
 
 /**
  * A species entry within a quiz. [observations] is the (possibly empty) set of specific
- * observations the author pinned for this species; when empty, the app draws a random
- * media of the taxon at play time. The join entity `QuizSpeciesObservation` from the design
+ * observations the author pinned for this species; when empty, a random
+ * media of the taxon is drawn at play time. The join entity `QuizSpeciesObservation` from the design
  * carries no data beyond the observation id, so it collapses to a plain [ObservationId] list
  * here — it only re-materializes as a join table in persistence.
  */

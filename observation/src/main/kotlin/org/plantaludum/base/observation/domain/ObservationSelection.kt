@@ -1,8 +1,8 @@
 package org.plantaludum.base.observation.domain
 
 /**
- * The observations shown for one taxon, at most [limit], each with at least one image the app may
- * show. Pinned observations come first, in the order the quiz author chose; a pinned id that is
+ * The observations served for one taxon, at most [limit], each with at least one displayable
+ * image. Pinned observations come first, in the order the quiz author chose; a pinned id that is
  * missing, belongs to another taxon or has no displayable image is left out without error. The
  * cached observations of the taxon fill the remaining places by ascending id, so the choice and
  * the order stay the same from one read to the next. An observation belongs to the taxon as its

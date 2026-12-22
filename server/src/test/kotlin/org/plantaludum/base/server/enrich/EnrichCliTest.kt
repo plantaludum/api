@@ -2,6 +2,7 @@ package org.plantaludum.base.server.enrich
 
 import assertk.assertThat
 import assertk.assertions.contains
+import assertk.assertions.doesNotContain
 import assertk.assertions.isEqualTo
 import assertk.assertions.isFalse
 import assertk.assertions.isTrue
@@ -107,7 +108,7 @@ class EnrichCliTest : SeederTestSupport() {
     }
 
     @Test
-    fun `media targets union missing observations and unknown licences`() {
+    fun `media targets include quiz species without observations, not taxa for their photos of unknown licence`() {
         seedTaxon(99201)
         seedQuizSpecies("enrich-fixture-a", 99201)
 
@@ -122,7 +123,7 @@ class EnrichCliTest : SeederTestSupport() {
         val mediaTargets = targets.mediaTargets()
 
         assertThat(mediaTargets.contains("99201")).isTrue()
-        assertThat(mediaTargets.contains("99202")).isTrue()
+        assertThat(mediaTargets.contains("99202")).isFalse()
         assertThat(mediaTargets.contains("99203")).isFalse()
     }
 
@@ -168,6 +169,7 @@ class EnrichCliTest : SeederTestSupport() {
         }
         assertThat(out.toString()).contains("observations_without_detail")
         assertThat(out.toString()).contains("observations_without_displayable_media")
+        assertThat(out.toString()).doesNotContain("unknown_licence")
     }
 
     @Test

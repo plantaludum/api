@@ -44,13 +44,22 @@ internal data class ObservationData(
 internal sealed class Observation : ObservationFields {
     fun images(): List<MediaItem> = media.filter { it.isImage() }
 
-    /** Images the app is allowed to re-display (see [MediaItem.isReusableImage]). */
+    /** Images that may be re-displayed (see [MediaItem.isReusableImage]). */
     fun reusableImages(): List<MediaItem> = media.filter { it.isReusableImage() }
 
     fun addsNdEvidenceTo(previous: Observation): Boolean {
         val known = previous.media.filter { it.license.type == LicenseType.NO_DERIVATIVES }.map { it.url.value }.toSet()
         return media.any { it.isImage() && it.license.type == LicenseType.NO_DERIVATIVES && it.url.value !in known }
     }
+
+    /**
+     * Same observation without the media whose licence stayed unknown. Such a photo is never
+     * stored: it cannot be shown, and the source can publish it again later under a declared
+     * licence. Readers still see [LicenseType.UNKNOWN] before this point, so that a refresh can
+     * keep the known licence of a stored photo when GBIF omits it.
+     */
+    fun withoutUnknownLicences(): Observation =
+        withMedia(media.filterNot { it.license.type == LicenseType.UNKNOWN })
 
     /** Same observation (same id, same GBIF identity) with its media list replaced by a refresh. */
     abstract fun withMedia(media: List<MediaItem>): Observation
@@ -79,8 +88,8 @@ internal sealed class Observation : ObservationFields {
     fun primaryImage(): MediaItem? = images().firstOrNull()
 
     /**
-     * Whether this observation is worth caching and serving. The app only ever displays
-     * reuse-permitting images, so "usable" means it carries at least one such image — an observation
+     * Whether this observation is worth caching and serving. Only reuse-permitting images
+     * are ever served, so "usable" means it carries at least one such image — an observation
      * with only non-image or non-reusable media is useless to us and must not be cached.
      */
     fun hasUsableMedia(): Boolean = reusableImages().isNotEmpty()

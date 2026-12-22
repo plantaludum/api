@@ -27,4 +27,9 @@ class PhotoLicensePolicyTest {
             assertThat(License(requireNotNull(LicenseType.parse(raw))).allowsReuse()).isEqualTo(true)
         }
     }
+
+    @Test
+    fun `an unknown licence is never reusable`() {
+        assertThat(License(LicenseType.UNKNOWN, rightsHolder = "Ed Dolphin").allowsReuse()).isEqualTo(false)
+    }
 }

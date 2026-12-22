@@ -36,7 +36,7 @@ class TaxonObservationsEnrichmentMigrationTest {
                     it.executeUpdate(
                         """
                         INSERT INTO observation_media (observation_id, type, url, license_type)
-                        SELECT id, 'STILL_IMAGE', 'https://example.test/a.jpg', 'UNKNOWN' FROM observation WHERE gbif_id = 42
+                        SELECT id, 'STILL_IMAGE', 'https://example.test/a.jpg', 'CC_BY' FROM observation WHERE gbif_id = 42
                         """.trimIndent(),
                     )
                 }

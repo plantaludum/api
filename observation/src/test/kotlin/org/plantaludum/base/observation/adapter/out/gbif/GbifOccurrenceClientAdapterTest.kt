@@ -142,6 +142,31 @@ class GbifOccurrenceClientAdapterTest {
   }
 
   @Test
+  fun `refuses a photo without a licence in an occurrence without a licence`() {
+    val body = """
+      {
+        "count": 1,
+        "endOfRecords": true,
+        "results": [
+          {
+            "key": 1,
+            "eventDate": "2024-05-01",
+            "occurrenceStatus": "PRESENT",
+            "license": "UNSPECIFIED",
+            "media": [ { "type": "StillImage", "identifier": "https://example.org/a.jpg", "rightsHolder": "Ed Dolphin" } ]
+          }
+        ]
+      }
+    """.trimIndent()
+
+    runBlocking {
+      val observations = (adapterWithResponse(body).fetchObservations(taxonId = "42", limit = 10) as Either.Right).value
+
+      assertThat(observations.none { it.hasUsableMedia() }).isTrue()
+    }
+  }
+
+  @Test
   fun `drops ABSENT occurrences`() {
     val body = """
       {

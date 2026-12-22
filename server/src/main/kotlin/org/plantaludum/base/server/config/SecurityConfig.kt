@@ -51,6 +51,10 @@ class SecurityConfig(
         // Public feed: like search, the query is visibility-scoped (anonymous -> GLOBAL only), so
         // it's safe unauthenticated. Must precede the /api/** rule (matched top-down).
         .requestMatchers(HttpMethod.GET, "/api/v1/feed").permitAll()
+        // Public random photos: the route reads stored photos only, never GBIF, and is rate
+        // limited per client address by RandomImagesRateLimitFilter. Must precede the /api/** rule
+        // (matched top-down).
+        .requestMatchers(HttpMethod.GET, "/api/v1/observations/random-images").permitAll()
         .requestMatchers("/api/**").authenticated()
         .requestMatchers("/error").permitAll() // required for proper error reporting back to client
         .requestMatchers("/actuator/**").permitAll()

@@ -27,7 +27,7 @@ internal class MediaItem private constructor(
 ) {
     fun isImage(): Boolean = type == MediaType.STILL_IMAGE
 
-    /** A still image the app is legally allowed to re-display: an image under a reuse-permitting license. */
+    /** A still image that may legally be re-displayed: an image under a reuse-permitting license. */
     fun isReusableImage(): Boolean = isImage() && license.allowsReuse()
 
     /**

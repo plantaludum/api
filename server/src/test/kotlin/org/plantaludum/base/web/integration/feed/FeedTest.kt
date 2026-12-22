@@ -78,8 +78,7 @@ class FeedTest : BaseWebTest() {
 
     /**
      * A quiz card fetched with `includeTaxon=true` carries the French
-     * vernacular name of each registered species, so the mobile can display it instead of the
-     * scientific name.
+     * vernacular name of each registered species, beside the scientific name.
      */
     @Test
     fun `includeTaxon exposes the French vernacular name of a feed quiz species`() {

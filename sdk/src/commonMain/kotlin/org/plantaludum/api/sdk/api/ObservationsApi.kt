@@ -58,6 +58,49 @@ open class ObservationsApi : ApiClient {
     ): super(baseUrl = baseUrl, httpClient = httpClient)
 
     /**
+     * Draw random photos of distinct species
+     * Displayable photos drawn at random from the stored observations, at most one per species, each with its credit and licence. No pagination and no stable order: two calls usually differ. The list is shorter, or empty, when fewer species have a displayable photo. It reads the stored photos only, never calls GBIF and never queues a fetch. Public: no token is needed. Rate limited per client address.
+     * @param limit Number of photos, 1 to 20. (optional, default to 8)
+     * @return kotlin.collections.List<MediaDtoOut>
+     */
+    @Suppress("UNCHECKED_CAST")
+    open suspend fun getRandomImages(limit: kotlin.Int? = 8): HttpResponse<kotlin.collections.List<MediaDtoOut>> {
+
+        val localVariableAuthNames = listOf<String>()
+
+        val localVariableBody = 
+            io.ktor.client.utils.EmptyContent
+
+        val localVariableQuery = mutableMapOf<String, List<String>>()
+        limit?.apply { localVariableQuery["limit"] = listOf("$limit") }
+        val localVariableHeaders = mutableMapOf<String, String>()
+
+        val localVariableConfig = RequestConfig<kotlin.Any?>(
+            RequestMethod.GET,
+            "/api/v1/observations/random-images",
+            query = localVariableQuery,
+            headers = localVariableHeaders,
+            requiresAuthentication = false,
+        )
+
+        return request(
+            localVariableConfig,
+            localVariableBody,
+            localVariableAuthNames
+        ).wrap<GetRandomImagesResponse>().map { value }
+    }
+
+    @Serializable(GetRandomImagesResponse.Companion::class)
+    private class GetRandomImagesResponse(val value: List<MediaDtoOut>) {
+        companion object : KSerializer<GetRandomImagesResponse> {
+            private val serializer: KSerializer<List<MediaDtoOut>> = serializer<List<MediaDtoOut>>()
+            override val descriptor = serializer.descriptor
+            override fun serialize(encoder: Encoder, value: GetRandomImagesResponse) = serializer.serialize(encoder, value.value)
+            override fun deserialize(decoder: Decoder) = GetRandomImagesResponse(serializer.deserialize(decoder))
+        }
+    }
+
+    /**
      * Get the preview images of several taxa
      * Follow-up of a species search whose items are PENDING: the cached preview image of each taxon, or whether one is still being fetched. It reads the cache only, never calls GBIF and never queues a fetch. One entry per distinct id, in the order of first appearance; an unknown id is UNAVAILABLE. Authenticated, no specific role.
      * @param taxonIds Catalogue of Life ids, 1 to 20 distinct ones; blank and repeated values are ignored.

@@ -101,7 +101,7 @@ class QuizController(
   @Operation(
     operationId = "getQuizDetail",
     summary = "Get the detail of a quiz",
-    description = "Public read of a quiz for its detail screen: the quiz, its author name, and per " +
+    description = "Public read of the detail of a quiz: the quiz, its author name, and per " +
       "species its names and up to three observations, each with one reusable image, the date, " +
       "the local time, the country code, the place name and the publishing institution. " +
       "Bounded by visibility: GLOBAL and official quizzes for anyone, plus, for a signed-in " +

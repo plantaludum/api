@@ -3,6 +3,7 @@ package org.plantaludum.base.observation.adapter.out.config
 import org.plantaludum.base.observation.adapter.out.persistence.MediaRefreshStateAdapter
 import org.plantaludum.base.observation.adapter.out.persistence.ObservationPersistenceAdapter
 import org.plantaludum.base.observation.adapter.out.persistence.ObservationRepository
+import org.plantaludum.base.observation.adapter.out.persistence.RandomPhotosPersistenceAdapter
 import org.plantaludum.base.observation.adapter.out.persistence.TaxonMediaRefreshRepository
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
@@ -26,5 +27,9 @@ internal class ObservationPersistenceConfig {
     taxonMediaRefreshRepository: TaxonMediaRefreshRepository,
     jdbcClient: JdbcClient,
   ): MediaRefreshStateAdapter = MediaRefreshStateAdapter(taxonMediaRefreshRepository, jdbcClient)
+
+  @Bean
+  internal fun randomPhotosPersistenceAdapter(jdbcClient: JdbcClient): RandomPhotosPersistenceAdapter =
+    RandomPhotosPersistenceAdapter(jdbcClient)
 
 }

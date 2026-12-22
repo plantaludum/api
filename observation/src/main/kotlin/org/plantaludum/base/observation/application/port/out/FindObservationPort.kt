@@ -30,7 +30,7 @@ internal interface FindObservationPort {
     ): Either<WorkflowError, Map<String, List<Observation>>>
 
     /**
-     * At most [perTaxon] observations per requested taxon that carry an image the app may show,
+     * At most [perTaxon] observations per requested taxon that carry a displayable image,
      * drawn at random among those whose id is not in [seen] for the taxon. When they are too few,
      * the list is completed with the seen ones, in the order of [seen]. A seen id that is unknown,
      * belongs to another taxon or has no such image is ignored. An observation belongs to a taxon

@@ -273,7 +273,7 @@ internal class ObservationPersistenceAdapter(
     }
 
     // Both image queries return images only; REUSABLE_ONLY additionally restricts to reuse-permitting
-    // licenses (what the app is allowed to display), ANY keeps every image regardless of license.
+    // licenses (the only ones that may be served), ANY keeps every image regardless of license.
     private fun MediaItem.matches(reuse: MediaReusePolicy): Boolean =
         if (reuse == MediaReusePolicy.REUSABLE_ONLY) isReusableImage() else isImage()
 
@@ -337,12 +337,13 @@ internal class ObservationPersistenceAdapter(
     private fun excludeDeniedMedia(observation: Observation): Observation {
         val blocked = jdbcClient.sql("SELECT url FROM observation_media_permanent_denial WHERE gbif_id = :id")
             .param("id", observation.gbifRef.gbifId).query { row, _ -> row.getString(1) }.list().toHashSet()
-        return observation.withMedia(observation.media.filter { it.url.value !in blocked || !it.isReusableImage() })
+        val known = observation.withoutUnknownLicences()
+        return known.withMedia(known.media.filter { it.url.value !in blocked || !it.isReusableImage() })
     }
 
     /**
      * Last line of the media-only rule: an observation is stored only with at least one image
-     * that the app may show. The earlier lines are the GBIF query filter (`StillImage` and
+     * under a reusable licence. The earlier lines are the GBIF query filter (`StillImage` and
      * reusable licences), `toObservation` dropping records without an image, and the use cases
      * filtering on [Observation.hasUsableMedia]. The whole batch is checked before the first
      * write, so a rejected batch writes nothing.
@@ -420,7 +421,7 @@ internal class ObservationPersistenceAdapter(
 
 /** SQL form of [MediaItem.isReusableImage]; `License.allowsReuse` and this clause change together. */
 internal const val REUSABLE_MEDIA_PREDICATE =
-    "m.type = 'STILL_IMAGE' AND m.license_type NOT IN ('ALL_RIGHTS_RESERVED', 'NO_DERIVATIVES')"
+    "m.type = 'STILL_IMAGE' AND m.license_type NOT IN ('ALL_RIGHTS_RESERVED', 'NO_DERIVATIVES', 'UNKNOWN')"
 
 private const val REUSABLE_IMAGE =
     "EXISTS (SELECT 1 FROM observation_media m WHERE m.observation_id = o.id AND $REUSABLE_MEDIA_PREDICATE)"

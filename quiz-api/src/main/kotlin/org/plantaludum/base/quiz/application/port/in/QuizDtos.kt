@@ -157,7 +157,7 @@ data class QuizTaxonDtoOut(
     val vernacularName: String? = null,
 )
 @Schema(
-    description = "A quiz as the detail screen shows it: its species with names and up to three " +
+    description = "The detail of a quiz: its species with names and up to three " +
         "observations each. No author or recipient id is exposed.",
 )
 data class QuizDetailDtoOut(

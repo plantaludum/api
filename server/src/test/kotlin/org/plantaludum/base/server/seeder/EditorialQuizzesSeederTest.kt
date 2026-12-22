@@ -13,7 +13,7 @@ import java.util.UUID
 
 /**
  * The PROD editorial seeder is what makes the anonymous catalogue non-empty. These tests pin the
- * contract the mobile depends on: three complete GLOBAL quizzes of species resolved in the
+ * contract of that catalogue: three complete GLOBAL quizzes of species resolved in the
  * referential, deterministic ids, an exact `down`, and idempotent replay.
  */
 class EditorialQuizzesSeederTest : SeederTestSupport() {

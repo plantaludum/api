@@ -19,14 +19,13 @@ class EnrichmentTargets(
     data class EnrichmentStatus(
         val quizSpeciesWithoutObservation: Int,
         val taxaWithoutObservation: Int,
-        val mediaWithUnknownLicence: Int,
         /**
          * Observations without any of the four occurrence details (time, place name, institution,
          * source URL). A record that GBIF publishes without them stays counted after a successful
          * refresh, so this counter does not reach 0 and a later `--force` asks GBIF again for it.
          */
         val observationsWithoutDetail: Int,
-        /** Observations whose media hold no image the app may show (kept, never deleted automatically). */
+        /** Observations whose media hold no displayable image (kept, never deleted automatically). */
         val observationsWithoutDisplayableMedia: Int,
     )
 
@@ -36,9 +35,9 @@ class EnrichmentTargets(
     ).query { rs, _ -> rs.getString("state") to rs.getInt("n") }.list().toMap()
 
     /**
-     * A ∪ C ∪ D: registered taxa with a quiz species but no cached observation (as exact taxon or
-     * as species, the rule the quiz detail reads with), taxa with an unknown media
-     * licence, and taxa with an observation that has none of the occurrence details yet.
+     * A ∪ D: registered taxa with a quiz species but no cached observation (as exact taxon or as
+     * species, the rule the quiz detail reads with), and taxa with an observation that has none of
+     * the occurrence details yet.
      */
     fun mediaTargets(): List<String> = jdbcClient.sql(
         """
@@ -49,11 +48,6 @@ class EnrichmentTargets(
               from quiz_species qs
               join taxon t on t.id = qs.taxon_id
              where not exists (select 1 from observation o where o.taxon_id = qs.taxon_id or o.species_taxon_id = qs.taxon_id)
-            union
-            select o.taxon_id
-              from observation o
-              join observation_media m on m.observation_id = o.id
-             where m.license_type = 'UNKNOWN'
             union
             select o.taxon_id
               from observation o
@@ -77,8 +71,6 @@ class EnrichmentTargets(
                from quiz_species qs
               where not exists (select 1 from observation o where o.taxon_id = qs.taxon_id or o.species_taxon_id = qs.taxon_id))
                 as taxa_without_observation,
-            (select count(*) from observation_media where license_type = 'UNKNOWN')
-                as media_with_unknown_licence,
             (select count(*)
                from observation o
               where o.event_time is null
@@ -92,14 +84,13 @@ class EnrichmentTargets(
                   select 1 from observation_media m
                    where m.observation_id = o.id
                      and m.type = 'STILL_IMAGE'
-                     and m.license_type not in ('ALL_RIGHTS_RESERVED', 'NO_DERIVATIVES')))
+                     and m.license_type not in ('ALL_RIGHTS_RESERVED', 'NO_DERIVATIVES', 'UNKNOWN')))
                 as observations_without_displayable_media
         """.trimIndent()
     ).query { rs, _ ->
         EnrichmentStatus(
             quizSpeciesWithoutObservation = rs.getInt("quiz_species_without_observation"),
             taxaWithoutObservation = rs.getInt("taxa_without_observation"),
-            mediaWithUnknownLicence = rs.getInt("media_with_unknown_licence"),
             observationsWithoutDetail = rs.getInt("observations_without_detail"),
             observationsWithoutDisplayableMedia = rs.getInt("observations_without_displayable_media"),
         )

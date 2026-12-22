@@ -227,8 +227,8 @@ databaseChangeLog:
             tableName: observation
             columnName: event_time
 
-  # `country` held GBIF's English country name, which nothing reads: the app localises the name
-  # from `country_code`. Destructive, so it is a separate changeSet. The previous application code
+  # `country` held GBIF's English country name, which nothing reads: only `country_code`
+  # is served. Destructive, so it is a separate changeSet. The previous application code
   # still writes `country`, so this changeSet and the code that stops writing it deploy together.
   # The rollback restores an empty, nullable column: the old values are lost, and the previous
   # code fills the column again only for observations it saves afterwards.
@@ -582,6 +582,23 @@ databaseChangeLog:
       changes:
         - sql:
             sql: VACUUM (ANALYZE) observation;
+      rollback:
+        - sql:
+            sql: SELECT 1;
+
+  # A photo of unknown licence is never served, so the rows stored before this rule are deleted.
+  # Only the media rows go: the observations and their ids stay, because quiz pins and the photos
+  # seen in a game refer to them. The enrichment can store such a photo again once the source
+  # publishes it under a declared licence.
+  # Compatibility: the deployed version reads the remaining rows unchanged.
+  # Rollback: none, because the deleted rows cannot be restored. This is an irreversible data cleanup.
+  - changeSet:
+      id: observation-12-delete-unknown-licence-media
+      author: plantaludum
+      labels: unknown-licence-media
+      changes:
+        - sql:
+            sql: DELETE FROM observation_media WHERE license_type = 'UNKNOWN';
       rollback:
         - sql:
             sql: SELECT 1;

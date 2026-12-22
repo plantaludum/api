@@ -128,7 +128,7 @@ open class QuizzesApi : ApiClient {
 
     /**
      * Get the detail of a quiz
-     * Public read of a quiz for its detail screen: the quiz, its author name, and per species its names and up to three observations, each with one reusable image, the date, the local time, the country code, the place name and the publishing institution. Bounded by visibility: GLOBAL and official quizzes for anyone, plus, for a signed-in caller, their own quizzes, FRIEND quizzes of an accepted friend and system-generated quizzes assigned to them. A species whose images are still being fetched is PENDING: call again a few seconds later.
+     * Public read of the detail of a quiz: the quiz, its author name, and per species its names and up to three observations, each with one reusable image, the date, the local time, the country code, the place name and the publishing institution. Bounded by visibility: GLOBAL and official quizzes for anyone, plus, for a signed-in caller, their own quizzes, FRIEND quizzes of an accepted friend and system-generated quizzes assigned to them. A species whose images are still being fetched is PENDING: call again a few seconds later.
      * @param id Id of the quiz.
      * @param acceptLanguage Languages for vernacular names, as a BCP 47 weighted list. A name is served in the first requested language that has one, else in English, else it is null. Never causes a 400. (optional)
      * @return QuizDetailDtoOut

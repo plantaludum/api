@@ -8,10 +8,11 @@ from `./ingest` (`docs/ingestion.md`); `./enrich` repairs what remains.
 |---|---|---|
 | **A** | A quiz taxon with no cached observation has no preview image. | Adds missing observations (up to 10 per taxon) from GBIF. |
 | ~~B~~ | French vernacular names. | Removed: the names come from the ColDP import, in every language. |
-| **C** | 417 media rows created before `5875934` kept `license_type = UNKNOWN`. | Re-parses cached media licences in the same GBIF pass as A. |
+| ~~C~~ | Media rows of unknown licence. | Removed: the `observation-12-delete-unknown-licence-media` changeset leaves none, and a photo of unknown licence is no longer stored. |
+| **D** | An observation without time, place name, institution or source page. | Re-reads the occurrence detail in the same GBIF pass as A. |
 
-A and C share one use case and one GBIF round trip per taxon, so they cannot
-diverge.
+A and D share one use case and one GBIF round trip per taxon, so they cannot
+diverge. The same pass still re-parses the licences of the cached media.
 
 > Enrichment that starts when a quiz is created (outbox, rapid lane, GBIF download batches) is a
 > separate mechanism, explained in
@@ -40,7 +41,7 @@ Then:
 
 ```bash
 ./enrich status                  # counters + last-outcome diagnostics
-./enrich media --dry-run         # list A ∪ C targets, no GBIF call
+./enrich media --dry-run         # list A ∪ D targets, no GBIF call
 ./enrich media                   # backfill media + licences
 ```
 
@@ -75,7 +76,7 @@ of the observation module.
 The defaults are also written in `server/src/main/resources/application.yml`;
 they can be changed without a code change.
 
-## Media refresh (A + C)
+## Media refresh (A + D)
 
 Per taxon, in one GBIF pass:
 
@@ -91,6 +92,7 @@ Per taxon, in one GBIF pass:
    cache ceiling keeps `search` cheap: listings load a taxon's observation rows;
 5. **known** observations present in the response have their media rebuilt:
    - a known licence is **never** replaced by `UNKNOWN`;
+   - a new photo whose licence stays `UNKNOWN` is not stored;
    - a missing `rightsHolder` keeps the previous one;
    - `observation.id` is stable (`quiz_species_observation` references it);
    - only rows that actually changed are rewritten (idempotent second run);
@@ -236,12 +238,12 @@ select distinct qs.taxon_id from quiz_species qs
  where not exists (select 1 from observation o
                     where o.taxon_id = qs.taxon_id or o.species_taxon_id = qs.taxon_id);
 
--- C: taxa with at least one media whose licence is unknown
+-- D: taxa with an observation that has none of the occurrence details
 select distinct o.taxon_id from observation o
-  join observation_media m on m.observation_id = o.id
- where m.license_type = 'UNKNOWN';
+ where o.event_time is null and o.locality is null
+   and o.institution_code is null and o.source_url is null;
 
--- A ∪ C is what `enrich media` iterates.
+-- A ∪ D is what `enrich media` iterates.
 ```
 
 Control after a backfill:
@@ -404,7 +406,7 @@ Une licence omise par la source ne lève pas un ND déjà attesté. En cas de mi
 
 Quand l’occurrence est stockée, une photo ND nouvellement découverte peut être enregistrée comme preuve non affichable, même si sa photo n’avait jamais été mise en cache. Une occurrence entièrement rejetée sans parent local ne crée pas de ligne de cache ni de preuve ND dans PostgreSQL ; le registre permanent reste réservé aux interdictions permanentes.
 
-Les anciennes lignes `UNKNOWN` restent lisibles selon la politique du cache historique ; elles ne sont ni converties en ND ni prises pour une preuve de licence. Les nouveaux médias des deux voies d’enrichissement dont la licence effective n’est pas reconnue sont écartés.
+Une photo de licence inconnue n’est jamais servie ni stockée. Les anciennes lignes `UNKNOWN` sont supprimées par une migration, sans toucher à leurs observations ni à leurs identifiants. Les nouveaux médias des deux voies d’enrichissement dont la licence effective n’est pas reconnue sont écartés.
 
 ### Lots `SUSPENDED` : reprise automatique
 

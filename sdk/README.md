@@ -23,6 +23,22 @@ Everything related to the SDK lives in this `sdk/` directory — it is a standal
 Gradle build nested inside the (Maven-based) `api` repository and does not interact
 with the application's `pom.xml`.
 
+## Version 0.11.0 — random photos
+
+0.11.0 is **additive**: a 0.10.0 client keeps working against the 0.11.0 API.
+
+- New `ObservationsApi.getRandomImages(limit)` (`GET /api/v1/observations/random-images`),
+  public: at most `limit` (1 to 20, 8 by default) displayable photos of distinct species, as
+  `List<MediaDtoOut>`, each with its credit and licence. No pagination and no stable order.
+  `400 VALIDATION_ERROR` for a `limit` outside 1 to 20.
+- The route is rate limited per client address: `429 TOO_MANY_REQUESTS` with a `Retry-After`
+  header in seconds.
+- `MediaDtoOut` is unchanged.
+
+0.11.0 is **not published, no tag, no GitHub release** (same decision as 0.10.0):
+`build.gradle.kts` keeps the published `0.5.0` coordinates and the consumer builds this
+source through `includeBuild("../api/sdk")`.
+
 ## Version 0.10.0 — breaking (games, progression, photos of a game)
 
 0.10.0 is **not source compatible** for the games and the progression. Deploy it with the

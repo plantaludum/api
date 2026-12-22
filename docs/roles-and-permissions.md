@@ -237,6 +237,27 @@ when the page holds a `FRIEND` quiz of another author; a failed lookup fails
 the request instead of hiding or showing a name. The photo comes from the
 observation cache only (never GBIF) and is `null` when the cache has none.
 
+## Random photos
+
+| Endpoint | Access | Notes |
+|---|---|---|
+| `GET /api/v1/observations/random-images?limit=` | **public** (`permitAll` in `SecurityConfig`, for `GET` on this exact path), rate limited per client address | `200 List<MediaDtoOut>`: at most `limit` (1 to 20, 8 by default) displayable photos of distinct species; `400 VALIDATION_ERROR` for a `limit` outside 1 to 20; `429 TOO_MANY_REQUESTS` with `Retry-After` over the rate limit |
+
+The route needs no token. A token, when sent, is checked like on any route, so an invalid one answers `401`. There is
+no pagination and no stable order: each call draws again, and the list is shorter, or
+empty, when fewer species have a displayable photo. The route reads the stored photos only:
+it never asks GBIF and never queues a fetch, so a public caller cannot spend the GBIF quota.
+The draw comes from a pool of candidates that each server instance rebuilds at most once an
+hour.
+
+**Rate limit.** `RandomImagesRateLimitFilter` accepts 30 requests per minute per client
+address (`plantaludum.rate-limit.random-images.requests` and `.period`), with or without a
+token: it runs before Spring Security. Over the limit, it answers `429` with `Retry-After`
+(seconds) and the usual error body with the code `TOO_MANY_REQUESTS`. No other route is
+limited. The buckets live in the memory of each server instance, so several instances each
+apply their own limit. The client address is `request.remoteAddr`: behind a reverse proxy,
+set `server.forward-headers-strategy`, or every client shares the address of the proxy.
+
 ## Searching taxa
 
 | Endpoint | Access | Notes |

@@ -63,7 +63,7 @@ class GetCachedImagesForTaxaUseCaseTest {
   }
 
   @Test
-  fun `media the app may not show are left out`() {
+  fun `media that are not displayable are left out`() {
     val store = FakeObservationStore().apply {
       seed(observation(1, "1", license = LicenseType.ALL_RIGHTS_RESERVED))
       seed(observation(2, "1", type = MediaType.SOUND))

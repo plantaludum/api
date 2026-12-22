@@ -230,7 +230,8 @@ internal class RefreshTaxonMediaUseCase(
       )
     }
     val containsNd = refreshed.any { it.license.type == LicenseType.NO_DERIVATIVES }
-    return refreshed + cached.filter {
+    // A photo still of unknown licence here has no stored licence to keep, so it is refused.
+    return refreshed.filterNot { it.license.type == LicenseType.UNKNOWN } + cached.filter {
       it.url.value !in incomingByUrl && (containsNd || it.license.type == LicenseType.NO_DERIVATIVES)
     }
   }

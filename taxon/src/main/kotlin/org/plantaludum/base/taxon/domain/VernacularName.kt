@@ -21,8 +21,8 @@ internal data class VernacularName(
         const val FRENCH = "fra"
 
         /**
-         * Builds a validated name. Blank (not merely empty) text is rejected: `"  "` would render
-         * as an invisible label once the mobile falls back only when the value is null.
+         * Builds a validated name. Blank (not merely empty) text is rejected: `"  "` would be
+         * served as a name, while only a null value says that a taxon has no name.
          */
         context(raise: Raise<ValidationErrors>)
         fun of(name: String, language: String = FRENCH, preferred: Boolean = false): VernacularName {

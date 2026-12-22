@@ -292,7 +292,7 @@ class QuizTaxonsObservationsEnrichmentBatchIntegrationTest : BaseWebTest() {
         jdbc.update(
             """
             INSERT INTO observation_media(observation_id, type, url, license_type)
-            SELECT o.id, 'STILL_IMAGE', 'https://example.test/fixture-' || n || '.jpg', 'UNKNOWN'
+            SELECT o.id, 'STILL_IMAGE', 'https://example.test/fixture-' || n || '.jpg', 'CC_BY'
             FROM observation o CROSS JOIN generate_series(1,19) n WHERE o.gbif_id = 48566099
             """.trimIndent(),
         )

@@ -8,6 +8,8 @@ internal data class License(
     val type: LicenseType,
     val rightsHolder: String? = null,
 ) {
-    // Historical UNKNOWN rows still work because the original declarations cannot be recovered from storage.
-    fun allowsReuse(): Boolean = type != LicenseType.ALL_RIGHTS_RESERVED && type != LicenseType.NO_DERIVATIVES
+    fun allowsReuse(): Boolean = when (type) {
+        LicenseType.CC0, LicenseType.CC_BY, LicenseType.CC_BY_NC, LicenseType.CC_BY_SA, LicenseType.CC_BY_NC_SA -> true
+        LicenseType.ALL_RIGHTS_RESERVED, LicenseType.NO_DERIVATIVES, LicenseType.UNKNOWN -> false
+    }
 }

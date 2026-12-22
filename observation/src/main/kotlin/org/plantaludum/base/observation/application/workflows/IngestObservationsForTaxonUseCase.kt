@@ -21,8 +21,8 @@ internal class IngestObservationsForTaxonUseCase(
       val fetched = gbifOccurrenceClientPort.fetchObservationsPaged(command.taxonId, command.limit)
         .mapLeft { it.toApplicationError() }.bind()
 
-      // Rule: the app can only display reuse-permitting images, so an observation carrying none is
-      // useless to cache. Drop those up front — we never persist an observation we can't show.
+      // Rule: only reuse-permitting images may be served, so an observation carrying none is
+      // useless to cache. Drop those up front — we never persist an observation we can't serve.
       // Paging (see fetchObservationsPaged) already looks at extra pages when a batch is heavy on
       // non-reusable media; pagination stops as soon as `limit` displayable observations exist.
       val displayable = fetched.filter { it.hasUsableMedia() }.take(command.limit)

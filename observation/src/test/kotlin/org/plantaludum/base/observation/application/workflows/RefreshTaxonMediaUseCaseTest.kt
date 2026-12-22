@@ -217,6 +217,33 @@ class RefreshTaxonMediaUseCaseTest {
   }
 
   @Test
+  fun `does not add an observation whose only photo has an unknown licence`() {
+    runBlocking {
+      val store = FakeObservationStore()
+      val gbif = FakeGbifOccurrenceClientPort(result = Either.Right(listOf(anObservation(1L, licenseType = LicenseType.UNKNOWN))))
+
+      val event = useCase(gbif, store, FakeMediaRefreshStatePort()).execute(RefreshTaxonMediaCommand(taxonId = "1")).getOrNull()!!
+
+      assertThat(event.observationsAdded).isEqualTo(0)
+      assertThat(store.ofTaxon("1")).isEqualTo(emptyList())
+    }
+  }
+
+  @Test
+  fun `a new photo of unknown licence is not added to a cached observation`() {
+    runBlocking {
+      val old = anObservation(1L, id = 10L, licenseType = LicenseType.CC_BY)
+      val store = FakeObservationStore().apply { seed(old) }
+      val unknown = anObservation(1L, url = "https://example.org/unknown.jpg", licenseType = LicenseType.UNKNOWN).media.single()
+      val gbif = FakeGbifOccurrenceClientPort(result = Either.Right(listOf(old.withMedia(old.media + unknown))))
+
+      useCase(gbif, store, FakeMediaRefreshStatePort()).execute(RefreshTaxonMediaCommand(taxonId = "1", force = true))
+
+      assertThat(store.ofTaxon("1").single().media.map { it.url.value }).isEqualTo(listOf(old.media.single().url.value))
+    }
+  }
+
+  @Test
   fun `records nothing at source when GBIF has no usable media`() {
     runBlocking {
       val store = FakeObservationStore()

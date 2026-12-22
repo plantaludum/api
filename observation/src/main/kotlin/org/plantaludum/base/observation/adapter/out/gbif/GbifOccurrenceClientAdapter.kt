@@ -198,7 +198,7 @@ internal class GbifOccurrenceClientAdapter(
                 val nd = candidates.firstOrNull { it.license.type == LicenseType.NO_DERIVATIVES }
                 if (nd != null) listOf(nd)
                 else if (strict) candidates.distinctBy { it.license.type to it.license.rightsHolder }
-                    .singleOrNull()?.takeIf { it.isReusableImage() && it.license.type != LicenseType.UNKNOWN }?.let(::listOf).orEmpty()
+                    .singleOrNull()?.takeIf { it.isReusableImage() }?.let(::listOf).orEmpty()
                 else candidates
         }
         if (images.isEmpty()) return null

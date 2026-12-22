@@ -855,7 +855,7 @@
           "quizzes"
         ],
         "summary": "Get the detail of a quiz",
-        "description": "Public read of a quiz for its detail screen: the quiz, its author name, and per species its names and up to three observations, each with one reusable image, the date, the local time, the country code, the place name and the publishing institution. Bounded by visibility: GLOBAL and official quizzes for anyone, plus, for a signed-in caller, their own quizzes, FRIEND quizzes of an accepted friend and system-generated quizzes assigned to them. A species whose images are still being fetched is PENDING: call again a few seconds later.",
+        "description": "Public read of the detail of a quiz: the quiz, its author name, and per species its names and up to three observations, each with one reusable image, the date, the local time, the country code, the place name and the publishing institution. Bounded by visibility: GLOBAL and official quizzes for anyone, plus, for a signed-in caller, their own quizzes, FRIEND quizzes of an accepted friend and system-generated quizzes assigned to them. A species whose images are still being fetched is PENDING: call again a few seconds later.",
         "operationId": "getQuizDetail",
         "parameters": [
           {
@@ -1266,6 +1266,74 @@
               "*/*": {
                 "schema": {
                   "type": "object"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/observations/random-images": {
+      "get": {
+        "tags": [
+          "observations"
+        ],
+        "summary": "Draw random photos of distinct species",
+        "description": "Displayable photos drawn at random from the stored observations, at most one per species, each with its credit and licence. No pagination and no stable order: two calls usually differ. The list is shorter, or empty, when fewer species have a displayable photo. It reads the stored photos only, never calls GBIF and never queues a fetch. Public: no token is needed. Rate limited per client address.",
+        "operationId": "getRandomImages",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Number of photos, 1 to 20.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "default": 8
+            },
+            "example": 8
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "At most `limit` photos of distinct species.",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/MediaDtoOut"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A limit outside 1 to 20 (VALIDATION_ERROR).",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApplicationError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests from this client address (TOO_MANY_REQUESTS). The `Retry-After` header gives the seconds to wait.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before the next request.",
+                "style": "simple",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApplicationError"
                 }
               }
             }
@@ -2761,7 +2829,7 @@
       },
       "QuizDetailDtoOut": {
         "type": "object",
-        "description": "A quiz as the detail screen shows it: its species with names and up to three observations each. No author or recipient id is exposed.",
+        "description": "The detail of a quiz: its species with names and up to three observations each. No author or recipient id is exposed.",
         "properties": {
           "id": {
             "type": "string",

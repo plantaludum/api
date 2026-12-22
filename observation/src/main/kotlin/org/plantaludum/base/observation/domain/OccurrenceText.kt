@@ -19,7 +19,7 @@ internal object OccurrenceText {
     /**
      * The time the plant was seen, as the local time of the place. `eventTime` comes as published
      * (`10:59:13+02:00`, `14:35`, sometimes an interval): the offset is dropped on purpose, because
-     * the app shows the time at which the observer saw the plant there. Without `eventTime`, the
+     * the value served is the time at which the observer saw the plant there. Without `eventTime`, the
      * time part of `eventDate` is used, except midnight, which GBIF also writes for a date-only record.
      */
     fun localTime(eventTime: String?, eventDate: String?): LocalTime? =

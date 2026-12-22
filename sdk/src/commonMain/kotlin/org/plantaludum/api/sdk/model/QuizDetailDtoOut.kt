@@ -30,7 +30,7 @@ import kotlinx.serialization.descriptors.*
 import kotlinx.serialization.encoding.*
 
 /**
- * A quiz as the detail screen shows it: its species with names and up to three observations each. No author or recipient id is exposed.
+ * The detail of a quiz: its species with names and up to three observations each. No author or recipient id is exposed.
  *
  * @param id Unique quiz id.
  * @param name Display name of the quiz.

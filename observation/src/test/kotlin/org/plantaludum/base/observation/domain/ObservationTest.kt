@@ -81,9 +81,18 @@ class ObservationTest {
   }
 
   @Test
-  fun `hasUsableMedia is true when the image licence is unknown`() {
+  fun `hasUsableMedia is false when the only image licence is unknown`() {
     val observation = anObservation(media = listOf(aStillImage(licenseType = LicenseType.UNKNOWN))).getOrNull()!!
-    assertThat(observation.hasUsableMedia()).isTrue()
+    assertThat(observation.hasUsableMedia()).isEqualTo(false)
+  }
+
+  @Test
+  fun `withoutUnknownLicences keeps the photos of a known licence only`() {
+    val observation = anObservation(
+      media = listOf(aStillImage(licenseType = LicenseType.UNKNOWN), aStillImage(licenseType = LicenseType.CC_BY)),
+    ).getOrNull()!!
+
+    assertThat(observation.withoutUnknownLicences().media.map { it.license.type }).isEqualTo(listOf(LicenseType.CC_BY))
   }
 
   @Test

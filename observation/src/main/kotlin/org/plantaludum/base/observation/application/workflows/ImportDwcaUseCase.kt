@@ -287,9 +287,9 @@ internal class ImportDwcaUseCase(
   }
 
   private companion object {
-    /** The licences a media item may carry to be written: the reusable ones, an unknown one excluded. */
+    /** The licences a media item may carry to be written: the reusable ones. */
     val ACCEPTED_LICENSES: Set<String> =
-      LicenseType.entries.filter { it != LicenseType.UNKNOWN && License(it).allowsReuse() }.map { it.name }.toSet()
+      LicenseType.entries.filter { License(it).allowsReuse() }.map { it.name }.toSet()
 
     const val MERGE_BATCH = 50_000
     const val RESOLUTION_BATCH = 5_000

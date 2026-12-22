@@ -557,8 +557,8 @@ class ObservationPersistenceAdapterArrowContractTest {
     val unknown = insertPhoto("DRAW-LICENCE", license = "UNKNOWN")
     val open = insertPhoto("DRAW-LICENCE", license = "CC0")
 
-    repeat(5) { assertThat(draw("DRAW-LICENCE", 6).toSet()).isEqualTo(setOf(unknown, open)) }
-    assertThat(draw("DRAW-LICENCE", 6, listOf(reserved, noDerivatives, open, unknown))).isEqualTo(listOf(open, unknown))
+    repeat(5) { assertThat(draw("DRAW-LICENCE", 6)).isEqualTo(listOf(open)) }
+    assertThat(draw("DRAW-LICENCE", 6, listOf(reserved, noDerivatives, unknown, open))).isEqualTo(listOf(open))
 
     val onlyForbidden = insertPhoto("DRAW-FORBIDDEN", license = "ALL_RIGHTS_RESERVED")
     assertThat(draw("DRAW-FORBIDDEN", 6, listOf(onlyForbidden))).isEmpty()

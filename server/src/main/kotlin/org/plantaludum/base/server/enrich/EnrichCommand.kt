@@ -50,7 +50,6 @@ class EnrichStatusCommand(
         val status = targets.status()
         println("quiz_species_without_observation ${status.quizSpeciesWithoutObservation}")
         println("taxa_without_observation        ${status.taxaWithoutObservation}")
-        println("media_with_unknown_licence      ${status.mediaWithUnknownLicence}")
         println("observations_without_detail     ${status.observationsWithoutDetail}")
         println("observations_without_displayable_media ${status.observationsWithoutDisplayableMedia}")
         printStates("media_refresh_state", targets.mediaRefreshStates())

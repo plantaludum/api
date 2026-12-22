@@ -81,6 +81,25 @@ class DependencyRuleTests {
   }
 
   @Test
+  fun testServicePackageDependencies() {
+    noClasses()
+      .that()
+      .resideInAPackage("org.plantaludum.base.$module.application.service..")
+      .should()
+      .dependOnClassesThat()
+      .resideInAnyPackage(
+        "org.plantaludum.base.$module.adapter..",
+        "org.plantaludum.base.$module.application.workflows..",
+        "org.plantaludum.base.$module.config..",
+      )
+      .check(
+        ClassFileImporter()
+          .withImportOption(ImportOption.DoNotIncludeTests())
+          .importPackages("org.plantaludum.base.$module..")
+      )
+  }
+
+  @Test
   fun confineModuleApiRegistryToBoundaryAdaptersAndConfig() {
     noClasses()
       .that()
