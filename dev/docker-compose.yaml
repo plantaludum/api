@@ -22,7 +22,9 @@ services:
   keycloak:
     image: quay.io/keycloak/keycloak:26.0.1
     container_name: plantaludum-keycloak
-    command: start
+    # The import creates the realm only when it does not exist: Keycloak skips a realm that is
+    # already in its database, so an existing instance keeps its settings and its accounts.
+    command: start --import-realm
     environment:
       KC_HOSTNAME: localhost
       KC_HOSTNAME_PORT: 8080
@@ -41,6 +43,7 @@ services:
     volumes:
       - keycloak_data:/opt/keycloak/data
       - ./themes:/opt/keycloak/providers/
+      - ./keycloak:/opt/keycloak/data/import:ro
     restart: always
     depends_on:
       - postgres

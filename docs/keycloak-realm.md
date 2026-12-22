@@ -1,0 +1,212 @@
+# Keycloak realm configuration
+
+The realm `plantaludum` of the authentication server, kept in this repository: what the file
+holds, which settings the API and its clients rely on, how a server gets them and how the file is
+produced again. Console labels were checked on **Keycloak 26.0.1**.
+
+The synchronization of user names with the API has its own guide,
+[keycloak-profile-sync.md](keycloak-profile-sync.md). This page owns the realm settings it needs.
+
+## Files
+
+| File | Role |
+|---|---|
+| `dev/keycloak/plantaludum-realm.json` | The realm configuration. Loaded by an empty Keycloak at startup. |
+| `dev/keycloak-export.sh` | Writes that file from the dev realm. |
+| `dev/keycloak-dev-setup.sh` | Brings a dev realm created before the file up to date, and creates the dev-only test accounts and client. |
+| `dev/docker-compose.yaml` | Mounts `dev/keycloak/` in `/opt/keycloak/data/import` and starts Keycloak with `--import-realm`. |
+
+The file holds no account of a person, no password, no client secret and no key. Its only `users`
+entry is the service account of the client `plantaludum-sync`, reduced to its roles: Keycloak
+stores the roles of a service account nowhere else, and the entry has no credential.
+`dev/keycloak-export.sh` refuses to write the file when it finds any other user, a secret, a key
+or a masked value.
+
+Keycloak generates what the file leaves out when it imports it: the signing keys of the realm and
+the secret of `plantaludum-sync`.
+
+## New development environment
+
+1. Put the login theme in place: build `keycloak-plantaludum-theme.jar` from the `keycloak-theme`
+   repository and copy it to `dev/themes/`. Without it Keycloak falls back to its own pages.
+2. Create `dev/.env` with `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD`, `KEYCLOAK_DB`,
+   `KEYCLOAK_ADMIN` and `KEYCLOAK_ADMIN_PASSWORD`. The file is git-ignored.
+3. Start the containers:
+   ```bash
+   docker compose -f dev/docker-compose.yaml up -d
+   ```
+   The Keycloak log says `Realm 'plantaludum' imported`. On every later start it says
+   `Realm 'plantaludum' already exists. Import skipped`.
+4. Provide the secret of the sync client (see [Secrets](#secrets)).
+5. Optional: create the test accounts `dev-user-a` and `dev-user-b` and the password-grant client
+   `plantaludum-dev-cli`, which are not part of the file:
+   ```bash
+   DEV_ACCOUNTS=1 PWD_A=... PWD_B=... dev/keycloak-dev-setup.sh
+   ```
+
+A new account can then register and sign in through the client `plantaludum-mobile`, and its
+access token carries `USER` in the `roles` claim, which the API requires.
+
+## Existing development environment
+
+The import never changes a realm that already exists. A realm created before the file must be
+brought up to date once:
+
+```bash
+dev/keycloak-dev-setup.sh
+```
+
+The script is idempotent. It creates the role `USER` and the `roles` claim, enables the required
+action "Delete Account" and adds the client role `delete-account` to the default role. A realm
+created by hand also needs the settings of the sync guide and the tightened redirect URI of the
+table below.
+
+To start again from the file instead, delete the realm in the console (*Realm settings* →
+*Action* → *Delete*) and restart Keycloak. This deletes every account of the realm.
+
+## Settings the API and its clients rely on
+
+Each line is in the file. The last column says where to find it in the administration console.
+
+### Tokens accepted by the API
+
+| Setting | Value | Why | Console |
+|---|---|---|---|
+| Realm role `USER` | exists | The API grants the role `USER` from it. Without it every endpoint that requires `USER` answers 403 to a valid token ([roles-and-permissions.md](roles-and-permissions.md)). | *Realm roles* |
+| Default role `default-roles-plantaludum` | composite of `USER` | Every account has the role, the accounts created before the setting included. | *Realm settings* → *User registration* → *Default roles* |
+| Mapper `flat realm roles` on the client scope `roles` | claim `roles`, multivalued, in the access token only | The API reads the roles from a flat `roles` claim, not from `realm_access.roles`. | *Client scopes* → `roles` → *Mappers* |
+| Default client scopes `profile` and `email` on every client used with the API | assigned | The API reads `email`, `email_verified`, `preferred_username`, `given_name` and `family_name` as mandatory claims. A token without one of them fails the request. | *Clients* → the client → *Client scopes* |
+
+### Client `plantaludum-mobile`
+
+| Setting | Value | Why | Console |
+|---|---|---|---|
+| Client authentication | off (public client) | An installed app cannot keep a secret. | *Clients* → `plantaludum-mobile` → *Settings* → *Capability config* |
+| Authentication flow | *Standard flow* only | The client signs in through the browser. The password grant stays off. | same place |
+| Proof key for code exchange | `S256` | The authorization code is useless without the verifier of the client. | *Advanced* → *Advanced settings* |
+| Valid redirect URIs | `org.plantaludum.mobileapp:/oauth2redirect` only | The only address the client returns to. A wildcard such as `/*` would let another address receive the authorization code. | *Settings* → *Access settings* |
+| Optional client scope `offline_access` | assigned | The client asks for an offline session, so that its refresh token outlives the browser session. | *Client scopes* |
+
+### Account self-service
+
+An account changes its profile, changes its password and deletes itself on the pages of Keycloak.
+A client opens them with the parameter `kc_action` of the authorization request
+(`UPDATE_PROFILE`, `UPDATE_PASSWORD`, `delete_account`).
+
+| Setting | Value | Why | Console |
+|---|---|---|---|
+| Edit username | on | A rename is refused otherwise (`error-user-attribute-read-only`). | *Realm settings* → *Login* → *Edit username* |
+| User registration | on | Accounts are created by their owner. | *Realm settings* → *Login* → *User registration* |
+| Required action "Delete Account" (`delete_account`) | enabled | With the action off, Keycloak returns to the client with `kc_action_status=error` and deletes nothing. | *Authentication* → *Required actions* |
+| Client role `delete-account` of the client `account` | composite of the default role | Without the role, the deletion stops on an error page of Keycloak and never returns to the client. As a composite of the default role it also reaches the accounts that already exist. | *Realm settings* → *User registration* → *Default roles* → *Assign role* → *Filter by clients* |
+
+Keycloak asks for the password again before the deletion when the last sign-in is not recent. After
+a confirmed deletion it shows its own page "User deleted successfully" and does not return to the
+client. The refresh token of the deleted account is then refused with 400 `invalid_grant`.
+
+### Synchronization of user names
+
+| Setting | Value | Why | Console |
+|---|---|---|---|
+| Save user events | on, with `UPDATE_PROFILE` and `DELETE_ACCOUNT` among the saved types | The API reads these events to learn of a rename or a deletion made outside its own requests. | *Realm settings* → *Events* → *User events settings* |
+| Save admin events | on | Same, for a change made by an administrator. | *Realm settings* → *Events* → *Admin events settings* |
+| Event expiration | one day or more | The catch-up reads the events of the previous day. | *Realm settings* → *Events* → *User events settings* |
+| Client `plantaludum-sync` | confidential, *Service accounts roles* only | The API authenticates with the client credentials grant. | *Clients* → `plantaludum-sync` → *Settings* |
+| Service account roles | `view-users` and `view-events` of `realm-management`, nothing else | Read-only: the API never writes to Keycloak. | *Clients* → `plantaludum-sync` → *Service accounts roles* |
+
+### Pages
+
+| Setting | Value | Why | Console |
+|---|---|---|---|
+| Login theme | `keycloak-plantaludum-theme` | Login and registration pages of the product. The theme must be installed on the server (`/opt/keycloak/providers/`), or Keycloak falls back to its own pages. | *Realm settings* → *Themes* |
+
+## Secrets
+
+Nothing secret is in the repository. A server needs:
+
+| Secret | Where it comes from | Where it goes |
+|---|---|---|
+| Administrator account of Keycloak | chosen at the first start | `KEYCLOAK_ADMIN` and `KEYCLOAK_ADMIN_PASSWORD` of the Keycloak container (`dev/.env` in development) |
+| Database password of Keycloak | chosen with the database | `KC_DB_PASSWORD` of the Keycloak container |
+| Secret of `plantaludum-sync` | generated by Keycloak at import | `KEYCLOAK_SYNC_CLIENT_SECRET` of the API (`api/.env` in development, a variable of the hosting platform in production) |
+| Signing keys of the realm | generated by Keycloak at import | stay in the database of Keycloak |
+
+To read the secret of the sync client: *Clients* → `plantaludum-sync` → *Credentials* →
+*Client Secret*. *Regenerate* replaces it, and the API then needs the new value. The API starts
+without it and logs a warning: see [keycloak-profile-sync.md](keycloak-profile-sync.md).
+
+Two instances that import the same file have different keys and a different sync secret. A token
+or a secret of one is never valid on the other.
+
+## Production
+
+**Order: the realm first, then the release of a client that uses a new setting.** A client that
+opens the account deletion on a realm where it is not configured leaves its user on an error page
+of Keycloak. An older client is not affected by a setting it does not use.
+
+### New production server
+
+1. Install the login theme on the server, in `/opt/keycloak/providers/`.
+2. Copy `dev/keycloak/plantaludum-realm.json` to `/opt/keycloak/data/import/` and start Keycloak
+   with `--import-realm`, or import the file in the console (*Create realm* → *Resource file*).
+3. Read the secret of `plantaludum-sync` in the console and give it to the API with its base URL
+   (`KEYCLOAK_SYNC_CLIENT_SECRET`, `KEYCLOAK_BASE_URL`).
+4. Set what depends on the server and is not in the file, or differs from development:
+   - *Realm settings* → *General* → *Require SSL*: `external requests` at least. The file has this value.
+   - *Realm settings* → *Email*: the outgoing mail server. Password reset needs it. The file has none.
+   - *Realm settings* → *Login* → *Verify email*: off in the file. Turn it on once mail works.
+   - *Realm settings* → *Security defenses* → *Brute force detection*: off in the file.
+5. Check the server with the [verification](#verification) below.
+
+### Existing production server
+
+The import does not change an existing realm, and the partial import of the console does not
+carry realm settings. Apply each difference by hand in the console, with the tables above as the
+checklist. For the account deletion:
+
+1. *Authentication* → *Required actions* → turn "Delete Account" on.
+2. *Realm settings* → *User registration* → *Default roles* → *Assign role* → *Filter by clients*
+   → `delete-account` of the client `account`.
+
+Both steps are safe to repeat.
+
+## Verification
+
+On any server, with a test account:
+
+1. Register through the client `plantaludum-mobile`. The access token carries `USER` in `roles`,
+   and `delete-account` in `resource_access.account.roles`.
+2. Open the authorization request with `kc_action=UPDATE_PROFILE` and change the user name.
+   Keycloak returns with `kc_action_status=success` and a code, and the new ID token carries the
+   new name.
+3. Open it with `kc_action=delete_account`. The confirmation page is shown. Cancelling returns
+   with `kc_action_status=cancelled`.
+4. Confirm the deletion. Keycloak shows "User deleted successfully". A refresh with the token of
+   the account answers 400.
+5. Check the sync client with section 6 of [keycloak-profile-sync.md](keycloak-profile-sync.md):
+   the three read requests answer 200.
+
+## Changing the configuration
+
+The dev realm is the source of the file. To change a setting:
+
+1. Change it in the console of the dev Keycloak (<http://localhost:8095/admin/>, realm
+   `plantaludum`).
+2. Produce the file again:
+   ```bash
+   dev/keycloak-export.sh
+   ```
+3. Read `git diff dev/keycloak/plantaludum-realm.json`. It must show the setting you changed and
+   nothing you did not intend. Add the setting to the tables above when the API or a client
+   relies on it.
+4. When a realm created from an older file must get the setting too, add it to
+   `dev/keycloak-dev-setup.sh`, idempotently.
+5. Apply it to production by hand before releasing what needs it.
+
+The script calls the partial export of the administration API, which leaves the accounts out and
+masks the secrets. It then removes the masked secret of each client, the key providers, the
+client `plantaludum-dev-cli` with its roles, and every field of the service account except its
+roles. It needs the container `plantaludum-keycloak` running and `python3` on the host.
+
+A dev realm that holds a test setting you do not want in the file must be cleaned before the
+export: the script exports what the realm holds.

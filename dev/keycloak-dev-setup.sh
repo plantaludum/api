@@ -1,8 +1,14 @@
 #!/usr/bin/env bash
-# Configures the dev Keycloak realm so that its tokens carry what the API expects
-# (docs/roles-and-permissions.md): a realm role USER granted to every user, and a flat `roles`
-# claim in the access token. Without them every @PreAuthorize(HasRole.USER) endpoint answers 403
-# to a valid token (quiz likes, games, friendships...).
+# Brings a dev Keycloak realm up to date with what the API and its clients expect, and creates the
+# dev-only accounts. docs/keycloak-realm.md describes each setting.
+#
+# An empty Keycloak loads the realm from dev/keycloak/plantaludum-realm.json and needs this script
+# only for DEV_ACCOUNTS=1. A realm created before that file needs it once, because the import
+# never changes an existing realm. The script then sets:
+#   - the realm role USER, granted to every user, and a flat `roles` claim in the access token.
+#     Without them every @PreAuthorize(HasRole.USER) endpoint answers 403 to a valid token.
+#   - the required action "Delete Account" and the client role `delete-account` for every user,
+#     which the account deletion page of Keycloak requires.
 #
 # Idempotent: run it again at any time. It talks to the `plantaludum-keycloak` container of
 # dev/docker-compose.yaml with the admin account of that container.
@@ -13,11 +19,16 @@
 #
 # DEV_ACCOUNTS=1 also creates the test users dev-user-a / dev-user-b (passwords from PWD_A / PWD_B,
 # never committed) and the public client plantaludum-dev-cli, which allows the password grant so
-# that curl can get a token. The mobile client keeps the browser flow only.
+# that curl can get a token. The mobile client keeps the browser flow only. Neither the accounts
+# nor that client are part of the realm file.
+#
+# KEYCLOAK_CONTAINER, KEYCLOAK_REALM and KEYCLOAK_URL (default http://localhost:8095) select
+# another instance.
 set -euo pipefail
 
 CONTAINER="${KEYCLOAK_CONTAINER:-plantaludum-keycloak}"
 REALM="${KEYCLOAK_REALM:-plantaludum}"
+KEYCLOAK_URL="${KEYCLOAK_URL:-http://localhost:8095}"
 
 docker exec -i \
   -e REALM="$REALM" \
@@ -54,6 +65,14 @@ if [[ "$HAS_MAPPER" == "0" ]]; then
   echo "mapper 'flat realm roles' added to client scope 'roles'"
 fi
 
+# Account deletion from the account pages needs both settings. With the required action off,
+# Keycloak answers kc_action=delete_account with kc_action_status=error. Without the role, it stops
+# on an error page and never redirects to the client.
+$K update authentication/required-actions/delete_account -r "$REALM" -s enabled=true
+echo "required action delete_account enabled"
+$K add-roles -r "$REALM" --rname "default-roles-$REALM" --cclientid account --rolename delete-account
+echo "delete-account (client account) is part of default-roles-$REALM"
+
 if [[ "$DEV_ACCOUNTS" == "1" ]]; then
   if [[ -z "$PWD_A" || -z "$PWD_B" ]]; then echo "DEV_ACCOUNTS=1 needs PWD_A and PWD_B" >&2; exit 1; fi
   for u in a b; do
@@ -74,7 +93,7 @@ IN_CONTAINER
 
 # Proof: a fresh token of dev-user-a must carry USER in a flat `roles` claim.
 if [[ "${DEV_ACCOUNTS:-0}" == "1" ]]; then
-  token=$(curl -fsS -X POST "http://localhost:8095/realms/$REALM/protocol/openid-connect/token" \
+  token=$(curl -fsS -X POST "$KEYCLOAK_URL/realms/$REALM/protocol/openid-connect/token" \
     -d grant_type=password -d client_id=plantaludum-dev-cli -d username=dev-user-a -d "password=$PWD_A" \
     | python3 -c 'import json,sys; print(json.load(sys.stdin)["access_token"])')
   python3 - "$token" <<'CHECK'

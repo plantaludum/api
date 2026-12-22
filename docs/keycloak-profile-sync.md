@@ -28,10 +28,17 @@ prochain appel de l'intéressé.
 - la migration de la tranche passée (`mvn -N liquibase:update`, changesets `user-profile-1..4`) ;
 - **API déployée avant la migration, dans la même fenêtre** (voir `docs/liquibase-notes.md`).
 
-> **Renommer un compte doit être autorisé.** Sur le royaume dev, *Realm settings → Login → Edit
-> username* était **désactivé** (constaté au spike) : un renommage est alors refusé par Keycloak
+> **Réglages du royaume.** Le royaume `plantaludum` versionné dans `dev/keycloak/plantaludum-realm.json`
+> contient déjà tout ce que décrivent les étapes 1 à 4 : événements enregistrés, client
+> `plantaludum-sync`, compte de service et ses deux rôles de lecture, et *Edit username* activé. Un
+> Keycloak vide démarré avec `dev/docker-compose.yaml` le charge : il ne reste alors que l'étape 5
+> (le secret). Les étapes 1 à 4 servent pour un royaume créé à la main ou plus ancien. Le guide
+> [keycloak-realm.md](keycloak-realm.md) décrit chaque réglage du royaume et la mise en production.
+
+> **Renommer un compte doit être autorisé.** *Realm settings → Login → Edit username* est
+> **activé** dans le royaume versionné. S'il est désactivé, un renommage est refusé par Keycloak
 > (`error-user-attribute-read-only`) et seules les créations / suppressions de comptes se
-> synchronisent. Activez *Edit username* si les utilisateurs doivent pouvoir changer de pseudonyme.
+> synchronisent.
 
 ## 1. Activer les événements
 
