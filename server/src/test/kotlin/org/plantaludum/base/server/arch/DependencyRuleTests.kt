@@ -1,12 +1,23 @@
 package org.plantaludum.base.server.arch
 
 import com.tngtech.archunit.core.importer.ClassFileImporter
+import com.tngtech.archunit.core.importer.ImportOption
 import com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses
+import org.plantaludum.arch.ObservabilityRules
 import org.plantaludum.base.server.PlantaludumApplication
 import org.plantaludum.base.server.config.ServerConfig
 import org.junit.jupiter.api.Test
 
 class DependencyRuleTests {
+
+  @Test
+  fun observabilityLibrariesStayInTheirLayers() {
+    ObservabilityRules.check(
+      ClassFileImporter()
+        .withImportOption(ImportOption.DoNotIncludeTests())
+        .importPackages("org.plantaludum..")
+    )
+  }
 
   @Test
   fun onlyCompositionRootMayDependOnBoundedContextImplementations() {

@@ -1,0 +1,14 @@
+# Active for the command line tools (`./seed`, `./ingest`, `./enrich`). They export no telemetry,
+# whatever OBSERVABILITY_EXPORT_ENABLED says in the environment or in .env: a short-lived process
+# would push partial metrics under the name of the API and delay its own exit.
+plantaludum:
+  observability:
+    export:
+      enabled: false
+
+# No request and no job pass to correlate here. This property also decides whether console lines
+# get a trace column: off, the lines of the tools keep the layout they had.
+management:
+  tracing:
+    export:
+      enabled: false

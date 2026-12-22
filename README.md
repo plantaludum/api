@@ -9,6 +9,8 @@ The API follow the [modulith](docs/modulith.md) architecture.
 
 - postgres:5455
 - keycloak:8095
+- optional, with `--profile observability`: grafana:3000, prometheus:9090, loki:3100,
+  otel-collector:4318 (see [Observability](docs/observability.md))
 
 ### Documentation
 
@@ -17,3 +19,5 @@ The API follow the [modulith](docs/modulith.md) architecture.
   espèces d'un quiz reçoivent des photos GBIF (déclencheur, parcours, tables, décisions)
 - [Exploitation de l'enrichissement et `./enrich`](docs/enrichment.md)
 - [Ingestion du référentiel et des occurrences](docs/ingestion.md)
+- [Observability](docs/observability.md): local Grafana, Prometheus and Loki stack, export
+  switch, example queries, logging convention

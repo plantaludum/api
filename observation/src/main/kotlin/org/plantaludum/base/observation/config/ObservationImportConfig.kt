@@ -7,6 +7,7 @@ import okhttp3.RequestBody
 import okio.BufferedSink
 import org.plantaludum.base.observation.adapter.out.config.GbifClientProperties
 import org.plantaludum.base.observation.adapter.out.dwca.DwcaZipReader
+import org.plantaludum.base.observation.adapter.out.gbif.GbifCallObservation
 import org.plantaludum.base.observation.adapter.out.gbif.GbifDownloadAdapter
 import org.plantaludum.base.observation.adapter.out.persistence.ObservationBulkLoader
 import org.plantaludum.base.observation.application.port.`in`.CountGbifOccurrencesQuery
@@ -59,6 +60,7 @@ class ObservationImportConfig {
         }
       }
     }
+    install(GbifCallObservation)
     install(HttpTimeout) {
       connectTimeoutMillis = 5_000
       socketTimeoutMillis = 60_000

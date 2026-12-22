@@ -4,7 +4,9 @@ import org.plantaludum.base.user.application.port.`in`.AuthenticatedUser
 import org.plantaludum.base.user.application.port.`in`.JwtAuthenticationConverter
 import org.plantaludum.base.user.application.port.`in`.RecordSeenUser
 import org.plantaludum.base.user.application.port.`in`.Role
-import org.plantaludum.common.logging.LoggerDelegate
+import org.plantaludum.common.logging.LogFields
+import org.plantaludum.common.logging.fields
+import org.plantaludum.common.logging.structuredLogger
 import org.springframework.beans.factory.ObjectProvider
 import org.springframework.security.authentication.AbstractAuthenticationToken
 import org.springframework.security.core.authority.SimpleGrantedAuthority
@@ -25,7 +27,7 @@ class KeycloackJwtAuthenticationConverter(
     private val recordSeenUser: ObjectProvider<RecordSeenUser>,
 ) : JwtAuthenticationConverter {
 
-    private val log by LoggerDelegate()
+    private val log = structuredLogger(KeycloackJwtAuthenticationConverter::class)
 
     override fun convert(jwt: Jwt): AbstractAuthenticationToken {
         fun string(key: String) = (jwt.claims[key] as String)
@@ -49,7 +51,10 @@ class KeycloackJwtAuthenticationConverter(
         try {
             recordSeenUser.ifAvailable?.record(user.id, user.username, jwt.issuedAt ?: Instant.now())
         } catch (ex: Exception) {
-            log.warn("profile sync: JWT path skipped: {}", ex.message ?: ex.javaClass.simpleName)
+            log.atWarn {
+                message = "Profile sync skipped the token of a request"
+                fields(LogFields.USER_ID to user.id, LogFields.ERROR_TYPE to ex.javaClass.simpleName)
+            }
         }
 
         val authorities = roles.map { SimpleGrantedAuthority(it.authority) }

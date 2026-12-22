@@ -106,6 +106,16 @@ These constraints are not aspirational only; the repository already enforces key
 - Keep blocking calls out of request and workflow paths.
 - Use the repository's coroutine helpers such as `withContextIO` for IO-bound operations where appropriate.
 
+### Logging and Observability
+- Read `docs/observability.md` before adding a log statement, a background job, an outbound HTTP client or a metric.
+- Log with `structuredLogger` from `common`: the message is constant text and every value is a field (`fields(...)`). Field names that are filtered by are constants of `LogFields`.
+- Declare a value shared by a whole processing once with `withLogContext`. Never use `MDC.put` in a coroutine.
+- Name a person by `user.id` only. Never log a name, a user name, an e-mail address, a search term, a token or a secret, in a message or in a field. The text of a validation error or of a database error can quote such a value: log the error class instead.
+- `domain` code does not log. `domain` and `application` code import neither Micrometer nor OpenTelemetry. OpenTelemetry classes are used only in `server`. The `DependencyRuleTests` of `common`, `server` and each implementation module check these three rules.
+- Wrap each pass of a background job in `observedJob`. Build a Spring `RestClient` from the injected `RestClient.Builder` and pass the changing parts of a URL as template variables.
+- A metric label holds a value from a small fixed set, never an identifier, a URL or free text. Do not name a label `job`: Prometheus owns it.
+- A business metric goes through an outgoing port of the module, implemented in `adapter.out`.
+
 ### Comments and Documentation
 - Follow the `writing-code-comments` skill. Use KDoc for public APIs and internal components when it adds what the signature does not say.
 - Add comments for design decisions and non-obvious behavior, not to narrate simple code.

@@ -1,0 +1,47 @@
+# Loki as a single process that stores on its local disk. For local development only.
+auth_enabled: false
+
+server:
+  http_listen_port: 3100
+  log_level: warn
+
+common:
+  instance_addr: 127.0.0.1
+  path_prefix: /loki
+  storage:
+    filesystem:
+      chunks_directory: /loki/chunks
+      rules_directory: /loki/rules
+  replication_factor: 1
+  ring:
+    kvstore:
+      store: inmemory
+
+schema_config:
+  configs:
+    - from: 2025-01-01
+      store: tsdb
+      object_store: filesystem
+      schema: v13
+      index:
+        prefix: index_
+        period: 24h
+
+limits_config:
+  allow_structured_metadata: true
+  otlp_config:
+    # The index labels are fixed here, not chosen by the API: the service, the environment and
+    # the severity. Every other field of a record is structured metadata, which is searchable
+    # but does not create a stream. A field with many values (trace, user, batch) used as a
+    # label would create one stream per value.
+    resource_attributes:
+      ignore_defaults: true
+      attributes_config:
+        - action: index_label
+          attributes:
+            - service.name
+            - deployment.environment.name
+    severity_text_as_label: true
+
+analytics:
+  reporting_enabled: false

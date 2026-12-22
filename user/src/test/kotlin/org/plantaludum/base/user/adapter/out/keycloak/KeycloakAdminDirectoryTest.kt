@@ -10,6 +10,7 @@ import assertk.assertions.isTrue
 import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.Test
 import org.plantaludum.base.user.application.port.out.DirectoryUser
+import org.plantaludum.common.observability.ObservationRecorder
 import org.springframework.http.HttpMethod
 import org.springframework.http.HttpStatus
 import org.springframework.http.MediaType
@@ -31,11 +32,12 @@ class KeycloakAdminDirectoryTest {
 
     private val base = "http://kc.test"
     private val now = Instant.parse("2026-12-07T10:00:00Z")
-    private val builder = RestClient.builder().baseUrl(base)
+    private val observations = ObservationRecorder()
+    private val builder = RestClient.builder().baseUrl(base).observationRegistry(observations.registry)
     private val server = MockRestServiceServer.bindTo(builder).build()
     private val directory = KeycloakAdminDirectory(
         baseUrl = base, realm = "plantaludum", clientId = "plantaludum-sync", clientSecret = "s3cr3t",
-        clock = Clock.fixed(now, ZoneOffset.UTC), restClient = builder.build(), pageSize = 2,
+        clock = Clock.fixed(now, ZoneOffset.UTC), restClientBuilder = builder, pageSize = 2,
     )
 
     private fun expectToken(times: ExpectedCount = ExpectedCount.once()) {
@@ -117,5 +119,37 @@ class KeycloakAdminDirectoryTest {
         assertThat((directory.findUser("u-1") as Either.Left).value.message).contains("HTTP 403")
         assertThat((directory.findUser("u-2") as Either.Left).value.message).contains("HTTP 502")
         assertThat(server.let { it.verify(); true }).isTrue()
+    }
+
+    @Test
+    fun `each call is one HTTP client observation whose labels hold no user id and no page offset`() = runBlocking {
+        expectToken()
+        server.expect(requestTo("$base/admin/realms/plantaludum/users/u-secret-id"))
+            .andRespond(withSuccess("""{"id":"u-secret-id","username":"alice"}""", MediaType.APPLICATION_JSON))
+        server.expect(requestTo("$base/admin/realms/plantaludum/users?first=40&max=2&briefRepresentation=true"))
+            .andRespond(withSuccess("[]", MediaType.APPLICATION_JSON))
+
+        directory.findUser("u-secret-id")
+        directory.listUsers(40, 2)
+
+        val calls = observations.stopped("http.client.requests")
+        assertThat(calls.map { it.labels["uri"] }).isEqualTo(
+            listOf(
+                "/realms/{realm}/protocol/openid-connect/token",
+                "/admin/realms/{realm}/users/{id}",
+                "/admin/realms/{realm}/users?first={first}&max={max}&briefRepresentation=true",
+            ),
+        )
+        assertThat(calls.map { it.labels["status"] }).isEqualTo(listOf("200", "200", "200"))
+        assertThat(calls.joinToString { it.labels.toString() }).doesNotContain("u-secret-id")
+    }
+
+    @Test
+    fun `a user id is encoded as one path segment`() = runBlocking {
+        expectToken()
+        server.expect(requestTo("$base/admin/realms/plantaludum/users/a%2Fb%20c"))
+            .andRespond(withStatus(HttpStatus.NOT_FOUND))
+        assertThat((directory.findUser("a/b c") as Either.Right).value).isNull()
+        server.verify()
     }
 }

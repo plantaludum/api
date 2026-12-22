@@ -322,6 +322,22 @@ with some notable changes, outlined here
     Bounded contexts are allowed to speak to each other only through published `*-api` contracts.
     Local in-process calls belong in `adapter.out.module`, while `config` owns the composition that
     wires those adapters into the running application.
+
+1. **Keep telemetry out of the domain and the application**
+
+    Logs, metrics and traces follow placement rules that the `DependencyRuleTests` of `common`,
+    `server` and every implementation module check (`ObservabilityRules` in `common`):
+
+    - `domain` uses no logger and no telemetry library.
+    - `application` may log through `structuredLogger`, but imports neither Micrometer nor
+      OpenTelemetry. A workflow that must count a business event calls an outgoing port; an
+      adapter in `adapter.out` records it.
+    - Adapters may use the facade of `common` (`observedJob`, `observabilityContext`) and
+      Micrometer. OpenTelemetry classes appear only in `server`, which owns the export.
+    - A module API registered with `ModuleApiRegistry.register` is measured without any code in
+      the module.
+
+    See [Observability](observability.md) for the conventions and the local stack.
     
 ## Algebraic Data Types (ADTs) in Modulith
 

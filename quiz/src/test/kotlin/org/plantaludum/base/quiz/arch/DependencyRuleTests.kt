@@ -2,11 +2,13 @@ package org.plantaludum.base.quiz.arch
 
 import com.tngtech.archunit.core.domain.JavaClass
 import com.tngtech.archunit.core.importer.ClassFileImporter
+import com.tngtech.archunit.core.importer.ImportOption
 import com.tngtech.archunit.base.DescribedPredicate
 import com.tngtech.archunit.core.domain.JavaCall
 import com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes
 import com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses
 import org.plantaludum.arch.HexagonalArchitecture
+import org.plantaludum.arch.ObservabilityRules
 import org.plantaludum.common.context.ModuleApiRegistry
 import org.plantaludum.common.seeder.Seeder
 import org.junit.jupiter.api.Test
@@ -14,6 +16,15 @@ import org.junit.jupiter.api.Test
 class DependencyRuleTests {
 
   val module = "quiz"
+
+  @Test
+  fun observabilityLibrariesStayInTheirLayers() {
+    ObservabilityRules.check(
+      ClassFileImporter()
+        .withImportOption(ImportOption.DoNotIncludeTests())
+        .importPackages("org.plantaludum.base.$module..")
+    )
+  }
 
   @Test
   fun validateQuizContextArchitecture() {

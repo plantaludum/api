@@ -17,7 +17,10 @@ import org.plantaludum.base.observation.application.port.out.GbifOccurrenceClien
 import org.plantaludum.base.observation.application.port.out.TaxonObservationsEnrichmentFastFillStorePort
 import org.plantaludum.base.observation.application.port.out.RawOccurrencePage
 import org.plantaludum.base.observation.application.port.out.TaxonResolutionPort
-import org.plantaludum.common.logging.LoggerDelegate
+import org.plantaludum.common.logging.LogFields
+import org.plantaludum.common.logging.fields
+import org.plantaludum.common.logging.structuredLogger
+import org.plantaludum.common.logging.withLogContext
 import org.plantaludum.base.taxon.TaxonId
 import org.plantaludum.common.types.ValidationErrors
 import org.plantaludum.common.workflow.ServerError
@@ -34,13 +37,13 @@ internal class FillTaxonObservationsEnrichmentUseCase(
     private val taxa: TaxonResolutionPort,
     private val confirm: suspend (String, String) -> Either<DownloadFailure, ConfirmedColSubspecies?> = { _, _ -> Either.Right(null) },
 ) : RunTaxonObservationsEnrichment {
-    private val log by LoggerDelegate()
+    private val log = structuredLogger(FillTaxonObservationsEnrichmentUseCase::class)
 
     override suspend fun processNext(): Boolean {
         val lease = store.claim() ?: return false
         try {
             coroutineScope {
-                val process = async { fillPage(lease) }
+                val process = async { withLogContext(LogFields.SPECIES to lease.species) { fillPage(lease) } }
                 val heartbeat = launch {
                     while (true) {
                         delay(20_000)
@@ -61,7 +64,10 @@ internal class FillTaxonObservationsEnrichmentUseCase(
                 try {
                     store.release(lease)
                 } catch (_: Exception) {
-                    log.warn("Fast enrichment lease could not be released; it will expire")
+                    log.atWarn {
+                        message = "Fast enrichment lease could not be released; it will expire"
+                        fields(LogFields.SPECIES to lease.species)
+                    }
                 }
             }
             throw cancelled
@@ -74,7 +80,10 @@ internal class FillTaxonObservationsEnrichmentUseCase(
         val limit = minOf(100, 100_000 - lease.offset)
         when (val page = gbif.fetchEnrichmentPage(lease.species, limit, lease.offset)) {
             is Either.Left -> {
-                log.warn("Fast enrichment search failed for species {}: {}", lease.species, page.value.problem)
+                log.atWarn {
+                    message = "Fast enrichment search failed"
+                    fields(LogFields.ERROR_TYPE to page.value.problem)
+                }
                 store.fail(lease, page.value.retryAfter)
             }
             is Either.Right -> when (val attached = attachPage(page.value, lease.species)) {
@@ -123,7 +132,10 @@ internal class FillTaxonObservationsEnrichmentUseCase(
             throw cancelled
         } catch (failure: Exception) {
             // Only one species runs at a time, so a write that always fails would otherwise hold the lane.
-            log.warn("Fast enrichment write failed for species {}: {}", lease.species, failure.javaClass.simpleName)
+            log.atWarn {
+                message = "Fast enrichment write failed"
+                fields(LogFields.ERROR_TYPE to failure.javaClass.simpleName)
+            }
             store.fail(lease, null)
         }
     }

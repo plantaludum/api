@@ -23,7 +23,10 @@ import org.plantaludum.base.observation.application.port.out.TaxonObservationsEn
 import org.plantaludum.base.observation.application.port.out.TaxonObservationsEnrichmentDownloadPort
 import org.plantaludum.base.observation.domain.EnrichmentOutcome
 import org.plantaludum.base.observation.domain.EnrichmentReason
-import org.plantaludum.common.logging.LoggerDelegate
+import org.plantaludum.common.logging.LogFields
+import org.plantaludum.common.logging.fields
+import org.plantaludum.common.logging.structuredLogger
+import org.plantaludum.common.logging.withLogContext
 import java.time.Clock
 import java.time.Duration
 import kotlin.random.Random
@@ -44,18 +47,20 @@ internal class ProcessTaxonObservationsEnrichmentDownloadUseCase(
     private val clock: Clock,
     private val maxRecords: Long,
 ) : RunTaxonObservationsEnrichment {
-    private val log by LoggerDelegate()
+    private val log = structuredLogger(ProcessTaxonObservationsEnrichmentDownloadUseCase::class)
 
     override suspend fun processNext(): Boolean {
         val lease = store.claimRemote() ?: prepare.next() ?: return false
         keepBatchLease(store, lease) {
-            when (lease.state) {
-                BatchState.SUBMITTING -> submit(lease)
-                BatchState.UNCERTAIN -> reconcile(lease)
-                BatchState.POLLING, BatchState.SUSPENDED, BatchState.DONE -> poll(lease)
-                BatchState.READY_TO_SAVE, BatchState.IMPORTING, BatchState.FAILED,
-                BatchState.ARCHIVE_HELD, BatchState.DIAGNOSING, BatchState.QUOTA ->
-                    error("Invalid GBIF batch state for remote processing: ${lease.state}")
+            withLogContext(LogFields.BATCH_ID to lease.id, LogFields.DOWNLOAD_KEY to lease.key) {
+                when (lease.state) {
+                    BatchState.SUBMITTING -> submit(lease)
+                    BatchState.UNCERTAIN -> reconcile(lease)
+                    BatchState.POLLING, BatchState.SUSPENDED, BatchState.DONE -> poll(lease)
+                    BatchState.READY_TO_SAVE, BatchState.IMPORTING, BatchState.FAILED,
+                    BatchState.ARCHIVE_HELD, BatchState.DIAGNOSING, BatchState.QUOTA ->
+                        error("Invalid GBIF batch state for remote processing: ${lease.state}")
+                }
             }
         }
         return true
@@ -77,7 +82,10 @@ internal class ProcessTaxonObservationsEnrichmentDownloadUseCase(
                 DownloadProblem.REFUSED -> store.fail(lease, EnrichmentReason.SUBMISSION_REFUSED)
                 DownloadProblem.QUOTA -> store.quota(lease, POLL_INTERVAL.coerceAtLeast(result.value.retryAfter ?: Duration.ZERO))
                 DownloadProblem.UNCERTAIN, DownloadProblem.UNAVAILABLE, DownloadProblem.OVERSIZE, DownloadProblem.INVALID_ARCHIVE -> {
-                    log.warn("GBIF enrichment batch {} submission requires reconciliation: {}", lease.id, problem)
+                    log.atWarn {
+                        message = "GBIF enrichment batch submission requires reconciliation"
+                        fields(LogFields.ERROR_TYPE to problem)
+                    }
                     store.defer(lease, BatchState.UNCERTAIN, Duration.ZERO, "SUBMISSION_UNCERTAIN")
                 }
             }
@@ -89,7 +97,7 @@ internal class ProcessTaxonObservationsEnrichmentDownloadUseCase(
         val filter = listOf(current, current.copy(datasetKey = LEGACY_ENRICHMENT_DATASET, humanObservationsOnly = false))
             .firstOrNull { gbif.fingerprint(it) == lease.filterSha256 }
         if (filter == null) {
-            log.warn("GBIF enrichment batch {} has an unverifiable frozen filter", lease.id)
+            log.atWarn { message = "GBIF enrichment batch has an unverifiable frozen filter" }
             store.defer(lease, BatchState.UNCERTAIN, HISTORY_INTERVAL, "FILTER_MISMATCH")
             return
         }
@@ -104,7 +112,10 @@ internal class ProcessTaxonObservationsEnrichmentDownloadUseCase(
                     attach(lease, key)
                     return
                 }
-                log.warn("GBIF enrichment batch {} remains uncertain: {} verified matches", lease.id, history.value.matchingKeys.size)
+                log.atWarn {
+                    message = "GBIF enrichment batch remains uncertain"
+                    fields("verified_matches" to history.value.matchingKeys.size)
+                }
                 store.grantAccountSlot(lease, if (history.value.active) Duration.ZERO else HISTORY_INTERVAL.plusSeconds(10))
                 store.defer(lease, BatchState.UNCERTAIN, HISTORY_INTERVAL, "SUBMISSION_UNVERIFIED")
             }
@@ -115,17 +126,26 @@ internal class ProcessTaxonObservationsEnrichmentDownloadUseCase(
         when (store.attach(lease, key)) {
             AttachResult.ATTACHED -> Unit
             AttachResult.ACCOUNT_BUSY -> {
-                log.warn("GBIF enrichment batch {} waits to attach key {}: another download is active for the account", lease.id, key)
+                log.atWarn {
+                    message = "GBIF enrichment batch waits to attach its key: another download is active for the account"
+                    fields(LogFields.DOWNLOAD_KEY to key)
+                }
                 // Revokes any account grant, so that no further batch is frozen ahead of this existing request.
                 store.grantAccountSlot(lease, Duration.ZERO)
                 store.defer(lease, BatchState.UNCERTAIN, POLL_INTERVAL, "ATTACH_ACCOUNT_BUSY")
             }
             AttachResult.KEY_IN_USE -> {
-                log.warn("GBIF enrichment batch {} key {} already belongs to another batch", lease.id, key)
+                log.atWarn {
+                    message = "GBIF enrichment download key already belongs to another batch"
+                    fields(LogFields.DOWNLOAD_KEY to key)
+                }
                 store.defer(lease, BatchState.UNCERTAIN, HISTORY_INTERVAL, "DOWNLOAD_KEY_CONFLICT")
             }
             // Nothing can be written without the lease; the log keeps the key for the next reconciliation or the operator.
-            AttachResult.LEASE_LOST -> log.warn("GBIF enrichment batch {} lost its lease before key {} was stored", lease.id, key)
+            AttachResult.LEASE_LOST -> log.atWarn {
+                message = "GBIF enrichment batch lost its lease before its key was stored"
+                fields(LogFields.DOWNLOAD_KEY to key)
+            }
         }
     }
 
@@ -149,9 +169,12 @@ internal class ProcessTaxonObservationsEnrichmentDownloadUseCase(
             else -> "POLL_UNAVAILABLE"
         }
         if (error == POLL_REFUSED_FINAL) {
-            log.warn("GBIF enrichment batch {} key {}: refused again, operator action required", lease.id, key)
+            log.atWarn { message = "GBIF enrichment download refused again, operator action required" }
         } else if (suspend || attempts == SUSPEND_AFTER) {
-            log.warn("GBIF enrichment batch {} key {}: metadata unavailable, probe {}", lease.id, key, attempts)
+            log.atWarn {
+                message = "GBIF enrichment download metadata unavailable"
+                fields("attempts" to attempts)
+            }
         }
         store.defer(
             lease,
@@ -172,7 +195,10 @@ internal class ProcessTaxonObservationsEnrichmentDownloadUseCase(
 
     private suspend fun applyStatus(lease: BatchLease, status: GbifDownloadStatus) {
         if (lease.state == BatchState.SUSPENDED) {
-            log.info("GBIF enrichment batch {} key {}: GBIF answers again with status {}", lease.id, lease.key, status.status)
+            log.atInfo {
+                message = "GBIF answers again for a suspended enrichment download"
+                fields("download.status" to status.status)
+            }
         }
         when {
             lease.state == BatchState.DONE -> store.defer(lease, BatchState.DONE, HISTORY_INTERVAL, attempts = 0, status = status)
@@ -182,7 +208,7 @@ internal class ProcessTaxonObservationsEnrichmentDownloadUseCase(
             status.status == "SUCCEEDED" && !status.downloadLink.isNullOrBlank() ->
                 store.defer(lease, BatchState.READY_TO_SAVE, Duration.ZERO, attempts = 0, status = status)
             status.status == lease.remoteStatus && overdue(lease) -> {
-                log.warn("GBIF enrichment batch {} key {} suspended without progress", lease.id, lease.key)
+                log.atWarn { message = "GBIF enrichment download suspended without progress" }
                 store.defer(
                     lease, BatchState.SUSPENDED, suspendedDelay(lease, null), "POLL_STALLED",
                     nextSuspendedAttempt(lease), status,

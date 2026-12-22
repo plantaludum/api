@@ -18,7 +18,10 @@ import org.plantaludum.base.observation.application.port.out.SavedTaxonObservati
 import org.plantaludum.base.observation.domain.EnrichmentOutcome
 import org.plantaludum.base.observation.domain.EnrichmentReason
 import org.plantaludum.common.ext.withContextIO
-import org.plantaludum.common.logging.LoggerDelegate
+import org.plantaludum.common.logging.LogFields
+import org.plantaludum.common.logging.fields
+import org.plantaludum.common.logging.structuredLogger
+import org.plantaludum.common.logging.withLogContext
 import org.plantaludum.common.workflow.ServerError
 import java.time.Duration
 
@@ -36,11 +39,13 @@ internal class ImportTaxonObservationsEnrichmentDownloadUseCase(
     private val filter: GbifOccurrenceFilter,
     private val maxRecords: Long,
 ) : RunTaxonObservationsEnrichment {
-    private val log by LoggerDelegate()
+    private val log = structuredLogger(ImportTaxonObservationsEnrichmentDownloadUseCase::class)
 
     override suspend fun processNext(): Boolean {
         val lease = store.claimImport() ?: return false
-        keepBatchLease(store, lease) { import(lease) }
+        keepBatchLease(store, lease) {
+            withLogContext(LogFields.BATCH_ID to lease.id, LogFields.DOWNLOAD_KEY to lease.key) { import(lease) }
+        }
         return true
     }
 
@@ -118,7 +123,10 @@ internal class ImportTaxonObservationsEnrichmentDownloadUseCase(
     private suspend fun retry(lease: BatchLease, error: String, retryAfter: Duration?) {
         if (lease.attempts >= 3) {
             store.holdArchive(lease, EnrichmentReason.IMPORT_FAILURE, EnrichmentOutcome.FAILED)
-            log.warn("GBIF enrichment batch {} import failed after retries: {}", lease.id, error)
+            log.atWarn {
+                message = "GBIF enrichment batch import failed after retries"
+                fields(LogFields.ERROR_TYPE to error)
+            }
             return
         }
         val delay = Duration.ofMinutes(listOf(1L, 5L, 15L)[lease.attempts]).coerceAtLeast(retryAfter ?: Duration.ZERO)

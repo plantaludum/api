@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<configuration>
+
+    <!-- The console keeps the Spring Boot layout, which shows the trace of a record when it has one. -->
+    <include resource="org/springframework/boot/logging/logback/defaults.xml"/>
+    <include resource="org/springframework/boot/logging/logback/console-appender.xml"/>
+
+    <springProperty scope="context" name="observabilityExportEnabled"
+                    source="plantaludum.observability.export.enabled" defaultValue="false"/>
+    <springProperty scope="context" name="exportErrorLogIntervalSeconds"
+                    source="plantaludum.observability.export.error-log-interval-seconds" defaultValue="300"/>
+
+    <root level="INFO">
+        <appender-ref ref="CONSOLE"/>
+    </root>
+
+    <!-- Structured copy of every record for the OpenTelemetry Collector (docs/observability.md).
+         The appender sends nothing until ObservabilityConfig hands it the OpenTelemetry SDK. -->
+    <condition class="ch.qos.logback.core.boolex.PropertyEqualityCondition">
+        <key>observabilityExportEnabled</key>
+        <value>true</value>
+    </condition>
+    <if>
+        <then>
+            <appender name="OPEN_TELEMETRY"
+                      class="io.opentelemetry.instrumentation.logback.appender.v1_0.OpenTelemetryAppender">
+                <!-- Fields of the statement (SLF4J key-value pairs). -->
+                <captureKeyValuePairAttributes>true</captureKeyValuePairAttributes>
+                <!-- Fields of the request, the job or a withLogContext block (MDC). -->
+                <captureMdcAttributes>*</captureMdcAttributes>
+            </appender>
+            <root>
+                <appender-ref ref="OPEN_TELEMETRY"/>
+            </root>
+            <!-- With the collector down, each exporter reports its failure once per interval. -->
+            <turboFilter class="org.plantaludum.base.server.observability.ExportErrorThrottle">
+                <intervalSeconds>${exportErrorLogIntervalSeconds}</intervalSeconds>
+            </turboFilter>
+        </then>
+    </if>
+
+</configuration>

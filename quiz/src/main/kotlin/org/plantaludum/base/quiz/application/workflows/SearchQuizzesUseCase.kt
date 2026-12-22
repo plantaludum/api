@@ -19,7 +19,9 @@ import org.plantaludum.base.user.application.port.`in`.FriendshipApi
 import org.plantaludum.base.user.application.port.`in`.FindUserIdsByNameQuery
 import org.plantaludum.base.user.application.port.`in`.GetUsernamesQuery
 import org.plantaludum.base.user.application.port.`in`.UserProfileApi
-import org.plantaludum.common.logging.LoggerDelegate
+import org.plantaludum.common.logging.LogFields
+import org.plantaludum.common.logging.fields
+import org.plantaludum.common.logging.structuredLogger
 import org.plantaludum.common.types.LanguagePreference
 import org.plantaludum.common.application.error.ApplicationError
 import org.plantaludum.common.application.error.toApplicationUseCaseEither
@@ -41,7 +43,7 @@ internal class SearchQuizzesUseCase(
   private val userProfileApi: UserProfileApi,
 ) {
 
-  private val log by LoggerDelegate()
+  private val log = structuredLogger(SearchQuizzesUseCase::class)
 
   private val useCase = useCase<SearchQuizzesRequest> {
     startWith { request -> Either.Right(SearchQuizzesState(request.criteria)) }
@@ -75,7 +77,10 @@ internal class SearchQuizzesUseCase(
     if (name == null) return Either.Right(emptySet())
     return userProfileApi.findUserIdsByName(FindUserIdsByNameQuery(name)).map { found ->
       if (found.truncated) {
-        log.warn("author name search capped at {} ids for term '{}'", FindUserIdsByNameQuery.DEFAULT_LIMIT, name)
+        log.atWarn {
+          message = "Author name search capped"
+          fields("limit" to FindUserIdsByNameQuery.DEFAULT_LIMIT)
+        }
       }
       found.userIds.toSet()
     }

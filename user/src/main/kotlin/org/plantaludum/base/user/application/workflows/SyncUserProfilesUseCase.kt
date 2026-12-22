@@ -11,7 +11,9 @@ import org.plantaludum.base.user.application.port.out.UserProfilePort
 import org.plantaludum.base.user.domain.ProfileSource
 import org.plantaludum.base.user.domain.UserProfile
 import org.plantaludum.base.user.domain.Username
-import org.plantaludum.common.logging.LoggerDelegate
+import org.plantaludum.common.logging.LogFields
+import org.plantaludum.common.logging.fields
+import org.plantaludum.common.logging.structuredLogger
 import org.plantaludum.common.workflow.WorkflowError
 import java.time.Clock
 import java.time.Duration
@@ -51,23 +53,45 @@ internal class SyncUserProfilesUseCase(
     private val maxDeletionRatio: Double = 0.5,
 ) : SyncUserProfiles {
 
-    private val log by LoggerDelegate()
+    private val log = structuredLogger(SyncUserProfilesUseCase::class)
 
     override suspend fun catchUp() {
         catchUpOnce().fold(
-            { log.warn("profile sync: catch-up failed: {}", it.message) },
-            { r -> if (r.written + r.deleted > 0) log.info("profile sync: catch-up applied {} (touched {}, written {}, deleted {})", r.written + r.deleted, r.touched, r.written, r.deleted) },
+            {
+                log.atWarn {
+                    message = "Profile sync catch-up failed"
+                    fields(LogFields.ERROR_MESSAGE to it.message)
+                }
+            },
+            { r ->
+                if (r.written + r.deleted > 0) {
+                    log.atInfo {
+                        message = "Profile sync catch-up applied changes"
+                        fields("touched" to r.touched, "written" to r.written, "deleted" to r.deleted)
+                    }
+                }
+            },
         )
     }
 
     override suspend fun reconcile() {
         reconcileOnce().fold(
-            { log.warn("profile sync: full reconciliation failed: {}", it.message) },
+            {
+                log.atWarn {
+                    message = "Profile sync full reconciliation failed"
+                    fields(LogFields.ERROR_MESSAGE to it.message)
+                }
+            },
             { r ->
-                log.info(
-                    "profile sync: full reconciliation done (seen {}, written {}, deleted {}{})",
-                    r.seen, r.written, r.deleted, if (r.deletionSkipped) ", deletions skipped by the guard" else "",
-                )
+                log.atInfo {
+                    message = "Profile sync full reconciliation done"
+                    fields(
+                        "seen" to r.seen,
+                        "written" to r.written,
+                        "deleted" to r.deleted,
+                        "deletion_skipped" to r.deletionSkipped,
+                    )
+                }
             },
         )
     }
@@ -100,7 +124,10 @@ internal class SyncUserProfilesUseCase(
         while (true) {
             val page = directory.listUsers(first, scanPageSize).fold(
                 { error ->
-                    log.warn("profile sync: full scan interrupted at offset {}: {}", first, error.message)
+                    log.atWarn {
+                        message = "Profile sync full scan interrupted"
+                        fields("offset" to first, LogFields.ERROR_MESSAGE to error.message)
+                    }
                     complete = false
                     null
                 },
@@ -121,10 +148,14 @@ internal class SyncUserProfilesUseCase(
             val existing = profiles.findNonSeedIds().bind()
             val missing = existing - seen
             if (missing.isNotEmpty() && missing.size > existing.size * maxDeletionRatio) {
-                log.warn(
-                    "profile sync: reconciliation would delete {} of {} non-seed rows (> {}%), deletions skipped",
-                    missing.size, existing.size, (maxDeletionRatio * 100).toInt(),
-                )
+                log.atWarn {
+                    message = "Profile sync reconciliation would delete too many rows, deletions skipped"
+                    fields(
+                        "missing" to missing.size,
+                        "existing" to existing.size,
+                        "max_percent" to (maxDeletionRatio * 100).toInt(),
+                    )
+                }
                 deletionSkipped = true
             } else {
                 for (id in missing) if (profiles.deleteUnlessSeed(id).bind()) deleted++
@@ -138,7 +169,11 @@ internal class SyncUserProfilesUseCase(
     private suspend fun upsert(user: DirectoryUser, receivedAt: java.time.Instant): Either<WorkflowError, Boolean> {
         val profile = either { UserProfile(UserId.of(user.id), Username.of(user.username)) }.fold(
             { errors ->
-                log.warn("profile sync: skipped Keycloak user {}: {}", user.id, errors.map { it.error })
+                // Only the number of errors: the text of a validation error quotes the rejected name.
+                log.atWarn {
+                    message = "Profile sync skipped a Keycloak user with invalid identity data"
+                    fields(LogFields.USER_ID to user.id, "validation_errors" to errors.size)
+                }
                 return Either.Right(false)
             },
             { it },

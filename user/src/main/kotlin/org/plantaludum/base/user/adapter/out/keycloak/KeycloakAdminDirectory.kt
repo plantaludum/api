@@ -40,9 +40,11 @@ internal class KeycloakAdminDirectory(
     private val clientId: String,
     private val clientSecret: String,
     private val clock: Clock = Clock.systemUTC(),
-    private val restClient: RestClient = RestClient.builder().baseUrl(baseUrl.trimEnd('/')).build(),
+    restClientBuilder: RestClient.Builder = RestClient.builder(),
     private val pageSize: Int = DEFAULT_PAGE_SIZE,
 ) : KeycloakDirectoryPort {
+
+    private val restClient: RestClient = restClientBuilder.baseUrl(baseUrl.trimEnd('/')).build()
 
     private val mapper = ObjectMapper()
 
@@ -53,14 +55,16 @@ internal class KeycloakAdminDirectory(
         either {
             val dateFrom = LocalDate.ofInstant(since, ZoneOffset.UTC).minusDays(1)
             val adminIds = collectEvents(
-                "/admin/realms/$realm/admin-events?resourceTypes=USER&dateFrom=$dateFrom",
+                "/admin/realms/{realm}/admin-events?resourceTypes=USER&dateFrom={dateFrom}",
+                dateFrom,
                 since,
             ) { event ->
                 event.path("resourcePath").asText("").split('/')
                     .takeIf { it.size >= 2 && it[0] == "users" && it[1].isNotBlank() }?.get(1)
             }.bind()
             val selfServiceIds = collectEvents(
-                "/admin/realms/$realm/events?type=UPDATE_PROFILE&type=DELETE_ACCOUNT&dateFrom=$dateFrom",
+                "/admin/realms/{realm}/events?type=UPDATE_PROFILE&type=DELETE_ACCOUNT&dateFrom={dateFrom}",
+                dateFrom,
                 since,
             ) { event -> event.path("userId").asText("").takeIf { it.isNotBlank() } }.bind()
             adminIds + selfServiceIds
@@ -69,8 +73,7 @@ internal class KeycloakAdminDirectory(
 
     override suspend fun findUser(id: String): Either<WorkflowError, DirectoryUser?> = withContextIO {
         either {
-            val encoded = URLEncoder.encode(id, StandardCharsets.UTF_8)
-            val body = get("/admin/realms/$realm/users/$encoded", notFoundIsNull = true).bind()
+            val body = get("/admin/realms/{realm}/users/{id}", realm, id, notFoundIsNull = true).bind()
                 ?: return@either null
             body.toDirectoryUser()
         }
@@ -78,21 +81,25 @@ internal class KeycloakAdminDirectory(
 
     override suspend fun listUsers(first: Int, max: Int): Either<WorkflowError, List<DirectoryUser>> = withContextIO {
         either {
-            val body = get("/admin/realms/$realm/users?first=$first&max=$max&briefRepresentation=true").bind()
+            val body = get(
+                "/admin/realms/{realm}/users?first={first}&max={max}&briefRepresentation=true", realm, first, max,
+            ).bind()
             body?.mapNotNull { it.toDirectoryUser() }.orEmpty()
         }
     }
 
     /** Pages newest-first events until a short page or an event older than [since]. */
     private fun collectEvents(
-        path: String,
+        template: String,
+        dateFrom: LocalDate,
         since: Instant,
         idOf: (JsonNode) -> String?,
     ): Either<WorkflowError, Set<String>> = either {
         val ids = mutableSetOf<String>()
         var first = 0
         while (true) {
-            val page = get("$path&first=$first&max=$pageSize").bind()?.toList().orEmpty()
+            val page = get("$template&first={first}&max={max}", realm, dateFrom, first, pageSize)
+                .bind()?.toList().orEmpty()
             var reachedOlder = false
             for (event in page) {
                 val time = Instant.ofEpochMilli(event.path("time").asLong(0))
@@ -111,11 +118,20 @@ internal class KeycloakAdminDirectory(
         return if (id.isBlank() || username.isBlank()) null else DirectoryUser(id, username)
     }
 
-    private fun get(path: String, notFoundIsNull: Boolean = false): Either<WorkflowError, JsonNode?> = either {
+    /**
+     * Every changing part of the URL is a variable of [template], never text written into it. The
+     * template is the `uri` label of the HTTP client metric: a user identifier or a page offset
+     * written into it would create one time series per value.
+     */
+    private fun get(
+        template: String,
+        vararg variables: Any,
+        notFoundIsNull: Boolean = false,
+    ): Either<WorkflowError, JsonNode?> = either {
         val token = token().bind()
         try {
             val text = restClient.get()
-                .uri(path)
+                .uri(template, *variables)
                 .header("Authorization", "Bearer $token")
                 .accept(MediaType.APPLICATION_JSON)
                 .retrieve()
@@ -124,7 +140,7 @@ internal class KeycloakAdminDirectory(
         } catch (ex: RestClientResponseException) {
             if (notFoundIsNull && ex.statusCode == HttpStatusCode.valueOf(404)) return@either null
             if (ex.statusCode.value() == 401) cachedToken = null
-            raise(ServerError("Keycloak admin API ${path.substringBefore('?')} answered HTTP ${ex.statusCode.value()}"))
+            raise(ServerError("Keycloak admin API ${template.substringBefore('?')} answered HTTP ${ex.statusCode.value()}"))
         } catch (ex: RestClientException) {
             raise(ServerError("Keycloak admin API unreachable: ${ex.javaClass.simpleName}"))
         }
@@ -140,7 +156,7 @@ internal class KeycloakAdminDirectory(
         ).joinToString("&") { (k, v) -> "$k=${URLEncoder.encode(v, StandardCharsets.UTF_8)}" }
         try {
             val text = restClient.post()
-                .uri("/realms/$realm/protocol/openid-connect/token")
+                .uri("/realms/{realm}/protocol/openid-connect/token", realm)
                 .contentType(MediaType.APPLICATION_FORM_URLENCODED)
                 .body(form)
                 .retrieve()

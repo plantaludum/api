@@ -7,7 +7,9 @@ import org.plantaludum.base.observation.domain.EnrichmentOutcome
 import org.plantaludum.base.observation.domain.EnrichmentReason
 import org.plantaludum.base.observation.domain.ImportOutcome
 import org.plantaludum.base.observation.domain.SpeciesCoverage
-import org.plantaludum.common.logging.LoggerDelegate
+import org.plantaludum.common.logging.LogFields
+import org.plantaludum.common.logging.fields
+import org.plantaludum.common.logging.structuredLogger
 import org.plantaludum.common.workflow.ServerError
 import org.plantaludum.common.workflow.WorkflowError
 import org.springframework.dao.DataAccessException
@@ -29,7 +31,7 @@ import java.util.UUID
  */
 internal class TaxonObservationsEnrichmentDwcaMerger(private val connection: Connection) {
     private val jdbc = JdbcClient.create(SingleConnectionDataSource(connection, true))
-    private val log by LoggerDelegate()
+    private val log = structuredLogger(TaxonObservationsEnrichmentDwcaMerger::class)
 
     fun merge(
         lease: BatchLease,
@@ -52,7 +54,14 @@ internal class TaxonObservationsEnrichmentDwcaMerger(private val connection: Con
         }
 
         if (malformedRows + malformedMedia > 0) {
-            log.warn("GBIF enrichment batch {} rejected {} occurrence and {} media lines", lease.id, malformedRows, malformedMedia)
+            log.atWarn {
+                message = "GBIF enrichment batch rejected malformed lines"
+                fields(
+                    LogFields.BATCH_ID to lease.id,
+                    "rejected.occurrences" to malformedRows,
+                    "rejected.media" to malformedMedia,
+                )
+            }
         }
         assertLease(lease)
         jdbc.sql("UPDATE gbif_batch SET unattributed_count = :count WHERE $OWNED")
@@ -75,7 +84,14 @@ internal class TaxonObservationsEnrichmentDwcaMerger(private val connection: Con
             } catch (failure: DataAccessException) {
                 connection.rollback()
                 recordFailure(lease, species)
-                log.warn("GBIF enrichment batch {} import interrupted for species {}: {}", lease.id, species, failure.javaClass.simpleName)
+                log.atWarn {
+                    message = "GBIF enrichment batch import interrupted for a species"
+                    fields(
+                        LogFields.BATCH_ID to lease.id,
+                        LogFields.SPECIES to species,
+                        LogFields.ERROR_TYPE to failure.javaClass.simpleName,
+                    )
+                }
             }
         }
         assertLease(lease)
@@ -559,8 +575,16 @@ internal class TaxonObservationsEnrichmentDwcaMerger(private val connection: Con
         ).params(params).update().also(::requireLease)
         checkLease(lease)
         connection.commit()
-        log.info("GBIF enrichment batch {} species {} outcome {} observations {} deficit {}",
-            lease.id, species, result.outcome, coverage.observations, result.deficit)
+        log.atInfo {
+            message = "GBIF enrichment batch finished a species"
+            fields(
+                LogFields.BATCH_ID to lease.id,
+                LogFields.SPECIES to species,
+                "outcome" to result.outcome,
+                "observations" to coverage.observations,
+                "deficit" to result.deficit,
+            )
+        }
     }
 
     private fun lockSpecies(lease: BatchLease, species: String) {

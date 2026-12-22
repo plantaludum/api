@@ -96,6 +96,13 @@ plantaludum:
       period: PT1M
       max-clients: 100000
       idle-expiry: PT10M
+  # Export of logs and metrics to an OpenTelemetry Collector (docs/observability.md). Off unless
+  # OBSERVABILITY_EXPORT_ENABLED is true in the environment or in the git-ignored .env. The
+  # `management` block below reads these two values; change the export there, not here.
+  observability:
+    export:
+      enabled: ${OBSERVABILITY_EXPORT_ENABLED:false}
+      collector-url: ${OTEL_COLLECTOR_URL:http://localhost:4318}
   user:
     profile-sync:
       enabled: true
@@ -107,6 +114,42 @@ plantaludum:
       events-poll-interval: PT15S
       events-overlap: PT2M
       full-scan-interval: PT6H
+
+management:
+  otlp:
+    metrics:
+      export:
+        enabled: ${plantaludum.observability.export.enabled}
+        url: ${plantaludum.observability.export.collector-url}/v1/metrics
+        step: 15s
+  logging:
+    export:
+      otlp:
+        enabled: ${plantaludum.observability.export.enabled}
+  opentelemetry:
+    logging:
+      export:
+        otlp:
+          endpoint: ${plantaludum.observability.export.collector-url}/v1/logs
+    resource-attributes:
+      "[service.name]": plantaludum-api
+      "[deployment.environment.name]": ${common.mode}
+  tracing:
+    # A trace exists only to correlate the log records of one request or job pass. No span is
+    # exported, so every trace is kept: sampling would only remove identifiers from records.
+    sampling:
+      probability: 1.0
+    export:
+      otlp:
+        enabled: false
+  metrics:
+    distribution:
+      # Buckets for the durations a dashboard shows as percentiles.
+      percentiles-histogram:
+        "[http.server.requests]": true
+        "[http.client.requests]": true
+        "[plantaludum.usecase]": true
+        "[plantaludum.job]": true
 
 #  jackson:
 #    deserialization:

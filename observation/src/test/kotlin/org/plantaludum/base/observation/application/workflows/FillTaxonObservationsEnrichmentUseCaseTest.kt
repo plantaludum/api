@@ -1,5 +1,9 @@
 package org.plantaludum.base.observation.application.workflows
 
+import org.plantaludum.common.logging.LogCapture
+import org.plantaludum.common.logging.LogFields
+import org.plantaludum.common.logging.context
+import org.plantaludum.common.logging.fields
 import arrow.core.Either
 import arrow.core.raise.either
 import assertk.assertThat
@@ -140,5 +144,16 @@ class FillTaxonObservationsEnrichmentUseCaseTest {
         assertThat(applied.observations.map { it.gbifRef.gbifId }).isEqualTo(listOf(1L, 2L))
         assertThat(applied.observations.map { it.speciesTaxonId?.value }).isEqualTo(listOf("SP", "SP"))
         assertThat(applied.rejects).isEqualTo(mapOf("NO_REUSABLE_MEDIA" to 1, "TAXON_NOT_CONFIRMED" to 1, "TAXON_CONFLICT" to 1))
+    }
+
+    @Test
+    fun `a failed search is logged with the species as context and the problem as a field`() {
+        LogCapture(FillTaxonObservationsEnrichmentUseCase::class.java.name).use { capture ->
+            fill(Store(lease()), Gbif(Either.Left(DownloadFailure(DownloadProblem.QUOTA, 429, Duration.ofSeconds(90)))))
+
+            val record = capture.record("Fast enrichment search failed")
+            assertThat(record.context[LogFields.SPECIES]).isEqualTo("SP")
+            assertThat(record.fields).isEqualTo(mapOf<String, Any?>(LogFields.ERROR_TYPE to DownloadProblem.QUOTA))
+        }
     }
 }

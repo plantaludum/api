@@ -1,5 +1,8 @@
 package org.plantaludum.base.user.application.workflows
 
+import org.plantaludum.common.logging.LogCapture
+import org.plantaludum.common.logging.LogFields
+import org.plantaludum.common.logging.fields
 import assertk.assertThat
 import assertk.assertions.isEqualTo
 import assertk.assertions.isNull
@@ -90,5 +93,19 @@ class RecordSeenUserUseCaseTest {
         ids.forEach { useCase.record(it, "name", t0) }
         useCase.record(ids[0], "name", t0) // evicted, so checked against the database again
         assertThat(port.upsertCalls).isEqualTo(4)
+    }
+
+    @Test
+    fun `a failed write is logged with the caller identifier and the error class, never the user name`() {
+        LogCapture(RecordSeenUserUseCase::class.java.name).use { capture ->
+            val port = FakeUserProfilePort().apply { failWith = ServerError("Key (username)=(instelce) already exists") }
+            RecordSeenUserUseCase(port).record(id, "instelce", t0)
+
+            val record = capture.record("Profile sync could not store a profile from its token")
+            assertThat(record.fields).isEqualTo(
+                mapOf<String, Any?>(LogFields.USER_ID to id, LogFields.ERROR_TYPE to "ServerError"),
+            )
+            assertThat("${record.formattedMessage} ${record.fields}".contains("instelce")).isEqualTo(false)
+        }
     }
 }

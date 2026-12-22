@@ -9,13 +9,16 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import org.plantaludum.base.quiz.application.port.`in`.DeliverQuizTaxonsObservationsEnrichment
-import org.plantaludum.common.logging.LoggerDelegate
+import org.plantaludum.common.logging.LogFields
+import org.plantaludum.common.logging.fields
+import org.plantaludum.common.logging.structuredLogger
+import org.plantaludum.common.observability.observedJob
 import org.springframework.boot.context.event.ApplicationReadyEvent
 import org.springframework.context.event.EventListener
 import java.util.concurrent.atomic.AtomicBoolean
 
 internal class QuizTaxonsObservationsEnrichmentScheduler(private val delivery: DeliverQuizTaxonsObservationsEnrichment) : AutoCloseable {
-    private val log by LoggerDelegate()
+    private val log = structuredLogger(QuizTaxonsObservationsEnrichmentScheduler::class)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val started = AtomicBoolean()
 
@@ -25,12 +28,17 @@ internal class QuizTaxonsObservationsEnrichmentScheduler(private val delivery: D
         scope.launch {
             while (isActive) {
                 val worked = try {
-                    delivery.deliverNext()
+                    observedJob(JOB) {
+                        delivery.deliverNext().also { worked -> if (!worked) idle() }
+                    }
                 } catch (cancelled: CancellationException) {
                     if (!isActive) throw cancelled
                     false
                 } catch (failure: Exception) {
-                    log.warn("Quiz enrichment delivery failed: {}", failure.javaClass.simpleName)
+                    log.atWarn {
+                        message = "Quiz enrichment delivery failed"
+                        fields(LogFields.JOB to JOB, LogFields.ERROR_TYPE to failure.javaClass.simpleName)
+                    }
                     false
                 }
                 if (!worked) delay(1_000)
@@ -39,4 +47,8 @@ internal class QuizTaxonsObservationsEnrichmentScheduler(private val delivery: D
     }
 
     override fun close() = scope.cancel()
+
+    private companion object {
+        const val JOB = "quiz-enrichment-delivery"
+    }
 }

@@ -14,6 +14,23 @@ a note when the code it describes changes.
 - `sdk/scripts/release.sh` blocks on `git tag` when `tag.gpgsign` is true, because git opens an editor without a terminal. Create the tag with `-m`, or with `git -c tag.gpgsign=false`.
 - `gbif-api-kotlin-sdk`: add the occurrence fields missing from the published GBIF description in `scripts/fix_specs.py`, never in `specs/occurrence.json`, so that a refresh does not lose them.
 
+## api-observability
+
+- The use and the conventions are in `docs/observability.md`. The notes below are the pitfalls.
+- A `withContext(MDCContext(...))` block leaves its MDC on the thread it ends on when the caller runs on the unconfined dispatcher, which every `suspend` controller does. `withMdc` in `common.logging` restores the MDC of the caller after the block; go through `withLogContext`, `observedJob` or the module API proxy instead of writing such a block.
+- In a coroutine context, the MDC element comes before the observation element. The tracing bridge writes the trace identifiers into the MDC when the observation scope opens, so an MDC element applied after it erases them.
+- `user.id` reaches the body of a `suspend` controller through a `Slf4jThreadLocalAccessor` registered with the Micrometer `ContextRegistry` in `ObservabilityConfig`. `CallerIdentityFilter` also runs on asynchronous dispatches for the same reason.
+- The Prometheus label of a job is `job.name` in code (`job_name` in queries). A metric label named `job` is replaced by the `job` label Prometheus sets from the service name, which merges all jobs into one series.
+- Spring uses the text given to `RestClient.uri(...)` as the `uri` label. A URL built by string interpolation puts identifiers and page offsets into metric labels; `KeycloakAdminDirectory` passes them as template variables for that reason.
+- `logback-spring.xml` chooses the export appender with a `<condition class="...PropertyEqualityCondition">` element. The `condition="..."` attribute of `<if>` needs Janino, which is not on the classpath, and fails the start-up only when the switch is on.
+- Server tests have a `logback-test.xml` that hides `logback-spring.xml`. A test of the export sets `logging.config=classpath:logback-spring.xml`.
+- The test `application.yml` of `server` replaces the main one, so it repeats the mapping of the export switch, with the switch off. A test of the shipped configuration sets `spring.config.location=file:src/main/resources/` (`CliProfileExportTest`).
+- `management.tracing.export.enabled=false` also removes the trace column from console lines (Spring Boot ties its log correlation to that property). The `cli` profile uses it; the main configuration turns only `management.tracing.export.otlp.enabled` off, to keep the column.
+- While the collector is down, `ExportErrorThrottle` lets one failure line of each exporter through per interval (`plantaludum.observability.export.error-log-interval-seconds`, 300 by default). The exporters' own limits still printed several stack traces a minute.
+- The label names of an observation are Kotlin constants, which the compiler copies into the classes that use them. After changing one, an incremental build keeps tests that assert the old value: run `mvn clean test`.
+- `spring-boot:repackage` does not rebuild `server/target/server-*.jar` when only another module changed. Delete the jar or run `mvn clean package` before a manual check with `java -jar`, `./seed` or `./enrich`.
+- The observability containers are in the Compose profile `observability`. `docker compose down -v` also deletes the Postgres and Keycloak volumes: to reset only the observability data, remove the four containers and the volumes `plantaludum_prometheus_data` and `plantaludum_loki_data`.
+
 ## quiz-feed
 
 - The feed is a read-through of quiz search, so quiz enrichment such as author name, taxon or preview must be added in the search use case only and relayed by the feed.

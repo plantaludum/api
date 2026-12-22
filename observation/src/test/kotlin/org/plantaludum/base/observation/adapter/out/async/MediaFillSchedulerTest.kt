@@ -22,6 +22,8 @@ import org.plantaludum.base.observation.application.port.out.FillLane
 import org.plantaludum.base.observation.application.port.out.MediaFillResult
 import org.plantaludum.common.application.error.ApplicationError
 import org.plantaludum.common.enrichment.RefreshOutcome
+import org.plantaludum.common.observability.ObservationNames
+import org.plantaludum.common.observability.ObservationRecorder
 import java.time.Duration
 import java.util.Collections
 
@@ -68,6 +70,26 @@ class MediaFillSchedulerTest {
             gate?.await()
             return Either.Right(TaxonMediaRefreshedEvent(command.taxonId, outcome))
         }
+    }
+
+    @Test
+    fun `each fill is one job pass`() {
+      runBlocking {
+          val observations = ObservationRecorder().also { it.install() }
+          try {
+              val recorder = Recorder()
+              MediaFillScheduler(recorder::refresh, settings()).use { scheduler ->
+                  scheduler.request(listOf("1", "2")).values.forEach { it.await() }
+              }
+              withTimeout(5_000) { while (observations.stopped(ObservationNames.JOB).size < 2) delay(5) }
+
+              val passes = observations.stopped(ObservationNames.JOB)
+              assertThat(passes.map { it.labels[ObservationNames.JOB_KEY] }).containsExactly("media-fill", "media-fill")
+              assertThat(passes.map { it.labels[ObservationNames.OUTCOME_KEY] }).containsExactly("success", "success")
+          } finally {
+              observations.uninstall()
+          }
+      }
     }
 
     @Test

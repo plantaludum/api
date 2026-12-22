@@ -17,7 +17,9 @@ import org.plantaludum.base.observation.domain.Observation
 import org.plantaludum.common.application.error.ApplicationError
 import org.plantaludum.common.enrichment.RefreshGuard
 import org.plantaludum.common.enrichment.RefreshOutcome
-import org.plantaludum.common.logging.LoggerDelegate
+import org.plantaludum.common.logging.LogFields
+import org.plantaludum.common.logging.fields
+import org.plantaludum.common.logging.structuredLogger
 import org.plantaludum.common.workflow.WorkflowError
 import java.time.Clock
 import java.time.Duration
@@ -47,7 +49,7 @@ internal class RefreshTaxonMediaUseCase(
   private val clock: Clock,
 ) {
 
-  private val log by LoggerDelegate()
+  private val log = structuredLogger(RefreshTaxonMediaUseCase::class)
 
   suspend fun execute(command: RefreshTaxonMediaCommand): Either<ApplicationError, TaxonMediaRefreshedEvent> =
     either {
@@ -82,7 +84,10 @@ internal class RefreshTaxonMediaUseCase(
         maxPages = command.fetchPages ?: MAX_PAGES,
       ).fold(
         { error ->
-          log.warn("Media refresh failed for taxonId=${command.taxonId}: ${error.message}")
+          log.atWarn {
+            message = "Media refresh failed"
+            fields(LogFields.TAXON_ID to command.taxonId, LogFields.ERROR_MESSAGE to error.message)
+          }
           record(command.taxonId, now, RefreshOutcome.FAILED, 0, 0)
           TaxonMediaRefreshedEvent(
             taxonId = command.taxonId,
@@ -127,7 +132,10 @@ internal class RefreshTaxonMediaUseCase(
       if (newOnes.isEmpty()) Either.Right(emptyList())
       else taxonResolutionPort.attachSpecies(newOnes, taxonId).flatMap { observationEventPort.saveAll(it) }
     addedResult.leftOrNull()?.let { error ->
-      log.warn("Saving ${newOnes.size} refreshed observations failed for taxonId=$taxonId: ${error.message}")
+      log.atWarn {
+        message = "Saving refreshed observations failed"
+        fields(LogFields.TAXON_ID to taxonId, "observations" to newOnes.size, LogFields.ERROR_MESSAGE to error.message)
+      }
       record(taxonId, now, RefreshOutcome.FAILED, 0, 0)
       return failure(taxonId, cachedCount, error.message)
     }
@@ -149,7 +157,10 @@ internal class RefreshTaxonMediaUseCase(
       val updatedMedia = old.withMedia(merged)
       val applyMedia = mediaChanged && (updatedMedia.hasUsableMedia() || updatedMedia.addsNdEvidenceTo(old))
       if (mediaChanged && !applyMedia) {
-        log.info("Kept the media of observation ${old.gbifRef.gbifId} of taxonId=$taxonId: the refreshed media have no displayable image")
+        log.atInfo {
+          message = "Kept the media of an observation: the refreshed media have no displayable image"
+          fields(LogFields.TAXON_ID to taxonId, LogFields.OBSERVATION_ID to old.gbifRef.gbifId)
+        }
       }
       val detailChanged = old.occurrenceDetailDiffersFrom(incoming)
       if (!applyMedia && !detailChanged) {
@@ -166,7 +177,14 @@ internal class RefreshTaxonMediaUseCase(
       val stored = taxonResolutionPort.attachSpecies(listOf(refreshed), taxonId)
         .flatMap { observationEventPort.refreshIfUnchanged(old, it.single()) }
       stored.leftOrNull()?.let { error ->
-        log.warn("Refreshing observation ${old.gbifRef.gbifId} failed for taxonId=$taxonId: ${error.message}")
+        log.atWarn {
+          message = "Refreshing an observation failed"
+          fields(
+            LogFields.TAXON_ID to taxonId,
+            LogFields.OBSERVATION_ID to old.gbifRef.gbifId,
+            LogFields.ERROR_MESSAGE to error.message,
+          )
+        }
         record(taxonId, now, RefreshOutcome.FAILED, 0, 0)
         return failure(taxonId, cachedCount, error.message)
       }
@@ -264,7 +282,12 @@ internal class RefreshTaxonMediaUseCase(
     mediaRefreshed: Int,
   ) {
     mediaRefreshStatePort.record(taxonId, at, outcome, observationsAdded, mediaRefreshed)
-      .onLeft { log.warn("Could not record media refresh state for taxonId=$taxonId: ${it.message}") }
+      .onLeft {
+        log.atWarn {
+          message = "Could not record media refresh state"
+          fields(LogFields.TAXON_ID to taxonId, LogFields.ERROR_MESSAGE to it.message)
+        }
+      }
   }
 
   private fun failure(taxonId: String, cachedCount: Int, detail: String) = TaxonMediaRefreshedEvent(

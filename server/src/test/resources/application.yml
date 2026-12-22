@@ -25,3 +25,37 @@ observation:
   enrichment:
     search:
       enabled: false
+
+# No test exports telemetry: a test that checks the export turns it on itself and points it at
+# its own receiver. This file replaces the shipped application.yml on the test classpath, so the
+# mapping of the switch to the Spring Boot properties is repeated here.
+plantaludum:
+  observability:
+    export:
+      enabled: false
+      collector-url: http://localhost:4318
+
+management:
+  otlp:
+    metrics:
+      export:
+        enabled: ${plantaludum.observability.export.enabled}
+        url: ${plantaludum.observability.export.collector-url}/v1/metrics
+  logging:
+    export:
+      otlp:
+        enabled: ${plantaludum.observability.export.enabled}
+  opentelemetry:
+    logging:
+      export:
+        otlp:
+          endpoint: ${plantaludum.observability.export.collector-url}/v1/logs
+    resource-attributes:
+      "[service.name]": plantaludum-api
+      "[deployment.environment.name]": ${common.mode}
+  tracing:
+    sampling:
+      probability: 1.0
+    export:
+      otlp:
+        enabled: false

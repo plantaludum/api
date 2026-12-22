@@ -2,14 +2,20 @@ package org.plantaludum.common.context
 
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.reflect.KClass
+import org.plantaludum.common.observability.observedModuleApi
 import org.springframework.beans.factory.DisposableBean
 
 object ModuleApiRegistry {
   private val apis = ConcurrentHashMap<KClass<*>, Any>()
 
+  /**
+   * Publishes [api] under the interface [type]. Callers get it through a proxy that measures
+   * every call as one use case, so a method added to a module API is measured without any code.
+   */
   fun <T : Any> register(type: KClass<T>, api: T): ModuleApiRegistration<T> {
-    apis[type] = api
-    return ModuleApiRegistration(type, api)
+    val observed = observedModuleApi(type, api)
+    apis[type] = observed
+    return ModuleApiRegistration(type, observed)
   }
 
   @Suppress("UNCHECKED_CAST")

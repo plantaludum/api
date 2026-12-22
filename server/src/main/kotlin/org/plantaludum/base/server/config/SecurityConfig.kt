@@ -1,5 +1,6 @@
 package org.plantaludum.base.server.config
 
+import org.plantaludum.base.server.observability.CallerIdentityFilter
 import org.plantaludum.base.user.application.port.`in`.JwtAuthenticationConverter
 import org.plantaludum.common.logging.LoggerDelegate
 import org.springframework.context.annotation.Bean
@@ -10,6 +11,7 @@ import org.springframework.security.config.annotation.method.configuration.Enabl
 import org.springframework.security.config.annotation.web.builders.HttpSecurity
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity
 import org.springframework.security.config.http.SessionCreationPolicy
+import org.springframework.security.oauth2.server.resource.web.authentication.BearerTokenAuthenticationFilter
 import org.springframework.security.web.SecurityFilterChain
 import org.springframework.web.cors.CorsConfiguration
 import org.springframework.web.cors.CorsConfigurationSource
@@ -74,6 +76,7 @@ class SecurityConfig(
           jwt.jwtAuthenticationConverter(jwtConverter)
         }
       }
+      .addFilterAfter(CallerIdentityFilter(), BearerTokenAuthenticationFilter::class.java)
       .build()
   }
 

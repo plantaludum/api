@@ -9,7 +9,9 @@ import org.plantaludum.base.user.application.port.out.UserProfilePort
 import org.plantaludum.base.user.domain.ProfileSource
 import org.plantaludum.base.user.domain.UserProfile
 import org.plantaludum.base.user.domain.Username
-import org.plantaludum.common.logging.LoggerDelegate
+import org.plantaludum.common.logging.LogFields
+import org.plantaludum.common.logging.fields
+import org.plantaludum.common.logging.structuredLogger
 import java.time.Instant
 import java.util.Collections
 
@@ -32,7 +34,7 @@ internal class RecordSeenUserUseCase(
     capacity: Int = DEFAULT_CAPACITY,
 ) : RecordSeenUser {
 
-    private val log by LoggerDelegate()
+    private val log = structuredLogger(RecordSeenUserUseCase::class)
 
     private val lastWritten: MutableMap<String, String> = Collections.synchronizedMap(
         object : LinkedHashMap<String, String>(16, 0.75f, true) {
@@ -45,21 +47,36 @@ internal class RecordSeenUserUseCase(
 
         val profile = either { UserProfile(UserId.of(id), Username.of(username)) }.fold(
             { errors ->
-                log.warn("profile sync: ignored JWT claims for subject {}: {}", id, errors.map { it.error })
+                // Only the number of errors: the text of a validation error quotes the rejected name.
+                log.atWarn {
+                    message = "Profile sync ignored the claims of a token"
+                    fields(LogFields.USER_ID to id, "validation_errors" to errors.size)
+                }
                 return
             },
             { it },
         )
 
         val outcome: Either<String, Boolean> = try {
-            runBlocking { userProfilePort.upsert(profile, ProfileSource.JWT, asOf) }.mapLeft { it.message }
+            runBlocking { userProfilePort.upsert(profile, ProfileSource.JWT, asOf) }.mapLeft { it.javaClass.simpleName }
         } catch (ex: Exception) {
-            Either.Left(ex.message ?: ex.javaClass.simpleName)
+            // The class only: the text of a database error can quote the user name.
+            Either.Left(ex.javaClass.simpleName)
         }
         outcome.fold(
-            { cause -> log.warn("profile sync: JWT upsert failed for subject {}: {}", id, cause) },
+            { cause ->
+                log.atWarn {
+                    message = "Profile sync could not store a profile from its token"
+                    fields(LogFields.USER_ID to id, LogFields.ERROR_TYPE to cause)
+                }
+            },
             { written ->
-                if (written) log.debug("profile sync: subject {} mirrored from its token", id)
+                if (written) {
+                    log.atDebug {
+                        message = "Profile sync stored a profile from its token"
+                        fields(LogFields.USER_ID to id)
+                    }
+                }
                 lastWritten[id] = username
             },
         )

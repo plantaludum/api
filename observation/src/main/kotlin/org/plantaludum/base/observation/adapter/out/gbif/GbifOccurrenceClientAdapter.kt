@@ -1,5 +1,8 @@
 package org.plantaludum.base.observation.adapter.out.gbif
 
+import org.plantaludum.common.logging.LogFields
+import org.plantaludum.common.logging.fields
+import org.plantaludum.common.logging.structuredLogger
 import arrow.core.Either
 import arrow.core.raise.either
 import io.ktor.client.request.get
@@ -55,7 +58,7 @@ internal class GbifOccurrenceClientAdapter(
     private val checklistKey: String,
     private val baseUrl: String = GbifClient.PROD_BASE_URL,
 ) : GbifOccurrenceClientPort {
-    private val log by org.plantaludum.common.logging.LoggerDelegate()
+    private val log = structuredLogger(GbifOccurrenceClientAdapter::class)
 
 
     override suspend fun fetchObservations(taxonId: String, limit: Int, offset: Int): Either<WorkflowError, List<Observation>> =
@@ -183,7 +186,10 @@ internal class GbifOccurrenceClientAdapter(
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (failure: Exception) {
-                    log.warn("GBIF enrichment occurrence page failed: {}", failure.javaClass.simpleName)
+                    log.atWarn {
+                        message = "GBIF enrichment occurrence page failed"
+                        fields(LogFields.ERROR_TYPE to failure.javaClass.simpleName)
+                    }
                     raise(DownloadFailure(DownloadProblem.UNAVAILABLE))
                 }
             }

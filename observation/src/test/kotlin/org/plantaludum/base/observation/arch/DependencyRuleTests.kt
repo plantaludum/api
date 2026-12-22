@@ -5,12 +5,22 @@ import com.tngtech.archunit.core.importer.ImportOption
 import com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes
 import com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses
 import org.plantaludum.arch.HexagonalArchitecture
+import org.plantaludum.arch.ObservabilityRules
 import org.plantaludum.common.context.ModuleApiRegistry
 import org.junit.jupiter.api.Test
 
 class DependencyRuleTests {
 
   val module = "observation"
+
+  @Test
+  fun observabilityLibrariesStayInTheirLayers() {
+    ObservabilityRules.check(
+      ClassFileImporter()
+        .withImportOption(ImportOption.DoNotIncludeTests())
+        .importPackages("org.plantaludum.base.$module..")
+    )
+  }
 
   @Test
   fun validateObservationContextArchitecture() {

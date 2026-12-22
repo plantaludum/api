@@ -1,5 +1,9 @@
 package org.plantaludum.base.observation.application.workflows
 
+import org.plantaludum.common.logging.LogCapture
+import org.plantaludum.common.logging.LogFields
+import org.plantaludum.common.logging.context
+import org.plantaludum.common.logging.fields
 import arrow.core.Either
 import assertk.assertThat
 import assertk.assertions.isEqualTo
@@ -292,5 +296,19 @@ class ProcessTaxonObservationsEnrichmentDownloadUseCaseTest {
         assertThat(early.error).isEqualTo("POLL_REFUSED")
         val interrupted = deferred(suspended(attempts = 7, lastError = "POLL_REFUSED"), unreachable())
         assertThat(interrupted.error).isEqualTo("POLL_UNAVAILABLE")
+    }
+
+    @Test
+    fun `the records of a batch carry its identifier as context and their values as fields`() {
+        LogCapture(ProcessTaxonObservationsEnrichmentDownloadUseCase::class.java.name).use { capture ->
+            val lease = batchLease(BatchState.SUBMITTING)
+            val gbif = ScriptedGbif()
+            gbif.submitResult = Either.Left(DownloadFailure(DownloadProblem.UNCERTAIN, 503))
+            run(lease, gbif)
+
+            val record = capture.record("GBIF enrichment batch submission requires reconciliation")
+            assertThat(record.context[LogFields.BATCH_ID]).isEqualTo(lease.id.toString())
+            assertThat(record.fields).isEqualTo(mapOf<String, Any?>(LogFields.ERROR_TYPE to DownloadProblem.UNCERTAIN))
+        }
     }
 }

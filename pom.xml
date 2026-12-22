@@ -37,6 +37,9 @@
         <bucket4j.version>8.23.0</bucket4j.version>
         <!-- The version managed by Spring Boot, written here so that the rate limiter states its dependencies. -->
         <caffeine.version>3.2.3</caffeine.version>
+        <kotlin-logging.version>8.0.7</kotlin-logging.version>
+        <!-- The release built against the OpenTelemetry SDK that Spring Boot manages (1.55.0). -->
+        <opentelemetry-logback-appender.version>2.21.0-alpha</opentelemetry-logback-appender.version>
 
         <gatling.version>3.14.9</gatling.version>
         <gatling-maven-plugin.version>4.8.2</gatling-maven-plugin.version>
@@ -278,6 +281,22 @@
                 <groupId>org.plantaludum</groupId>
                 <artifactId>feed</artifactId>
                 <version>1.0-SNAPSHOT</version>
+            </dependency>
+
+            <dependency>
+                <groupId>io.github.oshai</groupId>
+                <artifactId>kotlin-logging-jvm</artifactId>
+                <version>${kotlin-logging.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.jetbrains.kotlinx</groupId>
+                <artifactId>kotlinx-coroutines-slf4j</artifactId>
+                <version>${coroutines.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>io.opentelemetry.instrumentation</groupId>
+                <artifactId>opentelemetry-logback-appender-1.0</artifactId>
+                <version>${opentelemetry-logback-appender.version}</version>
             </dependency>
 
             <dependency>

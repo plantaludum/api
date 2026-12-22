@@ -1,5 +1,9 @@
 package org.plantaludum.base.user.application.workflows
 
+import org.plantaludum.common.logging.LogCapture
+import org.plantaludum.common.logging.LogFields
+import org.plantaludum.common.logging.context
+import org.plantaludum.common.logging.fields
 import arrow.core.Either
 import assertk.assertThat
 import assertk.assertions.containsOnly
@@ -147,5 +151,24 @@ class SyncUserProfilesUseCaseTest {
 
         assertThat(profiles.rows.size).isEqualTo(4) // 3 of 4 would go: over 50 %, nothing deleted
         assertThat(report.deletionSkipped).isTrue()
+    }
+
+    @Test
+    fun `a record about a user carries its identifier and neither its name nor an e-mail address`() = runBlocking {
+        LogCapture(SyncUserProfilesUseCase::class.java.name).use { capture ->
+            // Longer than a user name may be, so the user is skipped and logged.
+            val invalidName = "Jean Dupont <jean.dupont@example.org> ".repeat(8)
+            directory.users[alice] = invalidName
+            directory.users[bob] = "bob"
+
+            sync.reconcile()
+
+            val skipped = capture.record("Profile sync skipped a Keycloak user with invalid identity data")
+            assertThat(skipped.fields[LogFields.USER_ID]).isEqualTo(alice)
+            val done = capture.record("Profile sync full reconciliation done")
+            assertThat(done.fields["seen"]).isEqualTo(2)
+            val rendered = capture.records.joinToString { "${it.formattedMessage} ${it.fields} ${it.context}" }
+            listOf("Jean", "Dupont", "example.org", "bob").forEach { assertThat(rendered.contains(it)).isEqualTo(false) }
+        }
     }
 }

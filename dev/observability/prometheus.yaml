@@ -1,0 +1,13 @@
+# Prometheus scrapes nothing: it only stores what the collector pushes to its OTLP receiver
+# (enabled by --web.enable-otlp-receiver in docker-compose.yaml).
+otlp:
+  # Only these resource attributes become labels of every series. The service name is also the
+  # `job` label. Every other resource attribute stays in `target_info`.
+  promote_resource_attributes:
+    - service.name
+    - deployment.environment.name
+
+storage:
+  tsdb:
+    # The API pushes on its own clock, so a sample may arrive after a newer one.
+    out_of_order_time_window: 10m

@@ -18,7 +18,10 @@ import org.plantaludum.base.observation.application.port.out.MediaFillPort
 import org.plantaludum.base.observation.application.port.out.MediaFillResult
 import org.plantaludum.common.application.error.ApplicationError
 import org.plantaludum.common.enrichment.RefreshOutcome
-import org.plantaludum.common.logging.LoggerDelegate
+import org.plantaludum.common.logging.LogFields
+import org.plantaludum.common.logging.fields
+import org.plantaludum.common.logging.structuredLogger
+import org.plantaludum.common.observability.observedJob
 import java.time.Duration
 
 /**
@@ -39,6 +42,8 @@ import java.time.Duration
  *   skipped for [Settings.breakerCooldown], so a degraded GBIF is not hammered. A success closes it.
  * - **Guarded**: the refresh is never forced, so the per-taxon anti-retry TTLs still apply.
  * - **Silent**: a failure becomes [MediaFillResult.Failed]; it is logged, never thrown.
+ * - **Measured**: each fill is one job pass with its own trace, not the trace of the request
+ *   that asked for it.
  *
  * A dropped or evicted taxon has no refresh attempt recorded, so a later request queues it again.
  * The queues live in memory and are lost on restart.
@@ -73,7 +78,7 @@ internal class MediaFillScheduler(
         var wantedByDetail = false
     }
 
-    private val log by LoggerDelegate()
+    private val log = structuredLogger(MediaFillScheduler::class)
     private val scope = CoroutineScope(SupervisorJob() + dispatcher + CoroutineName("media-fill"))
 
     // Everything below is guarded by `lock`.
@@ -165,7 +170,7 @@ internal class MediaFillScheduler(
     private suspend fun drain() {
         while (true) {
             val entry = synchronized(lock) { next().also { if (it == null) workerRunning = false } } ?: return
-            val result = fill(entry)
+            val result = observedJob(JOB) { fill(entry) }
             synchronized(lock) {
                 runningDetail = false
                 entries.remove(entry.taxonId)
@@ -219,13 +224,19 @@ internal class MediaFillScheduler(
     }
 
     private fun failed(taxonId: String, reason: String): MediaFillResult {
-        log.warn("Media fill failed for taxonId=$taxonId: $reason")
+        log.atWarn {
+            message = "Media fill failed"
+            fields(LogFields.TAXON_ID to taxonId, LogFields.ERROR_MESSAGE to reason)
+        }
         synchronized(lock) {
             consecutiveFailures++
             if (consecutiveFailures >= settings.breakerFailures) {
                 breakerOpenUntil = now() + settings.breakerCooldown.toMillis()
                 consecutiveFailures = 0
-                log.warn("Media fills paused for ${settings.breakerCooldown} after ${settings.breakerFailures} failures in a row")
+                log.atWarn {
+                    message = "Media fills paused after failures in a row"
+                    fields("pause" to settings.breakerCooldown, "failures" to settings.breakerFailures)
+                }
             }
         }
         return MediaFillResult.Failed(reason)
@@ -243,5 +254,6 @@ internal class MediaFillScheduler(
     private companion object {
         const val DISABLED = "media fills are disabled"
         const val BREAKER_OPEN = "circuit breaker open"
+        const val JOB = "media-fill"
     }
 }

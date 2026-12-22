@@ -11,13 +11,15 @@ import kotlinx.coroutines.withContext
 import org.plantaludum.base.quiz.application.port.`in`.DeliverQuizTaxonsObservationsEnrichment
 import org.plantaludum.base.quiz.application.port.out.QuizTaxonsObservationsEnrichmentOutboxPort
 import org.plantaludum.base.quiz.application.port.out.QuizTaxonsObservationsEnrichmentPort
-import org.plantaludum.common.logging.LoggerDelegate
+import org.plantaludum.common.logging.LogFields
+import org.plantaludum.common.logging.fields
+import org.plantaludum.common.logging.structuredLogger
 
 internal class DeliverQuizTaxonsObservationsEnrichmentUseCase(
     private val outbox: QuizTaxonsObservationsEnrichmentOutboxPort,
     private val receiver: QuizTaxonsObservationsEnrichmentPort,
 ) : DeliverQuizTaxonsObservationsEnrichment {
-    private val log by LoggerDelegate()
+    private val log = structuredLogger(DeliverQuizTaxonsObservationsEnrichmentUseCase::class)
 
     override suspend fun deliverNext(): Boolean {
         val lease = outbox.claim() ?: return false
@@ -44,7 +46,10 @@ internal class DeliverQuizTaxonsObservationsEnrichmentUseCase(
             } else {
                 val failures = outbox.retry(lease)
                 if (failures != null && failures >= 5) {
-                    log.warn("Quiz enrichment delivery pending after {} failures", failures)
+                    log.atWarn {
+                        message = "Quiz enrichment delivery still pending after failures"
+                        fields("quiz.id" to lease.quizId, "failures" to failures)
+                    }
                 }
             }
             return true
@@ -53,7 +58,10 @@ internal class DeliverQuizTaxonsObservationsEnrichmentUseCase(
                 try {
                     outbox.release(lease)
                 } catch (_: Exception) {
-                    log.warn("Quiz enrichment outbox lease could not be released; it will expire")
+                    log.atWarn {
+                        message = "Quiz enrichment outbox lease could not be released; it will expire"
+                        fields("quiz.id" to lease.quizId)
+                    }
                 }
             }
             throw cancelled

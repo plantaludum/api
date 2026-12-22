@@ -1,6 +1,7 @@
 package org.plantaludum.base.observation.adapter.out.config
 
 import io.ktor.client.plugins.HttpTimeout
+import org.plantaludum.base.observation.adapter.out.gbif.GbifCallObservation
 import org.plantaludum.base.observation.adapter.out.gbif.GbifOccurrenceClientAdapter
 import org.plantaludum.gbif.sdk.GbifClient
 import org.springframework.beans.factory.annotation.Qualifier
@@ -34,6 +35,7 @@ class GbifClientConfig {
   @Bean(destroyMethod = "close")
   fun gbifClient(properties: GbifClientProperties): GbifClient =
     GbifClient(baseUrl = properties.baseUrl) {
+      install(GbifCallObservation)
       install(HttpTimeout) {
         connectTimeoutMillis = properties.connectTimeoutMillis
         requestTimeoutMillis = properties.requestTimeoutMillis
