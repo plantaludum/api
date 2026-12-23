@@ -1860,8 +1860,12 @@
       }
     ]
   },
-  "internationalizationEnabled": false,
-  "supportedLocales": [],
+  "internationalizationEnabled": true,
+  "supportedLocales": [
+    "en",
+    "fr"
+  ],
+  "defaultLocale": "en",
   "authenticationFlows": [
     {
       "id": "d60918d8-0005-43cb-b3fb-26a817d88763",

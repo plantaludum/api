@@ -57,7 +57,8 @@ dev/keycloak-dev-setup.sh
 ```
 
 The script is idempotent. It creates the role `USER` and the `roles` claim, enables the required
-action "Delete Account" and adds the client role `delete-account` to the default role. A realm
+action "Delete Account", adds the client role `delete-account` to the default role and enables the
+page languages. A realm
 created by hand also needs the settings of the sync guide and the tightened redirect URI of the
 table below.
 
@@ -118,7 +119,29 @@ client. The refresh token of the deleted account is then refused with 400 `inval
 
 | Setting | Value | Why | Console |
 |---|---|---|---|
-| Login theme | `keycloak-plantaludum-theme` | Login and registration pages of the product. The theme must be installed on the server (`/opt/keycloak/providers/`), or Keycloak falls back to its own pages. | *Realm settings* → *Themes* |
+| Login theme | `keycloak-plantaludum-theme` | Pages of the product. The theme must be installed on the server ([Installing a theme file](#installing-a-theme-file)), or Keycloak falls back to its own pages. | *Realm settings* → *Themes* |
+| Internationalization | on | With it off, Keycloak shows every page in the default language, whatever the browser asks for and whatever the theme translates. | *Realm settings* → *Localization* → *Locales* |
+| Supported locales | `en` and `fr` | The languages the theme is translated in. Keycloak shows a page in the language the user picked on a page, else in the first supported language of the `Accept-Language` header of the browser. | same place |
+| Default locale | `en` | The language of a browser that prefers neither English nor French. | same place |
+
+A client has nothing to send for the language: the browser states it. The theme adds a language
+menu to every page, and Keycloak keeps the choice in a cookie for the following pages.
+
+### Installing a theme file
+
+The theme is one file, built from the `keycloak-theme` repository with
+`npm run build-keycloak-theme`. The build writes two files to `dist_keycloak/`. The one for
+Keycloak 26 is `keycloak-theme-for-kc-all-other-versions.jar`.
+
+1. Copy that file to `/opt/keycloak/providers/` of the server under the name
+   `keycloak-plantaludum-theme.jar`, in place of the previous one. In development this folder is
+   `dev/themes/`.
+2. Restart Keycloak. Keycloak reads the folder at startup only. A server started with
+   `--optimized` needs `kc.sh build` before the restart.
+3. Open the login page and check that it shows the new pages. A browser can keep the previous
+   styles in its cache: reload without the cache when the page looks unchanged.
+
+Keep the previous file until the check is done. To go back, put it in the folder again and restart.
 
 ## Secrets
 
@@ -146,7 +169,7 @@ of Keycloak. An older client is not affected by a setting it does not use.
 
 ### New production server
 
-1. Install the login theme on the server, in `/opt/keycloak/providers/`.
+1. Install the login theme on the server ([Installing a theme file](#installing-a-theme-file)).
 2. Copy `dev/keycloak/plantaludum-realm.json` to `/opt/keycloak/data/import/` and start Keycloak
    with `--import-realm`, or import the file in the console (*Create realm* → *Resource file*).
 3. Read the secret of `plantaludum-sync` in the console and give it to the API with its base URL
@@ -170,6 +193,17 @@ checklist. For the account deletion:
 
 Both steps are safe to repeat.
 
+For the page languages:
+
+1. Install the theme file that holds the translations
+   ([Installing a theme file](#installing-a-theme-file)). The settings below work without it, with
+   the pages of the previous theme file.
+2. *Realm settings* → *Localization* → *Locales* → turn *Internationalization* on.
+3. *Supported locales*: keep `English` and `French` only.
+4. *Default locale*: `English`. Save.
+
+To go back, turn *Internationalization* off: every page is in English again.
+
 ## Verification
 
 On any server, with a test account:
@@ -183,7 +217,10 @@ On any server, with a test account:
    with `kc_action_status=cancelled`.
 4. Confirm the deletion. Keycloak shows "User deleted successfully". A refresh with the token of
    the account answers 400.
-5. Check the sync client with section 6 of [keycloak-profile-sync.md](keycloak-profile-sync.md):
+5. Open the login page with a browser that prefers French, then with one that prefers neither
+   French nor English. The first page is in French, the second in English. With `curl`, the header
+   `Accept-Language: fr`, then `Accept-Language: de`, gives `<html lang="fr">`, then `lang="en"`.
+6. Check the sync client with section 6 of [keycloak-profile-sync.md](keycloak-profile-sync.md):
    the three read requests answer 200.
 
 ## Changing the configuration

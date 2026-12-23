@@ -9,6 +9,7 @@
 #     Without them every @PreAuthorize(HasRole.USER) endpoint answers 403 to a valid token.
 #   - the required action "Delete Account" and the client role `delete-account` for every user,
 #     which the account deletion page of Keycloak requires.
+#   - the page languages, English and French. Without them every page is in English.
 #
 # Idempotent: run it again at any time. It talks to the `plantaludum-keycloak` container of
 # dev/docker-compose.yaml with the admin account of that container.
@@ -72,6 +73,11 @@ $K update authentication/required-actions/delete_account -r "$REALM" -s enabled=
 echo "required action delete_account enabled"
 $K add-roles -r "$REALM" --rname "default-roles-$REALM" --cclientid account --rolename delete-account
 echo "delete-account (client account) is part of default-roles-$REALM"
+
+# With internationalization off, Keycloak ignores the Accept-Language header and the translations
+# of the theme, and shows every page in the default language.
+$K update "realms/$REALM" -s internationalizationEnabled=true -s 'supportedLocales=["en","fr"]' -s defaultLocale=en
+echo "page languages en and fr enabled, default en"
 
 if [[ "$DEV_ACCOUNTS" == "1" ]]; then
   if [[ -z "$PWD_A" || -z "$PWD_B" ]]; then echo "DEV_ACCOUNTS=1 needs PWD_A and PWD_B" >&2; exit 1; fi
