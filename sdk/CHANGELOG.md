@@ -1,0 +1,225 @@
+# Changelog
+
+Changes of the Plantaludum API Kotlin SDK, the latest version first.
+
+## Version 0.12.0 — own profile and play statistics
+
+0.12.0 is **additive**: a 0.11.0 client keeps working against the 0.12.0 API.
+
+- New `UserProfilesApi.getOwnUserProfile()` (`GET /api/v1/user-profiles/me`), for any
+  authenticated caller whatever their roles: `OwnUserProfileDtoOut` with `id`, `username` and
+  `memberSince`. `memberSince` is an instant in UTC, the registration date of the account when it
+  is known and otherwise the time of the first authenticated request of the user. It is `null`
+  when no profile is stored for the user. No pagination. `401` without a valid token.
+- New `QuizStatisticsApi.getQuizStatistics(timeZone)` (`GET /api/v1/quiz-statistics`), role
+  `USER`: `UserQuizStatisticsDtoOut` with `completedGameCount` and `week`, the seven
+  `UserQuizStatisticsDayDtoOut` (`date`, `completedGameCount`) from Monday to Sunday of the week
+  that contains the time of the request. `timeZone` is an optional IANA identifier such as
+  `Europe/Paris`; the week is computed in UTC without it. Abandoned games never count. No
+  pagination. `400 INVALID_TIME_ZONE` for an unknown time zone, `401` without a token, `403`
+  without the `USER` role.
+- No existing operation or model changes.
+
+0.12.0 is **not published, no tag, no GitHub release** (same decision as 0.11.0):
+`build.gradle.kts` keeps the published `0.5.0` coordinates and the consumer builds this
+source through `includeBuild("../api/sdk")`.
+
+## Version 0.11.0 — random photos
+
+0.11.0 is **additive**: a 0.10.0 client keeps working against the 0.11.0 API.
+
+- New `ObservationsApi.getRandomImages(limit)` (`GET /api/v1/observations/random-images`),
+  public: at most `limit` (1 to 20, 8 by default) displayable photos of distinct species, as
+  `List<MediaDtoOut>`, each with its credit and licence. No pagination and no stable order.
+  `400 VALIDATION_ERROR` for a `limit` outside 1 to 20.
+- The route is rate limited per client address: `429 TOO_MANY_REQUESTS` with a `Retry-After`
+  header in seconds.
+- `MediaDtoOut` is unchanged.
+
+0.11.0 is **not published, no tag, no GitHub release** (same decision as 0.10.0):
+`build.gradle.kts` keeps the published `0.5.0` coordinates and the consumer builds this
+source through `includeBuild("../api/sdk")`.
+
+## Version 0.10.0 — breaking (games, progression, photos of a game)
+
+0.10.0 is **not source compatible** for the games and the progression. Deploy it with the
+API that carries the `quiz-10-games-without-score` migration: the previous SDK cannot
+record or read a game on that API.
+
+- A game has **no score**. `RecordUserQuizGameDtoIn` and `UserQuizGameDtoOut` lose `score`
+  and gain `settings` (`GameSettingsDto`: `level`, `plantCount`, `photosPerQuestion`,
+  `names`, `timeLimitSeconds`), `questionCount` and `rightAnswerCount`.
+  `UserQuizProgressionDtoOut` loses `bestScore`.
+- `RecordUserQuizGameDtoIn.id` is required: the client chooses the id of the game (a UUID).
+  `QuizGamesApi.recordQuizGame` answers `201` for a new game and `200` with the game first
+  recorded when the same user sends the id again, so a retry is safe. `409 GAME_ID_CONFLICT`
+  means that the id belongs to another user.
+- A mistake carries a `reason` (`WRONG_ANSWER`, `SKIPPED`, `TIME_UP`); `answeredTaxonId` is
+  set for `WRONG_ANSWER` only.
+- `startedAt`, `finishedAt` and `lastPlayedAt` are instants in UTC (`2026-07-06T20:00:00Z`).
+  A time without an offset is refused.
+- `QuizGamesApi.getQuizGameHistory(quizId, page, size)` is paginated and returns
+  `UserQuizGameHistoryPageDtoOut` instead of a list. Each `UserQuizGameHistoryItemDtoOut`
+  carries `quizName` and `quizPhoto`, both `null` when the user can no longer read the quiz.
+- New `QuizzesApi.getQuizGamePhotos(id, QuizGamePhotosDtoIn)`
+  (`POST /api/v1/quizzes/{id}/game-photos`), public: random photos for one game, 1 to 6 per
+  species, those listed in `seen` last. `SeenPhotosDtoIn.photoIds` are observation ids, from
+  the oldest seen to the latest, 500 at most per species. `seen` is optional for the API but
+  generated as required: pass an empty list.
+- The generator gives the enums of `GameSettingsDto` a default value
+  (`UNKNOWN_DEFAULT_OPEN_API`), which the API refuses: always set `level` and `names`.
+
+0.10.0 is **not published, no tag, no GitHub release** (the app is not deployed):
+`build.gradle.kts` keeps the published `0.5.0` coordinates and the mobile app builds this
+source through `includeBuild("../api/sdk")`.
+
+## Version 0.9.0 — 009 (species search)
+
+0.9.0 is **source compatible** for calls with named or defaulted arguments: every new
+parameter is optional and comes last. The API behaviour changes: without
+`Accept-Language`, vernacular names are English instead of French.
+
+- `TaxaApi.searchTaxons(q, page, size, excludeTaxonIds, includePreview, acceptLanguage)`:
+  matches words and fragments in the requested languages and in English, sorted by match
+  quality. Each item carries `previewStatus` (`READY`, `PENDING`, `UNAVAILABLE`).
+- New `ObservationsApi.getTaxaPreviews(taxonIds)`
+  (`GET /api/v1/observations/taxa/previews`, 1 to 20 distinct ids), authenticated: the
+  follow-up of the `PENDING` items.
+- `TaxaApi.getTaxon`, `FeedApi.getFeed`, `QuizzesApi.searchQuizzes` and
+  `QuizzesApi.getQuizDetail` accept an optional `acceptLanguage`.
+- The availability values are generated as one enum per model
+  (`TaxonSearchDtoOut.PreviewStatus`, `TaxonPreviewDtoOut.PreviewStatus`,
+  `QuizDetailSpeciesDtoOut.ObservationsStatus`), with the same three values.
+
+0.9.0 is **not published, no tag, no GitHub release** (the app is not deployed):
+`build.gradle.kts` keeps the published `0.5.0` coordinates and the mobile app builds this
+source through `includeBuild("../api/sdk")`.
+
+## Version 0.8.0 — breaking
+
+Taxa are now identified by their Catalogue of Life id (alphanumeric, e.g. `3W7ZK`)
+instead of a GBIF backbone key:
+
+- Every taxon id is a `String`: `TaxonDtoIn/TaxonDtoOut.id` and `parentId`,
+  `QuizSpeciesDtoIn/QuizSpeciesDtoOut.taxonId`, `QuizDetailSpeciesDtoOut.taxonId`,
+  `QuizTaxonDtoOut.id`, `RegisterTaxonResponse.id`,
+  `UserQuizGameErrorDtoIn/UserQuizGameErrorDtoOut.correctTaxonId`/`answeredTaxonId`,
+  `IngestObservationsDtoOut.taxonId`, the `excludeTaxonIds` items of
+  `TaxaApi.searchTaxons`, the `taxonId` filter of `QuizzesApi.searchQuizzes` and
+  the `{taxonId}` path parameters. Observation ids stay `Long`.
+- Removed: `GbifReferenceDtoIn`, `GbifReferenceDtoOut`, `TaxonRefDtoIn`,
+  `MediaDtoOut.title`, `SpeciesImageDtoOut.creator` (the credit is
+  `rightsHolder`, which falls back on the creator).
+- `TaxonDtoIn` takes `rank` (default `species`), an optional `parentId` and an
+  optional `ClassificationDtoIn` instead of a GBIF reference.
+- `TaxaApi.searchTaxons` keeps its shape but returns species only.
+
+0.8.0 is not released: the mobile app builds it from source through
+`includeBuild` (its catalog asks for `0.8.0`, which the included build
+substitutes), while `build.gradle.kts` keeps the published `0.5.0` coordinates.
+
+## Version 0.7.0 (008-creer-quiz-selection-especes)
+
+0.7.0 adds one operation and one constraint:
+
+- New `TaxaApi.searchTaxons(q, page, size, excludeTaxonIds)`
+  (`GET /api/v1/taxons/search`), authenticated: registered taxa whose canonical or
+  French name contains `q` (at least 2 characters), ignoring case and accents, as a
+  `TaxonSearchPageDtoOut` of `TaxonSearchDtoOut` (both scientific names, the French
+  name, the classification and an optional cached `previewMedia`). `excludeTaxonIds`
+  (at most 10) removes taxa before pagination.
+- `CreateQuizDtoIn.species` now announces `minItems: 4` and `maxItems: 10`. The API
+  refuses more than 10 species with a `400`. The 4-species minimum already existed;
+  the maximum is new, so a 0.6.0 client that sends more than 10 species gets a `400`.
+
+Publishing: **not published, no tag, no GitHub release** (the app is not deployed,
+same decision as 0.5.0 and 0.6.0). `sdk/build.gradle.kts` still carries `0.5.0`; the
+mobile app declares `0.7.0` in `gradle/libs.versions.toml` and builds this source
+through `includeBuild("../api/sdk")`, which substitutes the local build whatever the
+declared version. Deploy the 008 API before shipping an app built on 0.7.0: an older
+API has no search endpoint.
+
+## Version 0.6.0 — additive (occurrence detail)
+
+0.6.0 is **additive**: a 0.5.0 client keeps working against the 0.6.0 API. No
+existing model changes.
+
+- New `QuizzesApi.getQuizDetail(id)` (`GET /api/v1/quizzes/{id}/detail`), public:
+  the quiz, its author name, and per species its names, an `observationsStatus`
+  and up to three observations (`QuizDetailDtoOut`, `QuizDetailSpeciesDtoOut`,
+  `SpeciesObservationDtoOut`, `SpeciesImageDtoOut`). Each observation carries one
+  reusable image with its credit, `eventDate`, an optional local `eventTime`
+  (`HH:mm:ss`), `countryCode` (localise the name on the client), `locality` (source
+  language) and `institutionCode`. No source URL, no author or recipient id.
+- `observationsStatus` is `READY`, `PENDING` (images are being fetched from GBIF:
+  call again a few seconds later) or `UNAVAILABLE`. An unknown future value decodes
+  as `UNKNOWN_DEFAULT_OPEN_API`; treat it as `UNAVAILABLE`.
+- `404` for an unknown quiz **or** a quiz the caller may not read (same body).
+  `getQuiz` (authenticated) follows the same visibility rule since 0.6.0.
+
+Publishing: **not published, deferred until the app ships** (same decision as
+0.5.0). `sdk/build.gradle.kts` still carries `0.5.0`; the mobile app declares
+`0.6.0` and builds this source through `includeBuild("../api/sdk")`. When
+publishing, tag 0.5.0 by hand first (see below), then `scripts/release.sh minor`
+produces `0.6.0`. Deploy the matching API (with its `observation-3`/`observation-4`
+migration) before shipping an app built on 0.6.0: an older API has no detail
+endpoint.
+
+## Version 0.5.0 — additive (favorites)
+
+0.5.0 is **additive**: a 0.4.0 client keeps working against the 0.5.0 API, because
+it never sends the new values.
+
+- `GET /api/v1/quizzes/search` gains an optional `liked` boolean (default
+  `false`): only the quizzes the caller has liked, still bounded by visibility.
+  It requires an authenticated caller (`401` otherwise).
+- `SortSearchQuizzes` gains **`LIKED_AT`** (when the caller liked the quiz). It is
+  only accepted with `liked=true` (`400` otherwise; an anonymous caller gets `401`
+  first) and is the default order of a `liked=true` search, even with `name`.
+  Ties: `created_at` in the same direction, then `id` ascending.
+- `POST /api/v1/quiz-likes` documents `404` for a quiz the caller cannot see; the
+  raw `GET /api/v1/quiz-likes` list is documented as unordered. No response model
+  changes.
+
+Server vocabulary stays "like" (`QuizLikesApi`); the product calls it "favorite".
+The equivalence is defined once in the `quiz-favorites` spec of the OpenSpec store.
+
+Publishing: `sdk/build.gradle.kts` still carries `0.4.0`; `scripts/release.sh
+minor` bumps it to `0.5.0` and tags `sdk-v0.5.0`. Run it from `main` after the API
+merge. **Deferred (2026-12-09):** not published while the app is not in production; the mobile app builds 0.5.0 through `includeBuild("../api/sdk")`. `build.gradle.kts` already carries `0.5.0`, so tag `sdk-v0.5.0` by hand when publishing (running `release.sh minor` again would produce 0.6.0). Deploy the API before shipping an app built on 0.5.0: an older API ignores
+`liked` and rejects `LIKED_AT`.
+
+## Version 0.4.0 — additive (author search)
+
+0.4.0 is **additive**: a 0.3.0 client keeps working against the 0.4.0 API.
+
+- `GET /api/v1/quizzes/search` and `GET /api/v1/feed` gain an optional
+  `includeAuthor` boolean (default `false`).
+- `QuizDtoOut` gains a nullable `authorName` (the author's Keycloak username),
+  filled only when `includeAuthor=true` and the quiz is a community
+  (`USER_REGISTERED`) quiz whose author is known; it is `null` otherwise
+  (official and system quizzes have no name). Unknown JSON keys are ignored by
+  0.3.0 clients.
+- The `name` search parameter now also matches the author's username (title OR
+  author); its signature is unchanged.
+
+Publishing: `sdk/build.gradle.kts` already carries `0.4.0`. **Do not run
+`scripts/release.sh minor`** for this release — it reads the current version and
+would bump it to 0.5.0. Tag the regeneration commit `sdk-v0.4.0` by hand and
+create the GitHub release from that tag.
+
+## Version 0.3.0 — coordinated upgrade (filters and sorting)
+
+0.3.0 follows the API change and is **not wire-compatible with 0.2.0
+clients** in one direction:
+
+- `QuizType` gains **`EDITORIAL`** (official Plantaludum quizzes, always `GLOBAL`).
+  A 0.2.0 client fails to deserialize any page containing such a quiz, because
+  `QuizDtoOut.type` is a required enum without a fallback value.
+- `QuizSortField` gains **`POPULARITY`** and **`PLANT_COUNT`**, and the `sort`
+  query parameter no longer has a default (`CREATED_AT`): omitting it keeps
+  relevance for a `name` search, and `CREATED_AT DESC` otherwise.
+
+Upgrade the API and this SDK together (and the consuming app in the same release).
+The artifact is published by `sdk/scripts/release.sh minor` from `main` after the
+API merge, which tags `sdk-v0.3.0` and triggers the publish workflow.

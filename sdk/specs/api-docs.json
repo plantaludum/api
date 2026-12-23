@@ -36,6 +36,10 @@
       "description": "Quizzes the authenticated user has liked."
     },
     {
+      "name": "user-profiles",
+      "description": "The authenticated user's own profile."
+    },
+    {
       "name": "friendships",
       "description": "Friend requests and the authenticated user's friends."
     },
@@ -46,6 +50,10 @@
     {
       "name": "quiz-games",
       "description": "Recording and reading the authenticated user's played quiz games."
+    },
+    {
+      "name": "quiz-statistics",
+      "description": "The authenticated user's play statistics."
     },
     {
       "name": "users",
@@ -646,6 +654,41 @@
         }
       }
     },
+    "/api/v1/user-profiles/me": {
+      "get": {
+        "tags": [
+          "user-profiles"
+        ],
+        "summary": "Get the authenticated user's profile",
+        "description": "Returns the id, the username and the member-since date of the user bound to the bearer token, whatever their roles. The response is a single object and is not paginated. When no profile is stored for the user, the username is the one of the token and `memberSince` is null.",
+        "operationId": "getOwnUserProfile",
+        "responses": {
+          "200": {
+            "description": "The authenticated user's profile.",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/OwnUserProfileDtoOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The request carries no valid token."
+          },
+          "500": {
+            "description": "The profile could not be read (USER_PROFILE_LOOKUP_FAILED).",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApplicationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/taxons/{id}": {
       "get": {
         "tags": [
@@ -1124,6 +1167,56 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "/api/v1/quiz-statistics": {
+      "get": {
+        "tags": [
+          "quiz-statistics"
+        ],
+        "summary": "Get the play statistics",
+        "description": "Returns the number of games the authenticated user completed, and the number of games they completed on each day of the current week. The week is the seven days from Monday to Sunday that contain the time of the request in the requested time zone, and a game counts on the day of its end time in that time zone. Abandoned games never count. The response is a single object and is not paginated; the days are in calendar order.",
+        "operationId": "getQuizStatistics",
+        "parameters": [
+          {
+            "name": "timeZone",
+            "in": "query",
+            "description": "IANA time zone identifier used to build the week and to place each game on a day. UTC when absent.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "example": "Europe/Paris"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The user's play statistics.",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserQuizStatisticsDtoOut"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The time zone is not a known identifier (INVALID_TIME_ZONE).",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApplicationError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The request carries no valid token."
+          },
+          "403": {
+            "description": "The user does not have the USER role."
           }
         }
       }
@@ -2705,6 +2798,32 @@
           "id"
         ]
       },
+      "OwnUserProfileDtoOut": {
+        "type": "object",
+        "description": "The profile of the authenticated user.",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Stable user id (Keycloak subject).",
+            "example": "3f8b1c2d-1e2a-4c3b-9d4e-5f6a7b8c9d0e"
+          },
+          "username": {
+            "type": "string",
+            "description": "Display username.",
+            "example": "jane"
+          },
+          "memberSince": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Since when the user is a member, as an instant in UTC: the registration date of the account when it is known, otherwise the time of the first authenticated request of the user. Null when no profile is stored for the user.",
+            "example": "2026-03-14T09:30:00Z"
+          }
+        },
+        "required": [
+          "id",
+          "username"
+        ]
+      },
       "TaxonDtoOut": {
         "type": "object",
         "description": "A registered taxon.",
@@ -2965,6 +3084,51 @@
           "size",
           "totalElements",
           "totalPages"
+        ]
+      },
+      "UserQuizStatisticsDayDtoOut": {
+        "type": "object",
+        "description": "One calendar day of the week of the play statistics.",
+        "properties": {
+          "date": {
+            "type": "string",
+            "format": "date",
+            "description": "Calendar date of the day in the requested time zone.",
+            "example": "2026-12-23"
+          },
+          "completedGameCount": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Number of games the user completed that ended on this day.",
+            "example": 2
+          }
+        },
+        "required": [
+          "completedGameCount",
+          "date"
+        ]
+      },
+      "UserQuizStatisticsDtoOut": {
+        "type": "object",
+        "description": "The play statistics of a user.",
+        "properties": {
+          "completedGameCount": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Number of games the user completed, on any quiz and at any time. Abandoned games do not count.",
+            "example": 12
+          },
+          "week": {
+            "type": "array",
+            "description": "The seven days, from Monday to Sunday, of the week that contains the time of the request in the requested time zone.",
+            "items": {
+              "$ref": "#/components/schemas/UserQuizStatisticsDayDtoOut"
+            }
+          }
+        },
+        "required": [
+          "completedGameCount",
+          "week"
         ]
       },
       "UserQuizProgressionDtoOut": {
