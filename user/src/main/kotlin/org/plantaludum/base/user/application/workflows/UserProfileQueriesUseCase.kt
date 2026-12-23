@@ -2,7 +2,10 @@ package org.plantaludum.base.user.application.workflows
 
 import arrow.core.Either
 import org.plantaludum.base.user.application.port.`in`.FindUserIdsByNameQuery
+import org.plantaludum.base.user.application.port.`in`.GetOwnUserProfile
+import org.plantaludum.base.user.application.port.`in`.GetOwnUserProfileQuery
 import org.plantaludum.base.user.application.port.`in`.GetUsernamesQuery
+import org.plantaludum.base.user.application.port.`in`.OwnUserProfileDtoOut
 import org.plantaludum.base.user.application.port.`in`.UserIdsFoundEvent
 import org.plantaludum.base.user.application.port.`in`.UserProfileLookupFailedError
 import org.plantaludum.base.user.application.port.`in`.UsernamesRetrievedEvent
@@ -33,4 +36,22 @@ internal class FindUserIdsByNameUseCase(private val userProfilePort: UserProfile
             .map { UserIdsFoundEvent(it.ids, it.truncated) }
             .mapLeft { UserProfileLookupFailedError("Author name search failed: ${it.message}") }
     }
+}
+
+/**
+ * The caller's own profile, read from the mirror. Without a row, which happens when the caller's
+ * token could not be recorded, the answer carries the username of the token and no member-since
+ * date, because no date is known.
+ */
+internal class GetOwnUserProfileUseCase(private val userProfilePort: UserProfilePort) : GetOwnUserProfile {
+    override suspend fun execute(query: GetOwnUserProfileQuery): Either<ApplicationError, OwnUserProfileDtoOut> =
+        userProfilePort.findRecorded(query.userId)
+            .map { recorded ->
+                OwnUserProfileDtoOut(
+                    id = query.userId,
+                    username = recorded?.username ?: query.username,
+                    memberSince = recorded?.memberSince,
+                )
+            }
+            .mapLeft { UserProfileLookupFailedError("Own profile lookup failed: ${it.message}") }
 }

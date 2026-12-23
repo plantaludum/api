@@ -8,6 +8,7 @@ import org.plantaludum.base.user.application.port.out.ProfileSyncState
 import org.plantaludum.base.user.application.port.out.ProfileSyncStatePort
 import org.plantaludum.base.user.application.port.out.UserProfilePort
 import org.plantaludum.base.user.domain.ProfileSource
+import org.plantaludum.base.user.domain.RecordedUserProfile
 import org.plantaludum.base.user.domain.UserProfile
 import org.plantaludum.common.workflow.ServerError
 import org.plantaludum.common.workflow.WorkflowError
@@ -15,7 +16,13 @@ import java.time.Instant
 
 /** In-memory mirror with the same conditional-upsert semantics as the SQL adapter. */
 internal class FakeUserProfilePort : UserProfilePort {
-    data class Row(val username: String, val source: ProfileSource, val asOf: Instant)
+    data class Row(
+        val username: String,
+        val source: ProfileSource,
+        val asOf: Instant,
+        val registeredAt: Instant? = null,
+        val createdAt: Instant = asOf,
+    )
 
     val rows = linkedMapOf<String, Row>()
     var upsertCalls = 0
@@ -30,15 +37,27 @@ internal class FakeUserProfilePort : UserProfilePort {
             Either.Right(MatchedUserIds(ids.take(limit), ids.size > limit))
         }
 
-    override suspend fun upsert(profile: UserProfile, source: ProfileSource, asOf: Instant): Either<WorkflowError, Boolean> {
+    override suspend fun findRecorded(id: String): Either<WorkflowError, RecordedUserProfile?> =
+        failWith?.let { Either.Left(it) }
+            ?: Either.Right(rows[id]?.let { RecordedUserProfile(id, it.username, it.createdAt, it.registeredAt) })
+
+    override suspend fun upsert(
+        profile: UserProfile,
+        source: ProfileSource,
+        asOf: Instant,
+        registeredAt: Instant?,
+    ): Either<WorkflowError, Boolean> {
         upsertCalls++
         failWith?.let { return Either.Left(it) }
-        val current = rows[profile.id.value]
-        if (current != null && (current.username == profile.username.value || current.asOf.isAfter(asOf))) {
-            return Either.Right(false)
+        val id = profile.id.value
+        val current = rows[id]
+        val renamed = current == null || (current.username != profile.username.value && !current.asOf.isAfter(asOf))
+        if (renamed) {
+            rows[id] = Row(profile.username.value, source, asOf, current?.registeredAt, current?.createdAt ?: asOf)
         }
-        rows[profile.id.value] = Row(profile.username.value, source, asOf)
-        return Either.Right(true)
+        val dated = registeredAt != null && rows.getValue(id).registeredAt != registeredAt
+        if (dated) rows[id] = rows.getValue(id).copy(registeredAt = registeredAt)
+        return Either.Right(renamed || dated)
     }
 
     override suspend fun deleteUnlessSeed(id: String): Either<WorkflowError, Boolean> {
@@ -56,6 +75,7 @@ internal class FakeUserProfilePort : UserProfilePort {
 /** Simulated Keycloak: a user table, a list of "touched" ids, call counters and failure switches. */
 internal class FakeKeycloakDirectory : KeycloakDirectoryPort {
     val users = linkedMapOf<String, String>()
+    val registrations = mutableMapOf<String, Instant>()
     val touched = mutableListOf<Pair<Instant, String>>()
     var calls = 0
     var failEvents = false
@@ -74,13 +94,13 @@ internal class FakeKeycloakDirectory : KeycloakDirectoryPort {
 
     override suspend fun findUser(id: String): Either<WorkflowError, DirectoryUser?> {
         calls++
-        return Either.Right(users[id]?.let { DirectoryUser(id, it) })
+        return Either.Right(users[id]?.let { DirectoryUser(id, it, registrations[id]) })
     }
 
     override suspend fun listUsers(first: Int, max: Int): Either<WorkflowError, List<DirectoryUser>> {
         calls++
         if (failListAtOffset != null && first >= failListAtOffset!!) return Either.Left(ServerError("scan down"))
-        return Either.Right(users.entries.drop(first).take(max).map { DirectoryUser(it.key, it.value) })
+        return Either.Right(users.entries.drop(first).take(max).map { DirectoryUser(it.key, it.value, registrations[it.key]) })
     }
 }
 

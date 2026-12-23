@@ -4,8 +4,11 @@ import arrow.core.Either
 import org.plantaludum.common.workflow.WorkflowError
 import java.time.Instant
 
-/** A user as currently stored in the identity provider (state, not an event payload). */
-internal data class DirectoryUser(val id: String, val username: String)
+/**
+ * A user as currently stored in the identity provider (state, not an event payload).
+ * [registeredAt] is `null` when the identity provider does not state when the account was created.
+ */
+internal data class DirectoryUser(val id: String, val username: String, val registeredAt: Instant? = null)
 
 /**
  * Read-only view of the identity provider (Keycloak admin API) used by the catch-up path. Never

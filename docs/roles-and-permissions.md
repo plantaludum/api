@@ -92,6 +92,21 @@ fun getUserInfo(@CurrentUser user: AuthenticatedUser) = user
 around Spring Security's `@AuthenticationPrincipal`; the principal is
 already the `AuthenticatedUser` built in step 4 above.
 
+## Own profile
+
+| Endpoint | Access | Notes |
+|---|---|---|
+| `GET /api/v1/user-profiles/me` | any authenticated caller, whatever their roles | `200` with `id`, `username` and `memberSince`; a single object, no pagination; `401` without a valid token; `500 USER_PROFILE_LOOKUP_FAILED` when the profile cannot be read |
+
+The profile is always the one of the token subject: no path or parameter names
+another user, and no endpoint returns the profile of another user.
+
+`memberSince` is an instant in UTC: the registration date of the account in
+Keycloak when it is known, otherwise the time the API first recorded the
+account. It is `null` only when no profile is stored for the caller, which
+happens when the recording of the token failed. The answer then carries the
+username of the token.
+
 ## Quiz favorites (likes)
 
 The server says "like", the product says "favorite": a favorite of a signed-in
@@ -222,6 +237,7 @@ served, including among the seen ones.
 | `POST /api/v1/quiz-games` | role `USER` | `201` recorded; `200` the same user already recorded this id (the game first recorded is returned); `400 INVALID_GAME`, `INVALID_GAME_ERRORS` or `UNKNOWN_QUIZ_SPECIES`; `404 QUIZ_NOT_FOUND`; `409 GAME_ID_CONFLICT`; `401` without a token, `403` without the `USER` role |
 | `GET /api/v1/quiz-games?quizId=&page=&size=` | role `USER` | the caller's games only, completed and abandoned, the latest end time first then by id; `size` 20 by default, 100 at most; `500` when friends cannot be resolved |
 | `GET /api/v1/quiz-progression?quizId=` | role `USER` | the caller's progression: one entry per quiz with a completed game |
+| `GET /api/v1/quiz-statistics?timeZone=` | role `USER` | the caller's statistics only: `completedGameCount` and the seven days of the current week, from Monday to Sunday; a single object, no pagination; `400 INVALID_TIME_ZONE` for an unknown `timeZone`; `401` without a token, `403` without the `USER` role; `500 QUIZ_STATISTICS_LOOKUP_FAILED` when the games cannot be read |
 
 The user is always the token subject; no body or parameter names another user.
 
@@ -238,6 +254,14 @@ with both fields `null`. Friends are resolved at most once per page, and only
 when the page holds a `FRIEND` quiz of another author; a failed lookup fails
 the request instead of hiding or showing a name. The photo comes from the
 observation cache only (never GBIF) and is `null` when the cache has none.
+
+**Statistics.** Only completed games count, on any quiz and at any time. The
+week is the one that contains the time of the request on the server clock, in
+the zone of `timeZone`: an IANA identifier such as `Europe/Paris`, or a fixed
+offset such as `+02:00`. Without the parameter the zone is UTC. Each day carries
+its calendar date and the number of completed games whose end time falls on
+that date in the zone. The quiz read rule is not applied: the answer names no
+quiz.
 
 ## Random photos
 
@@ -354,4 +378,5 @@ of local data:
 
 - friendships and blocks (the `user-relationships` spec);
 - a copy of the Keycloak usernames, so that quizzes can be searched and shown by
-  author (the `user-profiles` spec and `keycloak-profile-sync.md`).
+  author, with the registration date of each account (the `user-profiles` spec
+  and `keycloak-profile-sync.md`).

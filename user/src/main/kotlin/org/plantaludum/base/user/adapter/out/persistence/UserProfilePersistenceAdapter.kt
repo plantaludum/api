@@ -5,6 +5,7 @@ import arrow.core.raise.either
 import org.plantaludum.base.user.application.port.out.MatchedUserIds
 import org.plantaludum.base.user.application.port.out.UserProfilePort
 import org.plantaludum.base.user.domain.ProfileSource
+import org.plantaludum.base.user.domain.RecordedUserProfile
 import org.plantaludum.base.user.domain.UserProfile
 import org.plantaludum.common.ext.withContextIO
 import org.plantaludum.common.ext.workflowBoundary
@@ -63,18 +64,37 @@ internal class UserProfilePersistenceAdapter(
             }
         }
 
+    override suspend fun findRecorded(id: String): Either<WorkflowError, RecordedUserProfile?> = withContextIO {
+        either {
+            workflowBoundary {
+                jdbc.query(
+                    "SELECT id, username, created_at, registered_at FROM user_profile WHERE id = :id",
+                    mapOf("id" to id),
+                ) { rs, _ ->
+                    RecordedUserProfile(
+                        id = rs.getString("id"),
+                        username = rs.getString("username"),
+                        firstRecordedAt = instant(rs.getObject("created_at", LocalDateTime::class.java)),
+                        registeredAt = rs.getObject("registered_at", LocalDateTime::class.java)?.let(::instant),
+                    )
+                }.firstOrNull()
+            }
+        }
+    }
+
     override suspend fun upsert(
         profile: UserProfile,
         source: ProfileSource,
         asOf: Instant,
+        registeredAt: Instant?,
     ): Either<WorkflowError, Boolean> = withContextIO {
         either {
             val now = utc(clock.instant())
             val written = workflowBoundary {
                 jdbc.update(
                     """
-                    INSERT INTO user_profile (id, username, source, source_as_of, created_at, updated_at)
-                    VALUES (:id, :username, :source, :asOf, :now, :now)
+                    INSERT INTO user_profile (id, username, source, source_as_of, registered_at, created_at, updated_at)
+                    VALUES (:id, :username, :source, :asOf, :registeredAt, :now, :now)
                     ON CONFLICT (id) DO UPDATE
                       SET username = EXCLUDED.username, source = EXCLUDED.source,
                           source_as_of = EXCLUDED.source_as_of, updated_at = EXCLUDED.updated_at
@@ -86,11 +106,23 @@ internal class UserProfilePersistenceAdapter(
                         "username" to profile.username.value,
                         "source" to source.name,
                         "asOf" to utc(asOf),
+                        "registeredAt" to registeredAt?.let(::utc),
                         "now" to now,
                     ),
                 )
             }
-            written > 0
+            // A separate statement because the upsert above is skipped when the username is
+            // unchanged or the stored value is fresher, and the date must be written in both cases.
+            val dated = if (registeredAt == null) 0 else workflowBoundary {
+                jdbc.update(
+                    """
+                    UPDATE user_profile SET registered_at = :registeredAt, updated_at = :now
+                    WHERE id = :id AND registered_at IS DISTINCT FROM :registeredAt
+                    """.trimIndent(),
+                    mapOf("id" to profile.id.value, "registeredAt" to utc(registeredAt), "now" to now),
+                )
+            }
+            written + dated > 0
         }
     }
 
@@ -118,4 +150,6 @@ internal class UserProfilePersistenceAdapter(
     }
 
     private fun utc(instant: Instant): LocalDateTime = LocalDateTime.ofInstant(instant, ZoneOffset.UTC)
+
+    private fun instant(utc: LocalDateTime): Instant = utc.toInstant(ZoneOffset.UTC)
 }

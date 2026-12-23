@@ -18,6 +18,7 @@ internal object V1QuizPaths {
 
   const val RECORD_GAME = "${V1}/quiz-games"
   const val GET_GAMES = "${V1}/quiz-games"
+  const val GET_STATISTICS = "${V1}/quiz-statistics"
 
   const val GET_PROGRESSION = "${V1}/quiz-progression"
 }

@@ -42,8 +42,13 @@ class UserProfileMigrationTest {
             st.setString(1, name); st.executeQuery().use { it.next() }
         }
 
+    private fun Connection.columnExists(table: String, column: String): Boolean =
+        prepareStatement("SELECT 1 FROM information_schema.columns WHERE table_name = ? AND column_name = ?").use { st ->
+            st.setString(1, table); st.setString(2, column); st.executeQuery().use { it.next() }
+        }
+
     @Test
-    fun `migrates, rolls back the four changesets without cascade, and migrates again`() {
+    fun `migrates, rolls back the five changesets without cascade, and migrates again`() {
         try {
             withLiquibase { lb, c ->
                 lb.update(Contexts())
@@ -60,6 +65,16 @@ class UserProfileMigrationTest {
                     .use { rs -> rs.next(); rs.getInt(1) }
                 assertThat(rows).isEqualTo(1)
 
+                val nullable = c.createStatement().executeQuery(
+                    "SELECT is_nullable FROM information_schema.columns " +
+                        "WHERE table_name = 'user_profile' AND column_name = 'registered_at'",
+                ).use { rs -> rs.next(); rs.getString(1) }
+                assertThat(nullable).isEqualTo("YES")
+
+                lb.rollback(1, "")
+                assertThat(c.columnExists("user_profile", "registered_at")).isFalse()
+                assertThat(c.columnExists("user_profile", "created_at")).isTrue()
+
                 lb.rollback(4, "")
                 assertThat(c.tables()).isEqualTo(setOf("user_friendship", "user_block"))
                 assertThat(c.indexExists("idx_user_profile_username_search")).isFalse()
@@ -70,6 +85,7 @@ class UserProfileMigrationTest {
 
                 lb.update(Contexts())
                 assertThat(c.tables()).contains("user_profile")
+                assertThat(c.columnExists("user_profile", "registered_at")).isTrue()
                 assertThat(lb.listUnrunChangeSets(Contexts(), null).isEmpty()).isTrue()
             }
         } finally {

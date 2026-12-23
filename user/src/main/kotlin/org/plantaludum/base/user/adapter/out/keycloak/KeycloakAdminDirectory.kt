@@ -115,7 +115,9 @@ internal class KeycloakAdminDirectory(
     private fun JsonNode.toDirectoryUser(): DirectoryUser? {
         val id = path("id").asText("")
         val username = path("username").asText("")
-        return if (id.isBlank() || username.isBlank()) null else DirectoryUser(id, username)
+        if (id.isBlank() || username.isBlank()) return null
+        val createdTimestamp = path("createdTimestamp").asLong(0)
+        return DirectoryUser(id, username, createdTimestamp.takeIf { it > 0 }?.let(Instant::ofEpochMilli))
     }
 
     /**

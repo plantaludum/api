@@ -199,6 +199,30 @@ class QuizPlayPersistenceAdapterArrowContractTest {
   }
 
   @Test
+  fun `the statistics count the completed games of the user only`() {
+    runBlocking {
+      val user = newUser()
+      val other = newUser()
+      val quiz = newQuiz()
+      val monday = Instant.parse("2026-12-21T00:00:00Z")
+      val nextMonday = Instant.parse("2026-12-28T00:00:00Z")
+      record(game(user, quiz, finishedAt = Instant.parse("2026-12-20T23:59:59Z")))
+      record(game(user, quiz, finishedAt = monday))
+      record(game(user, newQuiz(), finishedAt = Instant.parse("2026-12-25T21:00:00Z")))
+      record(game(user, quiz, finishedAt = nextMonday))
+      record(game(user, quiz, status = GameStatus.ABANDONED, finishedAt = Instant.parse("2026-12-23T10:00:00Z")))
+      record(game(other, quiz, finishedAt = Instant.parse("2026-12-23T10:00:00Z")))
+
+      assertThat((gameAdapter.countCompleted(user) as Either.Right).value).isEqualTo(4)
+      assertThat((gameAdapter.countCompleted(newUser()) as Either.Right).value).isEqualTo(0)
+
+      val endTimes = (gameAdapter.findCompletedEndTimes(user, monday, nextMonday) as Either.Right).value
+      assertThat(endTimes.sorted()).containsExactly(monday, Instant.parse("2026-12-25T21:00:00Z"))
+      assertThat((gameAdapter.findCompletedEndTimes(newUser(), monday, nextMonday) as Either.Right).value).isEmpty()
+    }
+  }
+
+  @Test
   fun `mistakes keep their order, their reason and two identical ones`() {
     runBlocking {
       val user = newUser()

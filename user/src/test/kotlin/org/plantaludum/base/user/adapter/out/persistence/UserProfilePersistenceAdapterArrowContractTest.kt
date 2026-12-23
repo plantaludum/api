@@ -8,6 +8,7 @@ import assertk.assertions.isEmpty
 import assertk.assertions.isEqualTo
 import assertk.assertions.isFalse
 import assertk.assertions.isLessThanOrEqualTo
+import assertk.assertions.isNull
 import assertk.assertions.isTrue
 import kotlinx.coroutines.runBlocking
 import liquibase.Contexts
@@ -78,6 +79,56 @@ class UserProfilePersistenceAdapterArrowContractTest {
         assertThat(upsert(1, "stale", t0.plusSeconds(30))).isFalse() // older token: guarded
         val names = runBlocking { (adapter.findUsernames(setOf(id(1))) as Either.Right).value }
         assertThat(names).isEqualTo(mapOf(id(1) to "renamed"))
+    }
+
+    private fun recorded(n: Int) = runBlocking { (adapter.findRecorded(id(n)) as Either.Right).value }
+
+    @Test
+    fun `a row gets its registration date even when its username is unchanged or fresher`() {
+        val registeredAt = Instant.parse("2026-03-14T09:30:00Z")
+        upsert(1, "instelce", t0)
+        assertThat(recorded(1)?.registeredAt).isNull()
+
+        val sameName = runBlocking {
+            (adapter.upsert(profile(id(1), "instelce"), ProfileSource.KEYCLOAK, t0.plusSeconds(60), registeredAt) as Either.Right).value
+        }
+        assertThat(sameName).isTrue()
+        assertThat(recorded(1)?.registeredAt).isEqualTo(registeredAt)
+        assertThat(recorded(1)?.memberSince).isEqualTo(registeredAt)
+
+        val again = runBlocking {
+            (adapter.upsert(profile(id(1), "instelce"), ProfileSource.KEYCLOAK, t0.plusSeconds(120), registeredAt) as Either.Right).value
+        }
+        assertThat(again).isFalse()
+
+        upsert(2, "newer", t0.plusSeconds(600))
+        val olderRead = runBlocking {
+            (adapter.upsert(profile(id(2), "older"), ProfileSource.KEYCLOAK, t0, registeredAt) as Either.Right).value
+        }
+        assertThat(olderRead).isTrue()
+        assertThat(recorded(2)?.username).isEqualTo("newer")
+        assertThat(recorded(2)?.registeredAt).isEqualTo(registeredAt)
+    }
+
+    @Test
+    fun `a rename keeps the registration date, and a write without a date never erases it`() {
+        val registeredAt = Instant.parse("2026-03-14T09:30:00Z")
+        runBlocking { adapter.upsert(profile(id(1), "instelce"), ProfileSource.KEYCLOAK, t0, registeredAt) }
+        assertThat(recorded(1)?.registeredAt).isEqualTo(registeredAt)
+
+        assertThat(upsert(1, "renamed", t0.plusSeconds(60))).isTrue()
+
+        assertThat(recorded(1)?.username).isEqualTo("renamed")
+        assertThat(recorded(1)?.registeredAt).isEqualTo(registeredAt)
+    }
+
+    @Test
+    fun `a row never read from Keycloak is a member since it was first recorded`() {
+        upsert(1, "instelce")
+        val row = recorded(1)!!
+        assertThat(row.registeredAt).isNull()
+        assertThat(row.memberSince).isEqualTo(row.firstRecordedAt)
+        assertThat(recorded(9)).isNull()
     }
 
     @Test

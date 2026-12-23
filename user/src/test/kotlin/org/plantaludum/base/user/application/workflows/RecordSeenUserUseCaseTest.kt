@@ -70,6 +70,7 @@ class RecordSeenUserUseCaseTest {
                 profile: org.plantaludum.base.user.domain.UserProfile,
                 source: ProfileSource,
                 asOf: Instant,
+                registeredAt: Instant?,
             ): arrow.core.Either<org.plantaludum.common.workflow.WorkflowError, Boolean> = throw IllegalStateException("boom")
         }
         RecordSeenUserUseCase(port).record(id, "instelce", t0)

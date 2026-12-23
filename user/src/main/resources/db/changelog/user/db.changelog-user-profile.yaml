@@ -112,3 +112,22 @@ databaseChangeLog:
       rollback:
         - sql:
             sql: DROP TABLE IF EXISTS user_profile_sync_state;
+  - changeSet:
+      id: user-profile-5-registered-at
+      author: celestin.besson
+      comment: >
+        Registration date of the account in Keycloak, written by the Keycloak catch-up and
+        reconciliation only. NULL until one of them reads the account, and for SEED rows, which
+        have no Keycloak account. Compatible with the deployed version: the column is nullable,
+        has no default and no existing statement names it.
+      changes:
+        - addColumn:
+            tableName: user_profile
+            columns:
+              - column:
+                  name: registered_at
+                  type: TIMESTAMP
+      rollback:
+        - dropColumn:
+            tableName: user_profile
+            columnName: registered_at

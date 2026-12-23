@@ -5,6 +5,7 @@ import arrow.core.raise.either
 import org.plantaludum.base.quiz.QuizId
 import org.plantaludum.base.quiz.application.port.out.game.FindUserQuizGamePort
 import org.plantaludum.base.quiz.application.port.out.game.GameRecording
+import org.plantaludum.base.quiz.application.port.out.game.ReadUserQuizStatisticsPort
 import org.plantaludum.base.quiz.application.port.out.game.RecordUserQuizGamePort
 import org.plantaludum.base.quiz.domain.game.GameErrorReason
 import org.plantaludum.base.quiz.domain.game.GameLevel
@@ -39,7 +40,7 @@ import java.time.ZoneOffset
 internal class UserQuizGamePersistenceAdapter(
     private val jdbc: NamedParameterJdbcTemplate,
     transactionManager: PlatformTransactionManager,
-) : FindUserQuizGamePort, RecordUserQuizGamePort {
+) : FindUserQuizGamePort, RecordUserQuizGamePort, ReadUserQuizStatisticsPort {
 
     private val transaction = TransactionTemplate(transactionManager)
 
@@ -70,6 +71,40 @@ internal class UserQuizGamePersistenceAdapter(
             }
             val errors = workflowBoundary { loadErrors(rows.map { it.id }) }
             PagedResult.of(rows.map { it.toDomain(errors[it.id].orEmpty()).bind() }, page, total)
+        }
+    }
+
+    override suspend fun countCompleted(userId: String): Either<WorkflowError, Int> = withContextIO {
+        either {
+            workflowBoundary {
+                jdbc.queryForObject(
+                    "SELECT COUNT(*) FROM quiz_game WHERE user_id = :userId AND status = :completed",
+                    mapOf("userId" to userId, "completed" to GameStatus.COMPLETED.name),
+                    Int::class.java,
+                )
+            } ?: 0
+        }
+    }
+
+    override suspend fun findCompletedEndTimes(
+        userId: String,
+        from: Instant,
+        toExclusive: Instant,
+    ): Either<WorkflowError, List<Instant>> = withContextIO {
+        either {
+            workflowBoundary {
+                jdbc.query(
+                    // The user and the range on finished_at are read from idx_quiz_game_history.
+                    "SELECT finished_at FROM quiz_game WHERE user_id = :userId AND status = :completed " +
+                        "AND finished_at >= :from AND finished_at < :toExclusive",
+                    mapOf(
+                        "userId" to userId,
+                        "completed" to GameStatus.COMPLETED.name,
+                        "from" to from.atUtc(),
+                        "toExclusive" to toExclusive.atUtc(),
+                    ),
+                ) { rs, _ -> rs.getObject("finished_at", OffsetDateTime::class.java).toInstant() }
+            }
         }
     }
 

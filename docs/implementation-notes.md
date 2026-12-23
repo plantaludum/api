@@ -99,6 +99,10 @@ a note when the code it describes changes.
 - Keycloak events are only hints: always re-read the account state before writing, and advance the cursor only after every changed user was handled.
 - The JWT converter casts the email, preferred_username, given_name and family_name claims to non-null strings, so the Keycloak client must always put all four in the access token.
 - An author lookup failure is handled differently on purpose: it fails a search by name, but only leaves authorName null when names are attached to results.
+- A row of user_profile has two dates. created_at is the time of the first write of the row, from a token or from Keycloak, and no later write changes it. registered_at is the createdTimestamp of the Keycloak account: only the catch-up and the reconciliation write it, the token path and the seeders never do. The member-since date is registered_at, or created_at while registered_at is null.
+- registered_at is written by its own UPDATE after the conditional upsert, because the upsert is skipped when the username is unchanged or when the stored value is fresher, and the date must be written in both cases. A write without a date never erases a stored one.
+- GET /api/v1/user-profiles/me goes through the GetOwnUserProfile port of the user module, not through UserProfileApi: no other module can read a profile with its dates.
+- The token is recorded before the controller runs, so the first request of a new user already finds its row. memberSince is null only when that recording failed.
 
 ## user-session
 
@@ -122,6 +126,12 @@ a note when the code it describes changes.
 - The numbers of a game are supplied by the client and only checked for consistency (counts against the settings and the mistakes, mistakes against the species of the quiz). Add a server check before building any ranking on them.
 - Instants are truncated to microseconds before they are stored, so the answer to the first sending equals the game read back later.
 - `errors` may be omitted from the body: `@JsonSetter(nulls = AS_EMPTY)` on the DTO makes this work, because the HTTP converter does not apply the Kotlin default value.
+- The week of GET /api/v1/quiz-statistics is built in Kotlin (`PlayWeek`), not in SQL: the bounds of the week are converted to instants, the query reads the finished_at of the completed games of the user between them, and the games are grouped by local date in Kotlin. finished_at is a TIMESTAMP without zone, so an `AT TIME ZONE` in SQL would have to be applied twice and is easy to get wrong.
+- A day of the week is a calendar date, not 24 hours: the week of a clock change lasts 167 or 169 hours and still has seven dates.
+- completedGameCount is a COUNT on quiz_game. It is not the sum of quiz_progression.times_played, which would be a second source for the same number.
+- The current week follows the clock of the server, and the day of a game follows the finishedAt sent by the client: a game sent with a wrong end time counts on a wrong day.
+- The message of INVALID_TIME_ZONE does not quote the value received, because it is free text from the request.
+- The statistics go through the GetUserQuizStatistics port of the quiz module, not through quiz-api: no other module reads them.
 
 ## data-seeding
 

@@ -59,6 +59,47 @@ class SyncUserProfilesUseCaseTest {
     }
 
     @Test
+    fun `the catch-up writes the registration date of an account whose username did not change`() = runBlocking {
+        val registeredAt = Instant.parse("2026-03-14T09:30:00Z")
+        profiles.rows[alice] = FakeUserProfilePort.Row("alice", ProfileSource.JWT, t0.minusSeconds(3600))
+        directory.users[alice] = "alice"
+        directory.registrations[alice] = registeredAt
+        state.state = state.state.copy(eventsCursor = t0)
+        directory.touched += t0.plusSeconds(1) to alice
+        clock.now = t0.plusSeconds(15)
+
+        val report = (sync.catchUpOnce() as Either.Right).value
+
+        assertThat(profiles.rows[alice]?.registeredAt).isEqualTo(registeredAt)
+        assertThat(profiles.rows[alice]?.username).isEqualTo("alice")
+        assertThat(report.written).isEqualTo(1)
+    }
+
+    @Test
+    fun `the reconciliation writes the registration date of every account, and a rename keeps it`() = runBlocking {
+        val registeredAt = Instant.parse("2026-03-14T09:30:00Z")
+        profiles.rows[alice] = FakeUserProfilePort.Row("alice", ProfileSource.JWT, t0.minusSeconds(3600))
+        directory.users[alice] = "alice"
+        directory.users[bob] = "bob"
+        directory.registrations[alice] = registeredAt
+        directory.registrations[bob] = registeredAt.plusSeconds(86_400)
+
+        val first = (sync.reconcileOnce() as Either.Right).value
+
+        assertThat(first.written).isEqualTo(2)
+        assertThat(profiles.rows[alice]?.registeredAt).isEqualTo(registeredAt)
+        assertThat(profiles.rows[bob]?.registeredAt).isEqualTo(registeredAt.plusSeconds(86_400))
+
+        clock.now = t0.plusSeconds(60)
+        directory.users[alice] = "alice-renamed"
+        val second = (sync.reconcileOnce() as Either.Right).value
+
+        assertThat(second.written).isEqualTo(1)
+        assertThat(profiles.rows[alice]?.username).isEqualTo("alice-renamed")
+        assertThat(profiles.rows[alice]?.registeredAt).isEqualTo(registeredAt)
+    }
+
+    @Test
     fun `a deleted account is removed, a SEED row never`() = runBlocking {
         profiles.rows[bob] = FakeUserProfilePort.Row("bob", ProfileSource.KEYCLOAK, t0)
         profiles.rows[seed] = FakeUserProfilePort.Row("instelce", ProfileSource.SEED, Instant.EPOCH)

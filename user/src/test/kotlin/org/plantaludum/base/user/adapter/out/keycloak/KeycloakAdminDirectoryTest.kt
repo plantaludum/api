@@ -95,6 +95,21 @@ class KeycloakAdminDirectoryTest {
     }
 
     @Test
+    fun `a user carries its registration date, and none when Keycloak does not state it`() = runBlocking {
+        expectToken()
+        server.expect(requestTo("$base/admin/realms/plantaludum/users/u-1"))
+            .andRespond(
+                withSuccess("""{"id":"u-1","username":"alice","createdTimestamp":1773480600000}""", MediaType.APPLICATION_JSON),
+            )
+        server.expect(requestTo("$base/admin/realms/plantaludum/users/u-2"))
+            .andRespond(withSuccess("""{"id":"u-2","username":"bob"}""", MediaType.APPLICATION_JSON))
+
+        assertThat(directory.findUser("u-1"))
+            .isEqualTo(Either.Right(DirectoryUser("u-1", "alice", Instant.parse("2026-03-14T09:30:00Z"))))
+        assertThat(directory.findUser("u-2")).isEqualTo(Either.Right(DirectoryUser("u-2", "bob", null)))
+    }
+
+    @Test
     fun `a missing user is null`() = runBlocking {
         expectToken()
         server.expect(requestTo("$base/admin/realms/plantaludum/users/u-9"))

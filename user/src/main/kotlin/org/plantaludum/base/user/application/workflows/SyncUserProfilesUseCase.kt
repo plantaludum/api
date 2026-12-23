@@ -30,7 +30,7 @@ internal data class ReconcileReport(val seen: Int, val written: Int, val deleted
  * **Catch-up** ([catchUpOnce]): reads the admin `USER` events and the self-service
  * `UPDATE_PROFILE`/`DELETE_ACCOUNT` events since `cursor − overlap`, uses them only as hints (the
  * ids), then **re-reads the current state** of each user: found ⇒ upsert (`KEYCLOAK`, freshness =
- * the time the answer was received), gone ⇒ the row is deleted unless it is a `SEED` row. Applying
+ * the time the answer was received, with the registration date of the account), gone ⇒ the row is deleted unless it is a `SEED` row. Applying
  * state rather than event payloads makes the pass idempotent, order-independent and immune to
  * duplicates. The cursor is set to the poll's start time, and only after every user was handled.
  * It also advances on an empty poll, which makes it a liveness witness.
@@ -178,6 +178,6 @@ internal class SyncUserProfilesUseCase(
             },
             { it },
         )
-        return profiles.upsert(profile, ProfileSource.KEYCLOAK, receivedAt)
+        return profiles.upsert(profile, ProfileSource.KEYCLOAK, receivedAt, user.registeredAt)
     }
 }

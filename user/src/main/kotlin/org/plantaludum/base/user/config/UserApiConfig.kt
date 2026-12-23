@@ -18,9 +18,11 @@ import org.plantaludum.base.user.application.port.out.FindFriendshipPort
 import org.plantaludum.base.user.application.port.out.FriendshipEventPort
 import org.plantaludum.base.user.application.port.out.UserProfilePort
 import org.plantaludum.base.user.application.port.`in`.FindUserIdsByNameQuery
+import org.plantaludum.base.user.application.port.`in`.GetOwnUserProfile
 import org.plantaludum.base.user.application.port.`in`.GetUsernamesQuery
 import org.plantaludum.base.user.application.port.`in`.UserProfileApi
 import org.plantaludum.base.user.application.workflows.FindUserIdsByNameUseCase
+import org.plantaludum.base.user.application.workflows.GetOwnUserProfileUseCase
 import org.plantaludum.base.user.application.workflows.GetUsernamesUseCase
 import org.plantaludum.base.user.application.workflows.AreFriendsUseCase
 import org.plantaludum.base.user.application.workflows.BlockUserUseCase
@@ -97,6 +99,10 @@ class UserApiConfig {
                 getBlockedUsers.execute(query)
         })
     }
+
+    @Bean
+    internal fun getOwnUserProfile(userProfilePort: UserProfilePort): GetOwnUserProfile =
+        GetOwnUserProfileUseCase(userProfilePort)
 
     @Bean
     internal fun userProfileApiRegistration(
