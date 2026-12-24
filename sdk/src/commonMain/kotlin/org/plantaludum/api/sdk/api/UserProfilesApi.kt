@@ -25,6 +25,7 @@ package org.plantaludum.api.sdk.api
 
 import org.plantaludum.api.sdk.model.ApplicationError
 import org.plantaludum.api.sdk.model.OwnUserProfileDtoOut
+import org.plantaludum.api.sdk.model.UserProfileDtoOut
 
 import org.plantaludum.api.sdk.infrastructure.*
 import io.ktor.client.HttpClient
@@ -74,6 +75,39 @@ open class UserProfilesApi : ApiClient {
         val localVariableConfig = RequestConfig<kotlin.Any?>(
             RequestMethod.GET,
             "/api/v1/user-profiles/me",
+            query = localVariableQuery,
+            headers = localVariableHeaders,
+            requiresAuthentication = false,
+        )
+
+        return request(
+            localVariableConfig,
+            localVariableBody,
+            localVariableAuthNames
+        ).wrap()
+    }
+
+
+    /**
+     * Get the public profile of a user
+     * Returns the id, the username and the member-since date of an account. The endpoint is public: it answers the same content to an anonymous caller and to an authenticated one, whatever their roles, and never carries the email, the given name, the family name or the roles. The response is a single object and is not paginated. An id that no account has, the id of a deleted account and an id that is not a valid account id all answer &#x60;404&#x60;.
+     * @param id Id of the account.
+     * @return UserProfileDtoOut
+     */
+    @Suppress("UNCHECKED_CAST")
+    open suspend fun getUserProfile(id: kotlin.String): HttpResponse<UserProfileDtoOut> {
+
+        val localVariableAuthNames = listOf<String>()
+
+        val localVariableBody = 
+            io.ktor.client.utils.EmptyContent
+
+        val localVariableQuery = mutableMapOf<String, List<String>>()
+        val localVariableHeaders = mutableMapOf<String, String>()
+
+        val localVariableConfig = RequestConfig<kotlin.Any?>(
+            RequestMethod.GET,
+            "/api/v1/user-profiles/{id}".replace("{" + "id" + "}", "$id"),
             query = localVariableQuery,
             headers = localVariableHeaders,
             requiresAuthentication = false,

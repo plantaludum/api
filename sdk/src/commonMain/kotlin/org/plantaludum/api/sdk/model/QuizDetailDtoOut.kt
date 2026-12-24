@@ -30,7 +30,7 @@ import kotlinx.serialization.descriptors.*
 import kotlinx.serialization.encoding.*
 
 /**
- * The detail of a quiz: its species with names and up to three observations each. No author or recipient id is exposed.
+ * The detail of a quiz: its species with names and up to three observations each. No recipient id is exposed.
  *
  * @param id Unique quiz id.
  * @param name Display name of the quiz.
@@ -39,6 +39,7 @@ import kotlinx.serialization.encoding.*
  * @param createdAt Creation timestamp.
  * @param species Species of the quiz, in the quiz order.
  * @param authorName Username of the author of a USER_REGISTERED quiz; null when unknown, and always null for EDITORIAL and SYSTEM_GENERATED quizzes.
+ * @param authorId Id of the author of a USER_REGISTERED quiz, set even when the username of the author is unknown; always null for EDITORIAL and SYSTEM_GENERATED quizzes.
  */
 @Serializable
 
@@ -63,7 +64,10 @@ data class QuizDetailDtoOut (
     @SerialName(value = "species") @Required val species: kotlin.collections.List<QuizDetailSpeciesDtoOut>,
 
     /* Username of the author of a USER_REGISTERED quiz; null when unknown, and always null for EDITORIAL and SYSTEM_GENERATED quizzes. */
-    @SerialName(value = "authorName") val authorName: kotlin.String? = null
+    @SerialName(value = "authorName") val authorName: kotlin.String? = null,
+
+    /* Id of the author of a USER_REGISTERED quiz, set even when the username of the author is unknown; always null for EDITORIAL and SYSTEM_GENERATED quizzes. */
+    @SerialName(value = "authorId") val authorId: kotlin.String? = null
 
 ) {
 

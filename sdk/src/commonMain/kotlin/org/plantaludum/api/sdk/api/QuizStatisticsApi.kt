@@ -89,4 +89,39 @@ open class QuizStatisticsApi : ApiClient {
     }
 
 
+    /**
+     * Get the play statistics of a user
+     * Returns the number of games a user completed, and the number of games they completed on each day of the current week, with the same content and the same week rules as the statistics of the authenticated user. The endpoint is public: it answers the same content to an anonymous caller and to an authenticated one, whatever their roles. It carries no game, no quiz and no mistake. The response is a single object and is not paginated; the days are in calendar order. A user without a recorded profile answers &#x60;404&#x60;: an id that no account has, a deleted account, or an id that is not a valid account id.
+     * @param userId Id of the user.
+     * @param timeZone IANA time zone identifier used to build the week and to place each game on a day. UTC when absent. (optional)
+     * @return UserQuizStatisticsDtoOut
+     */
+    @Suppress("UNCHECKED_CAST")
+    open suspend fun getUserQuizStatistics(userId: kotlin.String, timeZone: kotlin.String? = null): HttpResponse<UserQuizStatisticsDtoOut> {
+
+        val localVariableAuthNames = listOf<String>()
+
+        val localVariableBody = 
+            io.ktor.client.utils.EmptyContent
+
+        val localVariableQuery = mutableMapOf<String, List<String>>()
+        timeZone?.apply { localVariableQuery["timeZone"] = listOf("$timeZone") }
+        val localVariableHeaders = mutableMapOf<String, String>()
+
+        val localVariableConfig = RequestConfig<kotlin.Any?>(
+            RequestMethod.GET,
+            "/api/v1/quiz-statistics/{userId}".replace("{" + "userId" + "}", "$userId"),
+            query = localVariableQuery,
+            headers = localVariableHeaders,
+            requiresAuthentication = false,
+        )
+
+        return request(
+            localVariableConfig,
+            localVariableBody,
+            localVariableAuthNames
+        ).wrap()
+    }
+
+
 }

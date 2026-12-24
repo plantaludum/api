@@ -2,6 +2,32 @@
 
 Changes of the Plantaludum API Kotlin SDK, the latest version first.
 
+## Version 0.15.0 — public profile of a user
+
+0.15.0 is **additive**: a 0.14.0 client keeps working against the 0.15.0 API.
+
+- New `UserProfilesApi.getUserProfile(id)` (`GET /api/v1/user-profiles/{id}`), public: the same
+  answer for an anonymous caller and for an authenticated one, whatever their roles.
+  `UserProfileDtoOut` carries `id`, `username` and `memberSince`, and nothing else. `memberSince`
+  is an instant in UTC, generated as a `String`; the API always sets it on this operation, and the
+  type keeps it nullable like `OwnUserProfileDtoOut`. No pagination. `404 USER_PROFILE_NOT_FOUND`
+  for an id that no account has, a deleted account or an id that is not a valid account id; `401`
+  with an invalid token; `500 USER_PROFILE_LOOKUP_FAILED` when the profile cannot be read.
+- New `QuizStatisticsApi.getUserQuizStatistics(userId, timeZone)`
+  (`GET /api/v1/quiz-statistics/{userId}`), public: the `UserQuizStatisticsDtoOut` of any user who
+  has a profile, with the same content and the same `timeZone` rule as `getQuizStatistics`. No
+  pagination. `400 INVALID_TIME_ZONE` for an unknown time zone; `404 USER_PROFILE_NOT_FOUND` for a
+  user without a profile, including a deleted account; `401` with an invalid token; `500` when the
+  profile or the games cannot be read.
+- `QuizDetailDtoOut` gains `authorId`, optional: the id of the author of a `USER_REGISTERED` quiz,
+  set even when `authorName` is null, and always null for `EDITORIAL` and `SYSTEM_GENERATED`
+  quizzes. It is the same id as `QuizDtoOut.author` of the feed and of the search.
+- `getOwnUserProfile` and `getQuizStatistics` are unchanged and still need a token.
+
+0.15.0 is **not published, no tag, no GitHub release** (same decision as 0.14.0):
+`build.gradle.kts` keeps the published `0.5.0` coordinates and the consumer builds this
+source through `includeBuild("../api/sdk")`.
+
 ## Version 0.14.0 — usage statistics consent
 
 0.14.0 is **additive**: a 0.13.0 client keeps working against the 0.14.0 API.
