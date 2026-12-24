@@ -56,11 +56,83 @@
       "description": "The authenticated user's play statistics."
     },
     {
+      "name": "usage-statistics-consent",
+      "description": "The answer of the authenticated account to the usage statistics consent."
+    },
+    {
       "name": "users",
       "description": "The authenticated user's own account."
     }
   ],
   "paths": {
+    "/api/v1/usage-statistics-consent": {
+      "get": {
+        "tags": [
+          "usage-statistics-consent"
+        ],
+        "summary": "Get the usage statistics consent of the account",
+        "description": "Returns the last answer recorded for the account of the bearer token, with its time. An account that never answered gets the status NOT_ANSWERED and no time, not a 404. Allowed to any authenticated caller, whatever its roles. Single resource: no pagination and no order.",
+        "operationId": "getUsageStatisticsConsent",
+        "responses": {
+          "200": {
+            "description": "The answer of the account.",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/UsageStatisticsConsentDtoOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid bearer token."
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "usage-statistics-consent"
+        ],
+        "summary": "Record the usage statistics consent of the account",
+        "description": "Replaces the answer of the account of the bearer token and sets its time from the server clock. Idempotent: the same answer sent again succeeds and only moves the time. Returns the stored answer. Allowed to any authenticated caller, whatever its roles.",
+        "operationId": "recordUsageStatisticsConsent",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecordUsageStatisticsConsentDtoIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The stored answer.",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/UsageStatisticsConsentDtoOut"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body is missing, is not valid JSON, or has no boolean `accepted`. The stored answer is unchanged.",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApplicationError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid bearer token."
+          }
+        }
+      }
+    },
     "/api/v1/taxons": {
       "post": {
         "tags": [
@@ -1808,6 +1880,71 @@
   },
   "components": {
     "schemas": {
+      "RecordUsageStatisticsConsentDtoIn": {
+        "type": "object",
+        "description": "Request body to record the answer of the account to the usage statistics consent.",
+        "properties": {
+          "accepted": {
+            "type": "boolean",
+            "description": "true to accept, false to refuse. Must be a JSON boolean.",
+            "example": true
+          }
+        },
+        "required": [
+          "accepted"
+        ]
+      },
+      "UsageStatisticsConsentDtoOut": {
+        "type": "object",
+        "description": "The answer of an account to the usage statistics consent.",
+        "properties": {
+          "status": {
+            "type": "string",
+            "description": "ACCEPTED or REFUSED for the last recorded answer, NOT_ANSWERED when none was recorded.",
+            "enum": [
+              "ACCEPTED",
+              "REFUSED",
+              "NOT_ANSWERED"
+            ]
+          },
+          "answeredAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When the last answer was recorded, set by the server. Null when the status is NOT_ANSWERED."
+          }
+        },
+        "required": [
+          "status"
+        ]
+      },
+      "ApplicationError": {
+        "type": "object",
+        "description": "Error body returned by the API whenever a request fails.",
+        "properties": {
+          "metadata": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Optional structured details keyed by name."
+          },
+          "code": {
+            "type": "string",
+            "description": "Stable, machine-readable error code.",
+            "example": "TAXON_NOT_FOUND"
+          },
+          "message": {
+            "type": "string",
+            "description": "Human-readable error summary.",
+            "example": "Taxon 42 was not found."
+          }
+        },
+        "required": [
+          "code",
+          "message",
+          "metadata"
+        ]
+      },
       "ClassificationDtoIn": {
         "type": "object",
         "description": "The Linnaean classification of a taxon to register; each rank is null when unknown.",
@@ -1915,34 +2052,6 @@
         "required": [
           "id",
           "taxonDto"
-        ]
-      },
-      "ApplicationError": {
-        "type": "object",
-        "description": "Error body returned by the API whenever a request fails.",
-        "properties": {
-          "metadata": {
-            "type": "object",
-            "additionalProperties": {
-              "type": "string"
-            },
-            "description": "Optional structured details keyed by name."
-          },
-          "code": {
-            "type": "string",
-            "description": "Stable, machine-readable error code.",
-            "example": "TAXON_NOT_FOUND"
-          },
-          "message": {
-            "type": "string",
-            "description": "Human-readable error summary.",
-            "example": "Taxon 42 was not found."
-          }
-        },
-        "required": [
-          "code",
-          "message",
-          "metadata"
         ]
       },
       "CreateQuizDtoIn": {

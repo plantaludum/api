@@ -2,6 +2,27 @@
 
 Changes of the Plantaludum API Kotlin SDK, the latest version first.
 
+## Version 0.14.0 — usage statistics consent
+
+0.14.0 is **additive**: a 0.13.0 client keeps working against the 0.14.0 API.
+
+- New `UsageStatisticsConsentApi.getUsageStatisticsConsent()`
+  (`GET /api/v1/usage-statistics-consent`): the answer of the account of the token, as
+  `UsageStatisticsConsentDtoOut` (`status` `ACCEPTED`, `REFUSED` or `NOT_ANSWERED`, and
+  `answeredAt`). An account that never answered gets `200` with `NOT_ANSWERED` and a `null`
+  `answeredAt`, never `404`.
+- New `UsageStatisticsConsentApi.recordUsageStatisticsConsent(RecordUsageStatisticsConsentDtoIn)`
+  (`PUT /api/v1/usage-statistics-consent`): replaces the answer and returns the stored one, with
+  the time set by the server. Idempotent. `400` when `accepted` is not a JSON boolean.
+- Both need a token and no role: `401` without a valid token. No pagination and no order.
+- `answeredAt` is an instant in UTC, generated as a `String`.
+- The generator gives `UsageStatisticsConsentDtoOut.status` a default value
+  (`UNKNOWN_DEFAULT_OPEN_API`) for a status that this version does not know.
+
+0.14.0 is **not published, no tag, no GitHub release** (same decision as 0.13.0):
+`build.gradle.kts` keeps the published `0.5.0` coordinates and the consumer builds this
+source through `includeBuild("../api/sdk")`.
+
 ## Version 0.13.0 — status filter of the game history
 
 0.13.0 is **additive**: a 0.12.0 client keeps working against the 0.13.0 API.

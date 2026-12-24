@@ -19,6 +19,7 @@ import org.plantaludum.api.sdk.api.QuizLikesApi
 import org.plantaludum.api.sdk.api.QuizProgressionApi
 import org.plantaludum.api.sdk.api.QuizzesApi
 import org.plantaludum.api.sdk.api.TaxaApi
+import org.plantaludum.api.sdk.api.UsageStatisticsConsentApi
 import org.plantaludum.api.sdk.api.UsersApi
 
 /**
@@ -125,6 +126,9 @@ open class PlantaludumClient(
 
     /** Content discovery feed (`/api/v1/feed`). */
     val feed: FeedApi by lazy { FeedApi(root, httpClient) }
+
+    /** Usage statistics consent of the account (`/api/v1/usage-statistics-consent`). */
+    val usageStatisticsConsent: UsageStatisticsConsentApi by lazy { UsageStatisticsConsentApi(root, httpClient) }
 
     /** Releases the underlying [HttpClient] and its resources. */
     fun close() {
