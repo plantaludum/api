@@ -4,6 +4,7 @@ import arrow.core.Either
 import org.plantaludum.base.observation.application.port.`in`.GetPreviewImagesForTaxaQuery
 import org.plantaludum.base.observation.application.port.`in`.MediaDtoOut
 import org.plantaludum.base.observation.application.port.`in`.ObservationApi
+import org.plantaludum.base.quiz.application.mappers.toDomain
 import org.plantaludum.base.quiz.application.mappers.toHistoryItem
 import org.plantaludum.base.quiz.application.port.`in`.GetUserQuizGameHistoryQuery
 import org.plantaludum.base.quiz.application.port.`in`.UserQuizGameHistoryRetrievedEvent
@@ -14,6 +15,7 @@ import org.plantaludum.base.quiz.application.workflows.mapQuizDomainError
 import org.plantaludum.base.quiz.domain.Quiz
 import org.plantaludum.base.quiz.domain.QuizVisibility
 import org.plantaludum.base.quiz.domain.UserRegisteredQuiz
+import org.plantaludum.base.quiz.domain.game.GameStatus
 import org.plantaludum.base.quiz.domain.game.UserQuizGame
 import org.plantaludum.base.quiz.domain.isReadableBy
 import org.plantaludum.base.user.application.port.`in`.FriendshipApi
@@ -43,13 +45,15 @@ internal class GetUserQuizGameHistoryUseCase(
 ) {
 
     private val useCase = useCase<GetGameHistoryRequest> {
-        startWith { request -> Either.Right(GetGameHistoryState(request.userId, request.quizId, request.page)) }
+        startWith { request ->
+            Either.Right(GetGameHistoryState(request.userId, request.quizId, request.status, request.page))
+        }
         then(LoadGameHistoryStep("load-game-history", findUserQuizGamePort, findQuizPort))
     }
 
     suspend fun execute(query: GetUserQuizGameHistoryQuery): Either<ApplicationError, UserQuizGameHistoryRetrievedEvent> {
         val loaded = useCase.executeProjected(
-            GetGameHistoryRequest(query.userId, query.quizId, query.page),
+            GetGameHistoryRequest(query.userId, query.quizId, query.status?.toDomain(), query.page),
             projector = { result -> result.requireState<GameHistoryLoadedState>("load-game-history") },
         ).toApplicationUseCaseEither(::mapQuizDomainError).fold({ return Either.Left(it) }, { it })
 
@@ -104,7 +108,7 @@ internal class GetUserQuizGameHistoryUseCase(
             input: GetGameHistoryState,
             context: WorkflowContext,
         ): Either<UseCaseError, WorkflowResult<GameHistoryLoadedState>> =
-            findUserQuizGamePort.findPage(input.userId, input.quizId, input.page).toUseCaseEither().fold(
+            findUserQuizGamePort.findPage(input.userId, input.quizId, input.status, input.page).toUseCaseEither().fold(
                 { Either.Left(it) },
                 { games ->
                     findQuizPort.findByIds(games.items.map { it.quizId.value }.toSet()).toUseCaseEither()
@@ -114,8 +118,18 @@ internal class GetUserQuizGameHistoryUseCase(
     }
 }
 
-private data class GetGameHistoryRequest(val userId: String, val quizId: String?, val page: PageQuery) : UseCaseCommand
+private data class GetGameHistoryRequest(
+    val userId: String,
+    val quizId: String?,
+    val status: GameStatus?,
+    val page: PageQuery,
+) : UseCaseCommand
 
-private data class GetGameHistoryState(val userId: String, val quizId: String?, val page: PageQuery) : WorkflowState
+private data class GetGameHistoryState(
+    val userId: String,
+    val quizId: String?,
+    val status: GameStatus?,
+    val page: PageQuery,
+) : WorkflowState
 
 private data class GameHistoryLoadedState(val games: PagedResult<UserQuizGame>, val quizzes: List<Quiz>) : WorkflowState

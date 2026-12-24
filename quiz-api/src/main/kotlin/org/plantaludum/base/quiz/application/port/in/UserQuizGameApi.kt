@@ -21,6 +21,8 @@ data class GetUserQuizGameHistoryQuery(
     val userId: String,
     // When set, restrict the history to a single quiz.
     val quizId: String? = null,
+    // When set, restrict the history to the games that ended in this status.
+    val status: GameStatusDto? = null,
     val page: PageQuery = PageQuery(),
 ) : Query
 

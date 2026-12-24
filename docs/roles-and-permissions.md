@@ -235,7 +235,7 @@ served, including among the seen ones.
 | Endpoint | Access | Notes |
 |---|---|---|
 | `POST /api/v1/quiz-games` | role `USER` | `201` recorded; `200` the same user already recorded this id (the game first recorded is returned); `400 INVALID_GAME`, `INVALID_GAME_ERRORS` or `UNKNOWN_QUIZ_SPECIES`; `404 QUIZ_NOT_FOUND`; `409 GAME_ID_CONFLICT`; `401` without a token, `403` without the `USER` role |
-| `GET /api/v1/quiz-games?quizId=&page=&size=` | role `USER` | the caller's games only, completed and abandoned, the latest end time first then by id; `size` 20 by default, 100 at most; `500` when friends cannot be resolved |
+| `GET /api/v1/quiz-games?quizId=&status=&page=&size=` | role `USER` | the caller's games only, completed and abandoned, the latest end time first then by id; `status` (`COMPLETED` or `ABANDONED`) restricts the page and its totals to one status and combines with `quizId`; `size` 20 by default, 100 at most; `400` for any other `status`; `500` when friends cannot be resolved; `401` without a token, `403` without the `USER` role |
 | `GET /api/v1/quiz-progression?quizId=` | role `USER` | the caller's progression: one entry per quiz with a completed game |
 | `GET /api/v1/quiz-statistics?timeZone=` | role `USER` | the caller's statistics only: `completedGameCount` and the seven days of the current week, from Monday to Sunday; a single object, no pagination; `400 INVALID_TIME_ZONE` for an unknown `timeZone`; `401` without a token, `403` without the `USER` role; `500 QUIZ_STATISTICS_LOOKUP_FAILED` when the games cannot be read |
 

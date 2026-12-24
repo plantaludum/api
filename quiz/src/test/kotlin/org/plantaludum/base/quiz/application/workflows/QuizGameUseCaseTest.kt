@@ -349,8 +349,15 @@ class RecordUserQuizGameUseCaseTest {
 private class HistoryFakeFindUserQuizGamePort(private val games: List<UserQuizGame>) : FindUserQuizGamePort {
     var lastQuizId: String? = null
     var lastPage: PageQuery? = null
-    override suspend fun findPage(userId: String, quizId: String?, page: PageQuery): Either<WorkflowError, PagedResult<UserQuizGame>> {
+    var lastStatus: GameStatus? = null
+    override suspend fun findPage(
+        userId: String,
+        quizId: String?,
+        status: GameStatus?,
+        page: PageQuery,
+    ): Either<WorkflowError, PagedResult<UserQuizGame>> {
         lastQuizId = quizId
+        lastStatus = status
         lastPage = page
         return Either.Right(PagedResult.of(games, page, 25L))
     }
@@ -492,11 +499,30 @@ class GetUserQuizGameHistoryUseCaseTest {
 
             val page = (result as Either.Right).value.games
             assertThat(games.lastQuizId).isEqualTo(played.id.value)
+            assertThat(games.lastStatus).isNull()
             assertThat(games.lastPage).isEqualTo(PageQuery(page = 1, size = 20))
             assertThat(page.page).isEqualTo(1)
             assertThat(page.size).isEqualTo(20)
             assertThat(page.totalElements).isEqualTo(25L)
             assertThat(quizzes.findByIdsCalls).containsExactly(setOf(played.id.value))
+        }
+    }
+
+    @Test
+    fun `a completed game on a quiz the caller can no longer read is still listed when the status is set`() {
+        runBlocking {
+            val madePrivate = quiz(visibility = QuizVisibility.PRIVATE)
+            val games = HistoryFakeFindUserQuizGamePort(listOf(gameOn(madePrivate)))
+            val observationApi = HistoryFakeObservationApi(mapOf("T1" to photo("u1")))
+            val result = GetUserQuizGameHistoryUseCase(games, GameFakeFindQuizPort(listOf(madePrivate)), ReadFakeFriendshipApi(), observationApi)
+                .execute(GetUserQuizGameHistoryQuery(PLAYER, status = GameStatusDto.COMPLETED))
+
+            val item = (result as Either.Right).value.games.items.single()
+            assertThat(games.lastStatus).isEqualTo(GameStatus.COMPLETED)
+            assertThat(item.quizId).isEqualTo(madePrivate.id.value)
+            assertThat(item.status).isEqualTo(GameStatusDto.COMPLETED)
+            assertThat(item.quizName).isNull()
+            assertThat(item.quizPhoto).isNull()
         }
     }
 

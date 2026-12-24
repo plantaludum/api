@@ -7,6 +7,7 @@ import io.swagger.v3.oas.annotations.media.Schema
 import io.swagger.v3.oas.annotations.responses.ApiResponse
 import io.swagger.v3.oas.annotations.tags.Tag
 import org.plantaludum.base.quiz.adapter.`in`.web.V1QuizPaths
+import org.plantaludum.base.quiz.application.port.`in`.GameStatusDto
 import org.plantaludum.base.quiz.application.port.`in`.GetUserQuizGameHistoryQuery
 import org.plantaludum.base.quiz.application.port.`in`.RecordUserQuizGameCommand
 import org.plantaludum.base.quiz.application.port.`in`.RecordUserQuizGameDtoIn
@@ -79,26 +80,34 @@ class UserQuizGameController(
         operationId = "getQuizGameHistory",
         summary = "List played quiz games",
         description = "Returns a page of the authenticated user's games, completed and abandoned, the latest " +
-            "end time first, then by id. Each game carries the name and a photo of its quiz when the user " +
-            "can still read it.",
+            "end time first, then by id. `status` restricts the page and its totals to the games that ended " +
+            "in one status, and combines with `quizId`. Each game carries the name and a photo of its quiz " +
+            "when the user can still read it.",
     )
     @ApiResponse(
         responseCode = "200",
         description = "A page of the user's recorded games.",
         content = [Content(schema = Schema(implementation = UserQuizGameHistoryPageDtoOut::class))],
     )
+    @ApiResponse(
+        responseCode = "400",
+        description = "`status` is neither COMPLETED nor ABANDONED.",
+        content = [Content()],
+    )
     @GetMapping(V1QuizPaths.GET_GAMES)
     suspend fun history(
         @CurrentUser user: AuthenticatedUser,
         @Parameter(description = "When set, restrict the history to this quiz.")
         @RequestParam(required = false) quizId: String?,
+        @Parameter(description = "When set, restrict the history to the games that ended in this status.")
+        @RequestParam(required = false) status: GameStatusDto?,
         @Parameter(description = "Zero-based page index.")
         @RequestParam(defaultValue = "0") page: Int,
         @Parameter(description = "Page size, clamped to 1..100.")
         @RequestParam(defaultValue = "$DEFAULT_PAGE_SIZE") size: Int,
     ): ResponseEntity<*> =
         quizGameApi.getUserQuizGameHistory(
-            GetUserQuizGameHistoryQuery(userId = user.id, quizId = quizId, page = PageQuery(page, size)),
+            GetUserQuizGameHistoryQuery(userId = user.id, quizId = quizId, status = status, page = PageQuery(page, size)),
         ).fold(
             { it.toErrorResponse() },
             { event ->

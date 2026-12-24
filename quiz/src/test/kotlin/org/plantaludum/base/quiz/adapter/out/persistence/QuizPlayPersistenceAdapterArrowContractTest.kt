@@ -174,8 +174,12 @@ class QuizPlayPersistenceAdapterArrowContractTest {
   private suspend fun record(game: UserQuizGame): GameRecording = (gameAdapter.record(game) as Either.Right).value
 
   // The id types have no structural equality, so games are compared in their DTO form.
-  private suspend fun history(user: String, quiz: String? = null, page: PageQuery = PageQuery()) =
-    (gameAdapter.findPage(user, quiz, page) as Either.Right).value.map { it.toDtoOut() }
+  private suspend fun history(
+    user: String,
+    quiz: String? = null,
+    status: GameStatus? = null,
+    page: PageQuery = PageQuery(),
+  ) = (gameAdapter.findPage(user, quiz, status, page) as Either.Right).value.map { it.toDtoOut() }
 
   private fun GameRecording.storedGame(): UserQuizGameDtoOut = (this as GameRecording.AlreadyRecorded).game.toDtoOut()
 
@@ -388,6 +392,68 @@ class QuizPlayPersistenceAdapterArrowContractTest {
 
       assertThat(history(user, quiz = newQuiz()).items).isEmpty()
       assertThat(history(newUser()).totalElements).isEqualTo(0L)
+    }
+  }
+
+  @Test
+  fun `the history of one status lists and counts the games of that status only`() {
+    runBlocking {
+      val user = newUser()
+      val quiz = newQuiz()
+      val completed = (0 until 5).map { game(user, quiz, finishedAt = finishedAt.plusSeconds(it * 60L)) }
+      val abandoned = (0 until 2).map {
+        game(user, quiz, status = GameStatus.ABANDONED, rightAnswerCount = 2, finishedAt = finishedAt.plusSeconds(30 + it * 60L))
+      }
+      (completed + abandoned).forEach { record(it) }
+
+      val completedOnly = history(user, status = GameStatus.COMPLETED)
+      assertThat(completedOnly.items).isEqualTo(completed.reversed().map { it.toDtoOut() })
+      assertThat(completedOnly.totalElements).isEqualTo(5L)
+
+      val abandonedOnly = history(user, status = GameStatus.ABANDONED)
+      assertThat(abandonedOnly.items).isEqualTo(abandoned.reversed().map { it.toDtoOut() })
+      assertThat(abandonedOnly.totalElements).isEqualTo(2L)
+
+      val everyStatus = history(user)
+      assertThat(everyStatus.items.size).isEqualTo(7)
+      assertThat(everyStatus.totalElements).isEqualTo(7L)
+    }
+  }
+
+  @Test
+  fun `the pages and the totals of one status ignore the games of the other status`() {
+    runBlocking {
+      val user = newUser()
+      val quiz = newQuiz()
+      val completed = (0 until 25).map { game(user, quiz, finishedAt = finishedAt.plusSeconds(it * 60L)) }
+      completed.forEach { record(it) }
+      repeat(10) {
+        record(game(user, quiz, status = GameStatus.ABANDONED, rightAnswerCount = 2, finishedAt = finishedAt.plusSeconds(30 + it * 60L)))
+      }
+
+      val secondPage = history(user, status = GameStatus.COMPLETED, page = PageQuery(page = 1))
+
+      assertThat(secondPage.items).isEqualTo(completed.take(5).reversed().map { it.toDtoOut() })
+      assertThat(secondPage.totalElements).isEqualTo(25L)
+      assertThat(secondPage.totalPages).isEqualTo(2)
+    }
+  }
+
+  @Test
+  fun `the status combines with the quiz filter`() {
+    runBlocking {
+      val user = newUser()
+      val quizA = newQuiz()
+      val quizB = newQuiz()
+      val completedOnA = listOf(game(user, quizA), game(user, quizA, finishedAt = finishedAt.plusSeconds(60)))
+      completedOnA.forEach { record(it) }
+      record(game(user, quizA, status = GameStatus.ABANDONED, rightAnswerCount = 2, finishedAt = finishedAt.plusSeconds(120)))
+      record(game(user, quizB, finishedAt = finishedAt.plusSeconds(180)))
+
+      val listed = history(user, quiz = quizA, status = GameStatus.COMPLETED)
+
+      assertThat(listed.items).isEqualTo(completedOnA.reversed().map { it.toDtoOut() })
+      assertThat(listed.totalElements).isEqualTo(2L)
     }
   }
 

@@ -47,13 +47,19 @@ internal class UserQuizGamePersistenceAdapter(
     override suspend fun findPage(
         userId: String,
         quizId: String?,
+        status: GameStatus?,
         page: PageQuery,
     ): Either<WorkflowError, PagedResult<UserQuizGame>> = withContextIO {
         either {
-            val filter = if (quizId == null) "user_id = :userId" else "user_id = :userId AND quiz_id = :quizId"
+            val filter = listOfNotNull(
+                "user_id = :userId",
+                quizId?.let { "quiz_id = :quizId" },
+                status?.let { "status = :status" },
+            ).joinToString(" AND ")
             val params = buildMap<String, Any> {
                 put("userId", userId)
                 quizId?.let { put("quizId", it) }
+                status?.let { put("status", it.name) }
             }
             val total = workflowBoundary {
                 jdbc.queryForObject("SELECT COUNT(*) FROM quiz_game WHERE $filter", params, Long::class.java)

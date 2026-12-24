@@ -132,6 +132,8 @@ a note when the code it describes changes.
 - The current week follows the clock of the server, and the day of a game follows the finishedAt sent by the client: a game sent with a wrong end time counts on a wrong day.
 - The message of INVALID_TIME_ZONE does not quote the value received, because it is free text from the request.
 - The statistics go through the GetUserQuizStatistics port of the quiz module, not through quiz-api: no other module reads them.
+- GET /api/v1/quiz-games accepts an optional `status` parameter, `COMPLETED` or `ABANDONED`, typed with `GameStatusDto`. Any other value fails the binding of the parameter and answers 400 before the use case runs, so the body is the default error of the framework, not an `ApplicationError`. `IN_PROGRESS` is refused the same way: a game in progress is never recorded.
+- The status is one more condition (`AND status = :status`) on the page query and on the count query of `UserQuizGamePersistenceAdapter.findPage`, so the totals count the games of that status only. `idx_quiz_game_history (user_id, finished_at DESC, id)` still serves the read: the status is filtered on the rows of one user, already in order. The index does not hold the status, so do not expect an index-only scan.
 
 ## data-seeding
 

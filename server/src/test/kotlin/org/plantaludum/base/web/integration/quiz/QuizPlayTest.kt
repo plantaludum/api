@@ -440,6 +440,65 @@ class QuizPlayTest : BaseWebTest() {
     }
 
     @Test
+    fun `the status restricts the history and its totals to the games of that status`() {
+        val player = user("status-filter")
+        val quizId = createQuiz(player)
+        val completed = (1..3).map { minute ->
+            UUID.randomUUID().toString().also {
+                record(game(quizId, id = it, finishedAt = "2026-07-06T20:0$minute:00Z"), player).then().statusCode(201)
+            }
+        }
+        val abandoned = UUID.randomUUID().toString()
+        record(
+            game(quizId, id = abandoned, status = "ABANDONED", rightAnswerCount = 4, finishedAt = "2026-07-06T20:05:00Z"),
+            player,
+        ).then().statusCode(201)
+
+        val completedOnly = history(player, "?status=COMPLETED")
+        assertThat(completedOnly.getList<String>("items.id")).isEqualTo(completed.reversed())
+        assertThat(completedOnly.getLong("totalElements")).isEqualTo(3L)
+
+        val abandonedOnly = history(player, "?status=ABANDONED")
+        assertThat(abandonedOnly.getList<String>("items.id")).containsExactly(abandoned)
+        assertThat(abandonedOnly.getLong("totalElements")).isEqualTo(1L)
+
+        assertThat(history(player).getLong("totalElements")).isEqualTo(4L)
+        assertThat(history(player, "?status=COMPLETED&quizId=${createQuiz(player)}").getLong("totalElements")).isEqualTo(0L)
+    }
+
+    @Test
+    fun `a status that is not the end of a game is refused with 400`() {
+        val player = user("status-refused")
+
+        get("/api/v1/quiz-games?status=IN_PROGRESS", player).then().statusCode(400)
+        get("/api/v1/quiz-games?status=done", player).then().statusCode(400)
+    }
+
+    @Test
+    fun `the status does not change who can read the history`() {
+        val withoutRole = tokenFor("token-play-status-no-role", subject = subject("status-no-role"), roles = emptyList())
+
+        get("/api/v1/quiz-games?status=COMPLETED").then().statusCode(401)
+        get("/api/v1/quiz-games?status=COMPLETED", withoutRole).then().statusCode(403)
+        get("/api/v1/quiz-games?status=done").then().statusCode(401)
+    }
+
+    @Test
+    fun `a completed game on a quiz made private is listed without the name or a photo when the status is set`() {
+        val author = user("status-private-author")
+        val player = user("status-private-player")
+        insertImage("PLAY7301", 97030100)
+        val quizId = createQuiz(author, name = "Devenu secret", visibility = "PRIVATE", taxa = listOf("PLAY7301", "PLAY7302", "PLAY7303", "PLAY7304"))
+        record(game(quizId, plantCount = 4, questionCount = 8), player).then().statusCode(201)
+
+        val listed = history(player, "?status=COMPLETED")
+
+        assertThat(listed.getList<String>("items.quizId")).containsExactly(quizId)
+        assertThat(listed.get<Any?>("items[0].quizName")).isNull()
+        assertThat(listed.get<Any?>("items[0].quizPhoto")).isNull()
+    }
+
+    @Test
     fun `a game on a FRIEND quiz is named once the friendship is accepted`() {
         val author = user("friend-author")
         val player = user("friend-player")
