@@ -74,11 +74,21 @@ bearer token answers `401`.
 
 ## Protecting an endpoint
 
-Two layers, from broad to specific:
+Three layers:
 
 - **Any authenticated user**: the default. `SecurityConfig`
   (`server/.../config/SecurityConfig.kt`) already gates all of `/api/**` to
   `.authenticated()` — no annotation needed on the endpoint itself.
+- **Public**: a `permitAll` line in `SecurityConfig`, before the `/api/**` rule, for one
+  method on one path. The public routes are:
+  - `GET /api/v1/status`
+  - `GET /api/v1/feed`
+  - `GET /api/v1/quizzes/search`
+  - `GET /api/v1/quizzes/{id}/detail`
+  - `POST /api/v1/quizzes/{id}/game-photos`
+  - `GET /api/v1/observations/random-images`
+
+  A token sent to a public route is still checked: an invalid one answers `401`.
 - **A specific role**: add a method-level check. Two equivalent ways to
   write it, depending on where the code lives:
   - **Inside `user` itself**: use the convenience annotations in
@@ -406,6 +416,20 @@ single, so it has no pagination and no order.
 The controller carries `@PreAuthorize("isAuthenticated()")` and not `HasRole.USER`: an account
 whose token has no role must still be able to read and record its answer. A token without the
 `USER` role therefore gets `200` here, where the other endpoints of the module answer `403`.
+
+## Status
+
+| Endpoint | Access | Behaviour |
+|---|---|---|
+| `GET /api/v1/status` | **public** (`permitAll` in `SecurityConfig`, for `GET` on this exact path) | `204` without a body; `503` when the database does not answer; `401` with an invalid token |
+
+The route says that the API process answers requests and that the database answers a minimal
+read. It answers `503` (`SERVICE_UNAVAILABLE`) when the database cannot be reached or does not
+answer within 2 seconds, and reuses the result of the read for at most 2 seconds. It takes no
+parameter, has no pagination and no order, and calls no other service: it answers `204` while
+the authentication server is down. It needs no token. A token, when sent, is checked
+like on any route, so an expired or malformed one answers `401`. Only `GET` is public: another
+method on the path falls under the `/api/**` rule. The route is not rate limited: the reused result bounds its cost.
 
 ## Adding a new role
 

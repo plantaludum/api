@@ -1,6 +1,7 @@
 package org.plantaludum.base.server.config
 
 import org.plantaludum.base.server.observability.CallerIdentityFilter
+import org.plantaludum.base.server.status.StatusController
 import org.plantaludum.base.user.application.port.`in`.JwtAuthenticationConverter
 import org.plantaludum.common.logging.LoggerDelegate
 import org.springframework.context.annotation.Bean
@@ -67,6 +68,10 @@ class SecurityConfig(
         // GET /api/v1/quiz-statistics, the statistics of the caller, stays behind the /api/** rule
         // and its USER role.
         .requestMatchers(HttpMethod.GET, "/api/v1/quiz-statistics/*").permitAll()
+        // Public status: the route says only that the API answers, and a caller needs that answer
+        // before it has a token or while it cannot get one. It reads nothing, so it gives nothing
+        // away. GET only. Must precede the /api/** rule (matched top-down).
+        .requestMatchers(HttpMethod.GET, StatusController.STATUS_PATH).permitAll()
         .requestMatchers("/api/**").authenticated()
         .requestMatchers("/error").permitAll() // required for proper error reporting back to client
         .requestMatchers("/actuator/**").permitAll()

@@ -31,6 +31,15 @@ a note when the code it describes changes.
 - `spring-boot:repackage` does not rebuild `server/target/server-*.jar` when only another module changed. Delete the jar or run `mvn clean package` before a manual check with `java -jar`, `./seed` or `./enrich`.
 - The observability containers are in the Compose profile `observability`. `docker compose down -v` also deletes the Postgres and Keycloak volumes: to reset only the observability data, remove the four containers and the volumes `plantaludum_prometheus_data` and `plantaludum_loki_data`.
 
+## connection-status
+
+- `StatusController` lives in `server` (`org.plantaludum.base.server.status`) because the route belongs to no bounded context. `PlantaludumApplication` scans `org.plantaludum.base.server`, so the controller is in the parent context and needs no module configuration.
+- `DatabaseStatus` is the only dependency of the controller and must stay so. The database is read because no other route works without it. A dependency on a module API, on a health indicator or on a service that only some routes need, such as the authentication server, would turn the answer into `503` while most of the API still works.
+- `DatabaseStatus` runs `SELECT 1` and answers within 2 seconds. The read runs on its own thread and the caller waits for it with a timeout, because the timeout of the statement bounds neither the wait for a pooled connection nor a socket that stays silent. A thread that is stuck is abandoned and holds its connection until the driver gives up.
+- The result is reused for 2 seconds, so the public route costs the database at most one read every 2 seconds whatever the request rate. This replaces a rate limit. Callers that arrive during a read wait for it and share its result. The lifetime is per server instance.
+- The answer is `204` without a body, or `503` with the error body and the code `SERVICE_UNAVAILABLE`. The route is not `/actuator/health`: the actuator is outside the OpenAPI document and the SDK, and its content depends on its configuration. A later need, such as a version, can become a field of a `200` without breaking a caller that reads only the class of the status code.
+- `StatusWithoutDatabaseTest` starts its own PostgreSQL container, because every `BaseWebTest` class shares one container and the test pauses and stops its own. A paused container keeps its connections open and silent, which is the case that the 2 seconds exist for.
+
 ## quiz-feed
 
 - The feed is a read-through of quiz search, so quiz enrichment such as author name, taxon or preview must be added in the search use case only and relayed by the feed.
