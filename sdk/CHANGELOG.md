@@ -2,6 +2,23 @@
 
 Changes of the Plantaludum API Kotlin SDK, the latest version first.
 
+## Version 0.16.0 — status of the API
+
+0.16.0 is **additive**: a 0.15.0 client keeps working against the 0.16.0 API.
+
+- New `StatusApi.getStatus()` (`GET /api/v1/status`): answers `204` without a body when
+  the API handles requests and its database answers, and `503` with the error body
+  (`SERVICE_UNAVAILABLE`) when the database cannot be reached or does not answer within
+  2 seconds. It calls no other service, so it says nothing about the authentication server.
+- Public: no token is needed. A token that is sent is checked like on any route, so an invalid
+  one answers `401`. No parameter, no pagination and no order.
+- The `PlantaludumClient` facade does not expose `StatusApi` yet: build it over the HTTP client
+  of the facade, `StatusApi(baseUrl, client.httpClient)`.
+
+0.16.0 is **not published, no tag, no GitHub release** (same decision as 0.15.0):
+`build.gradle.kts` keeps the published `0.5.0` coordinates and the consumer builds this
+source through `includeBuild("../api/sdk")`.
+
 ## Version 0.15.0 — public profile of a user
 
 0.15.0 is **additive**: a 0.14.0 client keeps working against the 0.15.0 API.
