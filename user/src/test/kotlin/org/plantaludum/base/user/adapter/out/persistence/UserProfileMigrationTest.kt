@@ -7,6 +7,7 @@ import assertk.assertions.isEqualTo
 import assertk.assertions.isFalse
 import assertk.assertions.isTrue
 import liquibase.Contexts
+import liquibase.LabelExpression
 import liquibase.Liquibase
 import liquibase.database.DatabaseFactory
 import liquibase.database.jvm.JdbcConnection
@@ -25,6 +26,10 @@ class UserProfileMigrationTest {
 
     private val postgres: PostgreSQLContainer<*> = PostgreSQLContainer("postgres:17-alpine").apply { start() }
     private val changelog = "db/changelog/user/db.changelog-user.yaml"
+
+    // The changeSets after user-profile-4 are left out, so that rollback(4) still targets
+    // user-profile-1..4.
+    private val labels = LabelExpression("!usage-statistics-consent")
 
     private fun <T> withLiquibase(block: (Liquibase, Connection) -> T): T =
         DriverManager.getConnection(postgres.jdbcUrl, postgres.username, postgres.password).use { connection ->
@@ -51,7 +56,7 @@ class UserProfileMigrationTest {
     fun `migrates, rolls back the five changesets without cascade, and migrates again`() {
         try {
             withLiquibase { lb, c ->
-                lb.update(Contexts())
+                lb.update(Contexts(), labels)
                 assertThat(c.tables()).contains("user_profile")
                 assertThat(c.tables()).contains("user_profile_sync_state")
                 assertThat(c.tables()).doesNotContain("quiz") // the quiz table is never touched here
@@ -83,10 +88,10 @@ class UserProfileMigrationTest {
                     .use { rs -> rs.next(); rs.getInt(1) }
                 assertThat(function).isEqualTo(1)
 
-                lb.update(Contexts())
+                lb.update(Contexts(), labels)
                 assertThat(c.tables()).contains("user_profile")
                 assertThat(c.columnExists("user_profile", "registered_at")).isTrue()
-                assertThat(lb.listUnrunChangeSets(Contexts(), null).isEmpty()).isTrue()
+                assertThat(lb.listUnrunChangeSets(Contexts(), labels).isEmpty()).isTrue()
             }
         } finally {
             postgres.stop()

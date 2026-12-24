@@ -83,6 +83,15 @@ open class BaseWebTest {
       .body(body)
       .post(path)
 
+  /** [body] is sent as it is when it is a String, so that a test can send invalid JSON; null sends no body. */
+  protected fun put(path: String, body: Any?, token: String? = null): Response =
+    RestAssured.given().baseUri("http://localhost:$port").apply {
+      token?.let { header("Authorization", "Bearer $it") }
+      body?.let { body(it) }
+    }
+      .contentType(ContentType.JSON)
+      .put(path)
+
   protected fun delete(path: String, token: String? = null): Response =
     RestAssured.given().baseUri("http://localhost:$port").apply {
       token?.let { header("Authorization", "Bearer $it") }

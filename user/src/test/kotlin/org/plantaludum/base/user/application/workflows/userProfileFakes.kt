@@ -6,9 +6,12 @@ import org.plantaludum.base.user.application.port.out.KeycloakDirectoryPort
 import org.plantaludum.base.user.application.port.out.MatchedUserIds
 import org.plantaludum.base.user.application.port.out.ProfileSyncState
 import org.plantaludum.base.user.application.port.out.ProfileSyncStatePort
+import org.plantaludum.base.user.application.port.out.UsageStatisticsConsentPort
 import org.plantaludum.base.user.application.port.out.UserProfilePort
+import org.plantaludum.base.user.UserId
 import org.plantaludum.base.user.domain.ProfileSource
 import org.plantaludum.base.user.domain.RecordedUserProfile
+import org.plantaludum.base.user.domain.UsageStatisticsConsent
 import org.plantaludum.base.user.domain.UserProfile
 import org.plantaludum.common.workflow.ServerError
 import org.plantaludum.common.workflow.WorkflowError
@@ -118,4 +121,22 @@ internal class FakeSyncStatePort : ProfileSyncStatePort {
         state = state.copy(lastFullScanAt = at)
         return Either.Right(Unit)
     }
+}
+
+internal class FakeUsageStatisticsConsentPort : UsageStatisticsConsentPort {
+    val answers = linkedMapOf<String, UsageStatisticsConsent.Answered>()
+    var failWith: WorkflowError? = null
+
+    override suspend fun find(userId: UserId): Either<WorkflowError, UsageStatisticsConsent> =
+        failWith?.let { Either.Left(it) } ?: Either.Right(answers[userId.value] ?: UsageStatisticsConsent.NotAnswered)
+
+    override suspend fun record(userId: UserId, accepted: Boolean, at: Instant): Either<WorkflowError, UsageStatisticsConsent.Answered> {
+        failWith?.let { return Either.Left(it) }
+        val answer = UsageStatisticsConsent.answered(accepted, at)
+        answers[userId.value] = answer
+        return Either.Right(answer)
+    }
+
+    override suspend fun delete(userId: String): Either<WorkflowError, Boolean> =
+        failWith?.let { Either.Left(it) } ?: Either.Right(answers.remove(userId) != null)
 }

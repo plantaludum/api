@@ -19,4 +19,6 @@ internal object V1UserSocialPaths {
     const val BLOCK_USER = "$V1/blocks"
     const val GET_BLOCKS = "$V1/blocks"
     const val UNBLOCK_USER = "$V1/blocks/{blockedUserId}"
+
+    const val USAGE_STATISTICS_CONSENT = "$V1/usage-statistics-consent"
 }

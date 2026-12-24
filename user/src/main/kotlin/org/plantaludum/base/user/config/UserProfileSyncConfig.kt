@@ -4,6 +4,7 @@ import org.plantaludum.base.user.adapter.out.keycloak.KeycloakAdminDirectory
 import org.plantaludum.base.user.application.port.`in`.RecordSeenUser
 import org.plantaludum.base.user.application.port.`in`.SyncUserProfiles
 import org.plantaludum.base.user.application.port.out.ProfileSyncStatePort
+import org.plantaludum.base.user.application.port.out.UsageStatisticsConsentPort
 import org.plantaludum.base.user.application.port.out.UserProfilePort
 import org.plantaludum.base.user.application.workflows.RecordSeenUserUseCase
 import org.plantaludum.base.user.application.workflows.SyncUserProfilesUseCase
@@ -33,6 +34,7 @@ class UserProfileSyncConfig {
     internal fun syncUserProfiles(
         properties: ProfileSyncProperties,
         userProfilePort: UserProfilePort,
+        usageStatisticsConsentPort: UsageStatisticsConsentPort,
         profileSyncStatePort: ProfileSyncStatePort,
         // The builder Spring Boot configures measures each call. A context without it (a module
         // test) gets a plain builder.
@@ -65,7 +67,13 @@ class UserProfileSyncConfig {
             clientSecret = keycloak.clientSecret,
             restClientBuilder = restClientBuilder.getIfAvailable { RestClient.builder() },
         )
-        return SyncUserProfilesUseCase(directory, userProfilePort, profileSyncStatePort, properties.eventsOverlap)
+        return SyncUserProfilesUseCase(
+            directory,
+            userProfilePort,
+            usageStatisticsConsentPort,
+            profileSyncStatePort,
+            properties.eventsOverlap,
+        )
     }
 }
 

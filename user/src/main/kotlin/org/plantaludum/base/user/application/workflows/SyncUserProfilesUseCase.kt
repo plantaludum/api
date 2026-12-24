@@ -7,6 +7,7 @@ import org.plantaludum.base.user.application.port.`in`.SyncUserProfiles
 import org.plantaludum.base.user.application.port.out.DirectoryUser
 import org.plantaludum.base.user.application.port.out.KeycloakDirectoryPort
 import org.plantaludum.base.user.application.port.out.ProfileSyncStatePort
+import org.plantaludum.base.user.application.port.out.UsageStatisticsConsentPort
 import org.plantaludum.base.user.application.port.out.UserProfilePort
 import org.plantaludum.base.user.domain.ProfileSource
 import org.plantaludum.base.user.domain.UserProfile
@@ -30,7 +31,8 @@ internal data class ReconcileReport(val seen: Int, val written: Int, val deleted
  * **Catch-up** ([catchUpOnce]): reads the admin `USER` events and the self-service
  * `UPDATE_PROFILE`/`DELETE_ACCOUNT` events since `cursor − overlap`, uses them only as hints (the
  * ids), then **re-reads the current state** of each user: found ⇒ upsert (`KEYCLOAK`, freshness =
- * the time the answer was received, with the registration date of the account), gone ⇒ the row is deleted unless it is a `SEED` row. Applying
+ * the time the answer was received, with the registration date of the account), gone ⇒ the row is
+ * deleted unless it is a `SEED` row, and the usage statistics consent of the account is removed. Applying
  * state rather than event payloads makes the pass idempotent, order-independent and immune to
  * duplicates. The cursor is set to the poll's start time, and only after every user was handled.
  * It also advances on an empty poll, which makes it a liveness witness.
@@ -38,7 +40,8 @@ internal data class ReconcileReport(val seen: Int, val written: Int, val deleted
  * **Reconciliation** ([reconcileOnce]): pages every Keycloak user, upserts each one, then deletes
  * the non-`SEED` rows Keycloak no longer knows, **only** when the scan completed without error and
  * the deletion removes at most [maxDeletionRatio] of the non-`SEED` rows (guard against a truncated
- * answer). This also brings in accounts the API never saw: set parity with Keycloak.
+ * answer). The usage statistics consent of each of these accounts is removed with its row. This
+ * also brings in accounts the API never saw: set parity with Keycloak.
  *
  * Several instances may run it concurrently: upserts are conditional and the cursor monotonic, so
  * double work is harmless and no lock is needed.
@@ -46,6 +49,7 @@ internal data class ReconcileReport(val seen: Int, val written: Int, val deleted
 internal class SyncUserProfilesUseCase(
     private val directory: KeycloakDirectoryPort,
     private val profiles: UserProfilePort,
+    private val consents: UsageStatisticsConsentPort,
     private val syncState: ProfileSyncStatePort,
     private val eventsOverlap: Duration,
     private val clock: Clock = Clock.systemUTC(),
@@ -106,7 +110,7 @@ internal class SyncUserProfilesUseCase(
             val user = directory.findUser(id).bind()
             val receivedAt = clock.instant()
             if (user == null) {
-                if (profiles.deleteUnlessSeed(id).bind()) deleted++
+                if (removeAccountData(id).bind()) deleted++
             } else if (upsert(user, receivedAt).bind()) {
                 written++
             }
@@ -158,11 +162,22 @@ internal class SyncUserProfilesUseCase(
                 }
                 deletionSkipped = true
             } else {
-                for (id in missing) if (profiles.deleteUnlessSeed(id).bind()) deleted++
+                for (id in missing) if (removeAccountData(id).bind()) deleted++
             }
             syncState.markFullScan(scanStart).bind()
         }
         ReconcileReport(seen = seen.size, written = written, deleted = deleted, deletionSkipped = deletionSkipped)
+    }
+
+    /**
+     * Removes what is kept for an account the directory no longer knows. The consent is removed
+     * even when no profile row is, because an answer can exist without a profile. Returns whether
+     * the profile row was deleted.
+     */
+    private suspend fun removeAccountData(id: String): Either<WorkflowError, Boolean> = either {
+        val profileDeleted = profiles.deleteUnlessSeed(id).bind()
+        consents.delete(id).bind()
+        profileDeleted
     }
 
     /** Invalid identity data from Keycloak is skipped (logged), never fatal for the pass. */

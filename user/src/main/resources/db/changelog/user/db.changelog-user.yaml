@@ -5,3 +5,5 @@ databaseChangeLog:
       file: db/changelog/user/db.changelog-block.yaml
   - include:
       file: db/changelog/user/db.changelog-user-profile.yaml
+  - include:
+      file: db/changelog/user/db.changelog-usage-statistics-consent.yaml

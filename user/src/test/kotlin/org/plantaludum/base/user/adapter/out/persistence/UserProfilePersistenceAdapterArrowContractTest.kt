@@ -195,7 +195,7 @@ class UserProfilePersistenceAdapterArrowContractTest {
     fun `a third-party rename reaches the mirror within one poll interval`() = runBlocking {
         val interval = Duration.ofSeconds(15)
         val keycloak = FakeKeycloakDirectory()
-        val sync = SyncUserProfilesUseCase(keycloak, adapter, syncState, eventsOverlap = Duration.ofMinutes(2))
+        val sync = SyncUserProfilesUseCase(keycloak, adapter, UsageStatisticsConsentPersistenceAdapter(jdbc), syncState, eventsOverlap = Duration.ofMinutes(2))
         upsert(1, "before")
         keycloak.users[id(1)] = "before"
         sync.catchUpOnce() // first poll sets the cursor

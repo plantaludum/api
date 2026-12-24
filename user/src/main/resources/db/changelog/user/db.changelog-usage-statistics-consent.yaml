@@ -1,0 +1,37 @@
+databaseChangeLog:
+  - changeSet:
+      id: usage-statistics-consent-1
+      author: celestin.besson
+      # UserProfileMigrationTest leaves this label out: its rollback counts changeSets from the end
+      # of the user changelog and targets user-profile-1..4.
+      labels: usage-statistics-consent
+      comment: >
+        Answer of an account to the usage statistics consent. Additive: a version of the API that
+        does not know the table ignores it, so the migration can run before or after the deployment.
+      changes:
+        - createTable:
+            tableName: usage_statistics_consent
+            columns:
+              - column:
+                  # Keycloak subject. No FK to user_profile: an answer can be recorded before the
+                  # profile of the account is.
+                  name: user_id
+                  type: VARCHAR(255)
+                  constraints:
+                    primaryKey: true
+                    nullable: false
+              - column:
+                  # No row means "not answered": the column never holds NULL.
+                  name: accepted
+                  type: BOOLEAN
+                  constraints:
+                    nullable: false
+              - column:
+                  name: answered_at
+                  type: TIMESTAMPTZ
+                  constraints:
+                    nullable: false
+      # The stored answers are lost: every account reads as "not answered" again.
+      rollback:
+        - sql:
+            sql: DROP TABLE IF EXISTS usage_statistics_consent;

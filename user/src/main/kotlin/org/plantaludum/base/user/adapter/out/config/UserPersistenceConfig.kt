@@ -5,6 +5,7 @@ import org.plantaludum.base.user.adapter.out.persistence.BlockRepository
 import org.plantaludum.base.user.adapter.out.persistence.FriendshipPersistenceAdapter
 import org.plantaludum.base.user.adapter.out.persistence.FriendshipRepository
 import org.plantaludum.base.user.adapter.out.persistence.ProfileSyncStateAdapter
+import org.plantaludum.base.user.adapter.out.persistence.UsageStatisticsConsentPersistenceAdapter
 import org.plantaludum.base.user.adapter.out.persistence.UserProfilePersistenceAdapter
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
@@ -34,4 +35,9 @@ internal class UserPersistenceConfig {
     @Bean
     fun profileSyncStateAdapter(jdbc: NamedParameterJdbcTemplate): ProfileSyncStateAdapter =
         ProfileSyncStateAdapter(jdbc)
+
+    @Bean
+    fun usageStatisticsConsentPersistenceAdapter(
+        jdbc: NamedParameterJdbcTemplate,
+    ): UsageStatisticsConsentPersistenceAdapter = UsageStatisticsConsentPersistenceAdapter(jdbc)
 }

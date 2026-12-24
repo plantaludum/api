@@ -360,6 +360,20 @@ This read never calls GBIF and never queues a fill.
 - Codes are matched to the stored ISO 639-3 codes, with equivalences for Norwegian
   (`nb`, `nn`, `no`), Chinese (`zh`, `cmn`, `yue`) and Malay (`ms`, `zsm`).
 
+## Usage statistics consent
+
+| Endpoint | Access | Behaviour |
+|---|---|---|
+| `GET /api/v1/usage-statistics-consent` | authenticated, no specific role | `200 UsageStatisticsConsentDtoOut`: `status` `ACCEPTED`, `REFUSED` or `NOT_ANSWERED`, and `answeredAt`, absent for `NOT_ANSWERED`; an account that never answered gets `200 NOT_ANSWERED`, never `404`; `401` with `WWW-Authenticate: Bearer` without a valid token |
+| `PUT /api/v1/usage-statistics-consent` | authenticated, no specific role | body `{"accepted": <boolean>}`; `200` with the stored answer and the time set by the server; idempotent, the same answer again only moves the time; `400 VALIDATION_ERROR` when `accepted` is missing or is not a JSON boolean, `400` when the body is missing or is not valid JSON, and the stored answer is then unchanged; `401` with `WWW-Authenticate: Bearer` without a valid token |
+
+Both concern the account of the token only: no parameter names another account. The resource is
+single, so it has no pagination and no order.
+
+The controller carries `@PreAuthorize("isAuthenticated()")` and not `HasRole.USER`: an account
+whose token has no role must still be able to read and record its answer. A token without the
+`USER` role therefore gets `200` here, where the other endpoints of the module answer `403`.
+
 ## Adding a new role
 
 1. Add the name to the `Role` enum in `user-api`.
@@ -379,4 +393,6 @@ of local data:
 - friendships and blocks (the `user-relationships` spec);
 - a copy of the Keycloak usernames, so that quizzes can be searched and shown by
   author, with the registration date of each account (the `user-profiles` spec
-  and `keycloak-profile-sync.md`).
+  and `keycloak-profile-sync.md`);
+- the answer of each account to the usage statistics consent (the
+  `usage-analytics` spec).

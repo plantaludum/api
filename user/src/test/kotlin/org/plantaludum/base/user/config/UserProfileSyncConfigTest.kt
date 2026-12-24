@@ -8,6 +8,7 @@ import assertk.assertions.isSameInstanceAs
 import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.Test
 import org.plantaludum.base.user.application.workflows.FakeSyncStatePort
+import org.plantaludum.base.user.application.workflows.FakeUsageStatisticsConsentPort
 import org.plantaludum.base.user.application.workflows.FakeUserProfilePort
 import org.plantaludum.base.user.application.workflows.SyncUserProfilesUseCase
 
@@ -22,7 +23,7 @@ class UserProfileSyncConfigTest {
     fun `an empty secret registers the no-op sync, which never reaches Keycloak`() = runBlocking {
         // Nothing listens on this port: any HTTP call would fail the test.
         val properties = ProfileSyncProperties(keycloak = ProfileSyncProperties.Keycloak(baseUrl = "http://127.0.0.1:1", clientSecret = ""))
-        val sync = config.syncUserProfiles(properties, FakeUserProfilePort(), FakeSyncStatePort(), noBuilder)
+        val sync = config.syncUserProfiles(properties, FakeUserProfilePort(), FakeUsageStatisticsConsentPort(), FakeSyncStatePort(), noBuilder)
         assertThat(sync).isSameInstanceAs(DisabledProfileSync)
         sync.catchUp()
         sync.reconcile()
@@ -31,7 +32,7 @@ class UserProfileSyncConfigTest {
     @Test
     fun `a configured secret activates the Keycloak catch-up`() {
         val properties = ProfileSyncProperties(keycloak = ProfileSyncProperties.Keycloak(clientSecret = "from-env"))
-        val sync = config.syncUserProfiles(properties, FakeUserProfilePort(), FakeSyncStatePort(), noBuilder)
+        val sync = config.syncUserProfiles(properties, FakeUserProfilePort(), FakeUsageStatisticsConsentPort(), FakeSyncStatePort(), noBuilder)
         assertThat(sync).isInstanceOf(SyncUserProfilesUseCase::class)
     }
 

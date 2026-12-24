@@ -14,6 +14,7 @@ import assertk.assertions.isTrue
 import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.Test
 import org.plantaludum.base.user.domain.ProfileSource
+import org.plantaludum.base.user.domain.UsageStatisticsConsent
 import java.time.Clock
 import java.time.Duration
 import java.time.Instant
@@ -35,9 +36,10 @@ class SyncUserProfilesUseCaseTest {
     private val clock = MutableClock(t0)
     private val directory = FakeKeycloakDirectory()
     private val profiles = FakeUserProfilePort()
+    private val consents = FakeUsageStatisticsConsentPort()
     private val state = FakeSyncStatePort()
     private val sync = SyncUserProfilesUseCase(
-        directory, profiles, state, eventsOverlap = Duration.ofMinutes(2), clock = clock, scanPageSize = 2,
+        directory, profiles, consents, state, eventsOverlap = Duration.ofMinutes(2), clock = clock, scanPageSize = 2,
     )
 
     @Test
@@ -192,6 +194,67 @@ class SyncUserProfilesUseCaseTest {
 
         assertThat(profiles.rows.size).isEqualTo(4) // 3 of 4 would go: over 50 %, nothing deleted
         assertThat(report.deletionSkipped).isTrue()
+    }
+
+    @Test
+    fun `the consent of an account deleted in the directory is removed with its profile`() = runBlocking {
+        profiles.rows[bob] = FakeUserProfilePort.Row("bob", ProfileSource.KEYCLOAK, t0)
+        profiles.rows[alice] = FakeUserProfilePort.Row("alice", ProfileSource.KEYCLOAK, t0)
+        directory.users[alice] = "alice"
+        consents.answers[bob] = UsageStatisticsConsent.Accepted(t0)
+        consents.answers[alice] = UsageStatisticsConsent.Refused(t0)
+        state.state = state.state.copy(eventsCursor = t0)
+        directory.delete(bob, t0.plusSeconds(1))
+        directory.touched += t0.plusSeconds(1) to alice
+        clock.now = t0.plusSeconds(15)
+
+        sync.catchUpOnce()
+
+        assertThat(consents.answers.keys).containsOnly(alice)
+    }
+
+    @Test
+    fun `the consent of a deleted account without a profile row is removed too`() = runBlocking {
+        consents.answers[bob] = UsageStatisticsConsent.Accepted(t0)
+        state.state = state.state.copy(eventsCursor = t0)
+        directory.delete(bob, t0.plusSeconds(1))
+        clock.now = t0.plusSeconds(15)
+
+        val report = (sync.catchUpOnce() as Either.Right).value
+
+        assertThat(consents.answers.containsKey(bob)).isFalse()
+        assertThat(report.deleted).isEqualTo(0)
+    }
+
+    @Test
+    fun `reconciliation removes the consent of the accounts it deletes, and of no other`() = runBlocking {
+        val gone = "eeeeeeee-0000-0000-0000-000000000005"
+        directory.users[alice] = "alice"
+        directory.users[bob] = "bob"
+        profiles.rows[alice] = FakeUserProfilePort.Row("alice", ProfileSource.JWT, t0)
+        profiles.rows[bob] = FakeUserProfilePort.Row("bob", ProfileSource.JWT, t0)
+        profiles.rows[gone] = FakeUserProfilePort.Row("gone", ProfileSource.JWT, t0)
+        consents.answers[alice] = UsageStatisticsConsent.Accepted(t0)
+        consents.answers[gone] = UsageStatisticsConsent.Accepted(t0)
+
+        sync.reconcileOnce()
+
+        assertThat(consents.answers.keys).containsOnly(alice)
+    }
+
+    @Test
+    fun `a guarded reconciliation keeps the consents`() = runBlocking {
+        directory.users[alice] = "alice"
+        profiles.rows[alice] = FakeUserProfilePort.Row("alice", ProfileSource.JWT, t0)
+        (1..3).forEach {
+            val id = "ffffffff-0000-0000-0000-00000000000$it"
+            profiles.rows[id] = FakeUserProfilePort.Row("u$it", ProfileSource.JWT, t0)
+            consents.answers[id] = UsageStatisticsConsent.Refused(t0)
+        }
+
+        sync.reconcileOnce()
+
+        assertThat(consents.answers.size).isEqualTo(3)
     }
 
     @Test

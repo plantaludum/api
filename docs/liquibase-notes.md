@@ -542,3 +542,27 @@ species, about 3 s for a first game.
 The changeSet has the label `game-photos`, which `ObservationMigrationTest` leaves out with
 `taxon-observations-enrichment`: its rollbacks count changeSets from the end of the changelog.
 After a migration that rewrites `observation`, run the `VACUUM` again.
+
+## Usage statistics consent: `usage-statistics-consent-1`
+
+Changelog `user/src/main/resources/db/changelog/user/db.changelog-usage-statistics-consent.yaml`,
+included last by `db.changelog-user.yaml`. One additive changeSet:
+`usage_statistics_consent (user_id VARCHAR(255) PK, accepted BOOLEAN, answered_at TIMESTAMPTZ)`,
+every column `NOT NULL`. An account without a row has not answered. The table has no foreign key
+to `user_profile`: an answer can be recorded before the profile of the account is.
+
+- **Compatibility with the deployed version**: a version of the API that does not know the table
+  ignores it. A version that knows it answers `500` on
+  `GET` and `PUT /api/v1/usage-statistics-consent` until the table exists, and its profile
+  catch-up fails (WARN, retried at the next poll) each time it meets a deleted account. Run
+  `mvn -N liquibase:update` first, then deploy.
+- **Rollback**: `DROP TABLE IF EXISTS usage_statistics_consent`. The stored answers are lost and
+  every account reads as not answered again. Roll back **after** the previous API is redeployed.
+- The changeSet has the label `usage-statistics-consent`. `UserProfileMigrationTest` leaves it out
+  because its `rollback(4)` counts changeSets from the end of the user changelog. On a real
+  database, a rollback of `user-profile-1..4` now takes `rollbackCount 5`.
+
+Verified on the dev database (2026-12-23): `mvn -N liquibase:update` → `Run: 1, Previously run: 41`;
+`mvn -N liquibase:rollback -Dliquibase.rollbackCount=1` drops the table; a second update creates
+it again. `UsageStatisticsConsentMigrationTest` covers the update, the rollback and the update
+again on a container of its own.

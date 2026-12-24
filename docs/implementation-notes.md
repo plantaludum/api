@@ -159,3 +159,14 @@ a note when the code it describes changes.
 - The draw has no GBIF port and no write port. A species whose photos are not stored yet has an empty list, and the quiz detail is what fills it.
 - The photos pinned by the author of a quiz have no priority in a game, unlike in the detail.
 - The id of a photo is the id of its observation: a draw gives one image per observation, the first displayable one by media id, as in the detail.
+
+## usage-analytics
+
+- An account without a row in `usage_statistics_consent` has not answered: the table never holds a "not answered" row, and `GET /api/v1/usage-statistics-consent` answers `200 NOT_ANSWERED` for it, not `404`.
+- The table has no foreign key to `user_profile`: an answer can be recorded before the profile of the account is, and a token whose profile was never stored can still record one.
+- The answer is removed where the profile is, in `SyncUserProfilesUseCase.removeAccountData`: when the directory no longer knows an account touched by an event, and for each profile row that a full reconciliation deletes. The catch-up removes the answer even when no profile row exists. A full reconciliation starts from the profile rows, so it does not find an answer whose account has no profile row.
+- A token of a deleted account that is still valid reads `NOT_ANSWERED` after the removal. Only a new `PUT` stores an answer again. The same request also brings the profile row back through the token path, so the next full reconciliation removes both.
+- `PUT` reads its body as a raw JSON object and checks that `accepted` is a JSON boolean. Binding the body to `RecordUsageStatisticsConsentDtoIn` would turn `"true"`, `1` or a missing property into a boolean. The DTO stays only to describe the body in the OpenAPI document.
+- `answered_at` is set from the server clock at each write and returned as PostgreSQL stores it, in microseconds, so that the answer of a `PUT` equals the answer of the next `GET`.
+- The endpoints, the port and the workflows live in `user`, not in `user-api`: no other module reads the answer.
+- The new code logs nothing. The answer is never a log field, and the error returned for a storage failure names the error class only, because the text of a database error can quote stored values.
