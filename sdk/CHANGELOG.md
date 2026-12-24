@@ -2,6 +2,21 @@
 
 Changes of the Plantaludum API Kotlin SDK, the latest version first.
 
+## Version 0.13.0 — status filter of the game history
+
+0.13.0 is **additive**: a 0.12.0 client keeps working against the 0.13.0 API.
+
+- `QuizGamesApi.getQuizGameHistory` (`GET /api/v1/quiz-games`) gains the optional `status`
+  parameter, typed `QuizGamesApi.StatusGetQuizGameHistory` (`COMPLETED`, `ABANDONED`). When set,
+  the page, `totalElements` and `totalPages` count only the games that ended in this status; it
+  combines with `quizId`. Without it, the answer is unchanged: completed and abandoned games.
+  `400` for any other value.
+- No model changes.
+
+0.13.0 is **not published, no tag, no GitHub release** (same decision as 0.12.0):
+`build.gradle.kts` keeps the published `0.5.0` coordinates and the consumer builds this
+source through `includeBuild("../api/sdk")`.
+
 ## Version 0.12.0 — own profile and play statistics
 
 0.12.0 is **additive**: a 0.11.0 client keeps working against the 0.12.0 API.

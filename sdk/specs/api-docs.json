@@ -299,7 +299,7 @@
           "quiz-games"
         ],
         "summary": "List played quiz games",
-        "description": "Returns a page of the authenticated user's games, completed and abandoned, the latest end time first, then by id. Each game carries the name and a photo of its quiz when the user can still read it.",
+        "description": "Returns a page of the authenticated user's games, completed and abandoned, the latest end time first, then by id. `status` restricts the page and its totals to the games that ended in one status, and combines with `quizId`. Each game carries the name and a photo of its quiz when the user can still read it.",
         "operationId": "getQuizGameHistory",
         "parameters": [
           {
@@ -309,6 +309,20 @@
             "required": false,
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "description": "When set, restrict the history to the games that ended in this status.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "description": "The terminal state a recorded quiz game ended in.",
+              "enum": [
+                "COMPLETED",
+                "ABANDONED"
+              ]
             }
           },
           {
@@ -344,6 +358,9 @@
                 }
               }
             }
+          },
+          "400": {
+            "description": "`status` is neither COMPLETED nor ABANDONED."
           }
         }
       },

@@ -57,16 +57,32 @@ open class QuizGamesApi : ApiClient {
         httpClient: HttpClient
     ): super(baseUrl = baseUrl, httpClient = httpClient)
 
+
+    /**
+     * enum for parameter status
+     */
+    @Serializable
+    enum class StatusGetQuizGameHistory(val value: kotlin.String) {
+        
+        @SerialName(value = "COMPLETED")
+        COMPLETED("COMPLETED"),
+        
+        @SerialName(value = "ABANDONED")
+        ABANDONED("ABANDONED"),
+        
+    }
+
     /**
      * List played quiz games
-     * Returns a page of the authenticated user&#39;s games, completed and abandoned, the latest end time first, then by id. Each game carries the name and a photo of its quiz when the user can still read it.
+     * Returns a page of the authenticated user&#39;s games, completed and abandoned, the latest end time first, then by id. &#x60;status&#x60; restricts the page and its totals to the games that ended in one status, and combines with &#x60;quizId&#x60;. Each game carries the name and a photo of its quiz when the user can still read it.
      * @param quizId When set, restrict the history to this quiz. (optional)
+     * @param status When set, restrict the history to the games that ended in this status. (optional)
      * @param page Zero-based page index. (optional, default to 0)
      * @param size Page size, clamped to 1..100. (optional, default to 20)
      * @return UserQuizGameHistoryPageDtoOut
      */
     @Suppress("UNCHECKED_CAST")
-    open suspend fun getQuizGameHistory(quizId: kotlin.String? = null, page: kotlin.Int? = 0, size: kotlin.Int? = 20): HttpResponse<UserQuizGameHistoryPageDtoOut> {
+    open suspend fun getQuizGameHistory(quizId: kotlin.String? = null, status: StatusGetQuizGameHistory? = null, page: kotlin.Int? = 0, size: kotlin.Int? = 20): HttpResponse<UserQuizGameHistoryPageDtoOut> {
 
         val localVariableAuthNames = listOf<String>()
 
@@ -75,6 +91,7 @@ open class QuizGamesApi : ApiClient {
 
         val localVariableQuery = mutableMapOf<String, List<String>>()
         quizId?.apply { localVariableQuery["quizId"] = listOf("$quizId") }
+        status?.apply { localVariableQuery["status"] = listOf("${ status.value }") }
         page?.apply { localVariableQuery["page"] = listOf("$page") }
         size?.apply { localVariableQuery["size"] = listOf("$size") }
         val localVariableHeaders = mutableMapOf<String, String>()
