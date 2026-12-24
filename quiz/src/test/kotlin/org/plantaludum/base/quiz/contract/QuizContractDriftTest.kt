@@ -152,12 +152,21 @@ class QuizContractDriftTest {
     }
 
     @Test
-    fun `the detail exposes no source url and no author or recipient id`() {
+    fun `the detail exposes no source url and no recipient id`() {
         assertThat(properties("SpeciesObservationDtoOut").containsKey("sourceUrl")).isFalse()
         assertThat(properties("SpeciesImageDtoOut").containsKey("sourceUrl")).isFalse()
-        assertThat(properties("QuizDetailDtoOut").containsKey("author")).isFalse()
         assertThat(properties("QuizDetailDtoOut").containsKey("assignedTo")).isFalse()
         assertThat(properties("SpeciesObservationDtoOut").containsKey("countryCode")).isEqualTo(true)
+    }
+
+    @Test
+    fun `QuizDetailDtoOut exposes an optional authorId string`() {
+        @Suppress("UNCHECKED_CAST")
+        val authorId = properties("QuizDetailDtoOut")["authorId"] as Map<String, Any?>
+        assertThat(authorId["type"]).isEqualTo("string")
+        // Additive contract: never required, so a payload without it stays valid.
+        val required = (schema("QuizDetailDtoOut")["required"] as List<*>?).orEmpty()
+        assertThat(required.contains("authorId")).isFalse()
     }
 
     @Test

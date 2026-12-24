@@ -101,13 +101,17 @@ a note when the code it describes changes.
 - An author lookup failure is handled differently on purpose: it fails a search by name, but only leaves authorName null when names are attached to results.
 - A row of user_profile has two dates. created_at is the time of the first write of the row, from a token or from Keycloak, and no later write changes it. registered_at is the createdTimestamp of the Keycloak account: only the catch-up and the reconciliation write it, the token path and the seeders never do. The member-since date is registered_at, or created_at while registered_at is null.
 - registered_at is written by its own UPDATE after the conditional upsert, because the upsert is skipped when the username is unchanged or when the stored value is fresher, and the date must be written in both cases. A write without a date never erases a stored one.
-- GET /api/v1/user-profiles/me goes through the GetOwnUserProfile port of the user module, not through UserProfileApi: no other module can read a profile with its dates.
+- GET /api/v1/user-profiles/me and GET /api/v1/user-profiles/{id} go through the GetOwnUserProfile and GetUserProfile ports of the user module, not through UserProfileApi: no other module needs a profile with its dates.
+- GET /api/v1/user-profiles/{id} is public and answers UserProfileDtoOut, a type of its own although it has the fields of OwnUserProfileDtoOut: a field added to the own profile must not become public.
+- An id that is not a valid account id (the UserId rule) answers 404 USER_PROFILE_NOT_FOUND without a query, like an unknown id: a 400 would tell the caller nothing more. The message does not quote the id.
+- The literal path /user-profiles/me wins over the /{id} template in Spring MVC, and SecurityConfig lists the /me rule before the public /* rule. "me" is shorter than a valid account id, so /{id} can never serve it.
 - The token is recorded before the controller runs, so the first request of a new user already finds its row. memberSince is null only when that recording failed.
 
 ## user-session
 
 - The API converter reads email, email_verified, preferred_username, given_name and family_name as mandatory claims: a valid token that lacks one fails the request instead of giving an anonymous or partial user, so every Keycloak client used with the API needs the profile and email scopes.
 - A permitAll rule does not make a bad token harmless: a request with an expired or invalid bearer token gets 401 even on the public feed, search and detail, so a client must omit the header to browse anonymously.
+- GET /api/v1/user-profiles/{id} and GET /api/v1/quiz-statistics/{userId} are public and answer the same content to every caller: unlike the quiz routes, a token extends nothing. Their patterns in SecurityConfig are one segment wide (`/*`), so GET /api/v1/quiz-statistics keeps its role, and GET /api/v1/user-profiles/me is kept authenticated by a rule listed before the public one.
 - Roles have no hierarchy: ADMIN does not imply USER, so an administrator account also needs the USER realm role to like, play or create quizzes.
 
 ## user-relationships
@@ -132,6 +136,10 @@ a note when the code it describes changes.
 - The current week follows the clock of the server, and the day of a game follows the finishedAt sent by the client: a game sent with a wrong end time counts on a wrong day.
 - The message of INVALID_TIME_ZONE does not quote the value received, because it is free text from the request.
 - The statistics go through the GetUserQuizStatistics port of the quiz module, not through quiz-api: no other module reads them.
+- GET /api/v1/quiz-statistics/{userId} is public and goes through the GetPublicUserQuizStatistics port, which first asks UserProfileApi.getUsernames for the id and answers 404 USER_PROFILE_NOT_FOUND when it is absent. This check is what keeps the games of a deleted account unreadable: quiz_game rows outlive the account, so without it the route would answer for any string. An id that is not a valid account id has no profile and gets the same 404.
+- The public statistics are a path of their own, not a userId parameter on GET /api/v1/quiz-statistics: that route requires the USER role, and a route that is public or not depending on a parameter cannot be written in SecurityConfig, so the rule would move into the controller. The public operation is in PublicUserQuizStatisticsController because UserQuizStatisticsController carries the role on the whole class.
+- USER_PROFILE_NOT_FOUND is declared twice, in user and in quiz, with the same code, so that a caller handles one code for a missing account. The profile check and the statistics read are two reads without a transaction: an account deleted between them is answered once with its figures.
+- The profile is checked before the time zone, so an unknown user with an unknown timeZone answers 404, not 400.
 - GET /api/v1/quiz-games accepts an optional `status` parameter, `COMPLETED` or `ABANDONED`, typed with `GameStatusDto`. Any other value fails the binding of the parameter and answers 400 before the use case runs, so the body is the default error of the framework, not an `ApplicationError`. `IN_PROGRESS` is refused the same way: a game in progress is never recorded.
 - The status is one more condition (`AND status = :status`) on the page query and on the count query of `UserQuizGamePersistenceAdapter.findPage`, so the totals count the games of that status only. `idx_quiz_game_history (user_id, finished_at DESC, id)` still serves the read: the status is filtered on the rows of one user, already in order. The index does not hold the status, so do not expect an index-only scan.
 

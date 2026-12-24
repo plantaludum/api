@@ -4,12 +4,19 @@ import arrow.core.Either
 import io.swagger.v3.oas.annotations.media.Schema
 import org.plantaludum.common.application.error.ApplicationError
 import org.plantaludum.common.application.error.InfrastructureApplicationError
+import org.plantaludum.common.application.error.NotFoundApplicationError
 import org.plantaludum.common.application.error.ValidationApplicationError
 import org.plantaludum.common.usecase.Query
 import java.time.LocalDate
 
 /** [timeZone] is the raw value of the request; `null` stands for UTC. */
 data class GetUserQuizStatisticsQuery(val userId: String, val timeZone: String? = null) : Query
+
+/**
+ * The statistics of [userId] for any caller. Unlike [GetUserQuizStatisticsQuery], the id comes
+ * from the request and may name an account that does not exist. [timeZone] follows the same rule.
+ */
+data class GetPublicUserQuizStatisticsQuery(val userId: String, val timeZone: String? = null) : Query
 
 @Schema(description = "The play statistics of a user.")
 data class UserQuizStatisticsDtoOut(
@@ -47,9 +54,26 @@ data class UserQuizStatisticsLookupFailedError(override val message: String) :
 }
 
 /**
+ * No profile is recorded for the user. The code is the one the `user` module answers for a
+ * profile that does not exist, so that a caller handles one code for a missing account.
+ */
+data class UserProfileNotFoundError(override val message: String) : UserQuizStatisticsError, NotFoundApplicationError {
+    override val code = "USER_PROFILE_NOT_FOUND"
+    override val metadata: Map<String, String> = emptyMap()
+}
+
+/**
  * Incoming port of the play statistics. It lives in the `quiz` module, not in `quiz-api`, because
  * no other module reads the statistics of a user.
  */
 fun interface GetUserQuizStatistics {
     suspend fun execute(query: GetUserQuizStatisticsQuery): Either<ApplicationError, UserQuizStatisticsDtoOut>
+}
+
+/**
+ * Incoming port of the public play statistics of a user. It answers only for a user who has a
+ * recorded profile.
+ */
+fun interface GetPublicUserQuizStatistics {
+    suspend fun execute(query: GetPublicUserQuizStatisticsQuery): Either<ApplicationError, UserQuizStatisticsDtoOut>
 }

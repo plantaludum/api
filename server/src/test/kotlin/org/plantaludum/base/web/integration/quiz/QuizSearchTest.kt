@@ -82,4 +82,42 @@ class QuizSearchTest : BaseWebTest() {
     fun `the quiz search varies by language`() {
         get("/api/v1/quizzes/search").then().statusCode(200).extract().response().assertVariesByLanguage()
     }
+
+    private fun subject(name: String) = "search-$name-0001"
+
+    private fun user(name: String) = tokenFor("token-search-$name", subject = subject(name), roles = listOf("USER"))
+
+    /**
+     * The public quizzes of an author are this search. `visibility=GLOBAL` is what keeps the
+     * other quizzes out for the callers who may otherwise read them: a friend and the author.
+     */
+    @Test
+    fun `the GLOBAL community quizzes of an author are the same for an anonymous caller, a friend and the author`() {
+        val author = user("public-author")
+        val friend = user("public-friend")
+        val global = (1..3).map { createQuiz(author, "Public quizzes global $it") }.toSet()
+        createQuiz(author, "Public quizzes private 1", visibility = "PRIVATE")
+        createQuiz(author, "Public quizzes private 2", visibility = "PRIVATE")
+        createQuiz(author, "Public quizzes unlisted", visibility = "UNLISTED")
+        createQuiz(author, "Public quizzes friend", visibility = "FRIEND")
+        // A GLOBAL quiz of another author must not be counted.
+        createQuiz(friend, "Public quizzes of the friend")
+        val requestId = post("/api/v1/friend-requests", mapOf("targetUserId" to subject("public-friend")), author)
+            .then().statusCode(201).extract().jsonPath().getString("id")
+        post("/api/v1/friend-requests/$requestId/response", mapOf("accept" to true), friend).then().statusCode(200)
+
+        val path = "/api/v1/quizzes/search?author=${subject("public-author")}&visibility=GLOBAL&type=USER_REGISTERED"
+        listOf(null, friend, author).forEach { token ->
+            val response = get(path, token).then().statusCode(200).extract().jsonPath()
+
+            assertThat(response.getList<String>("items.id").toSet()).isEqualTo(global)
+            assertThat(response.getLong("totalElements")).isEqualTo(3L)
+            assertThat(response.getList<String>("items.visibility").toSet()).isEqualTo(setOf("GLOBAL"))
+        }
+
+        // Without the visibility filter the friend and the author do read more, which is why the
+        // filter is part of the guarantee.
+        val unfiltered = "/api/v1/quizzes/search?author=${subject("public-author")}&type=USER_REGISTERED"
+        assertThat(get(unfiltered, friend).then().statusCode(200).extract().jsonPath().getLong("totalElements")).isEqualTo(4L)
+    }
 }

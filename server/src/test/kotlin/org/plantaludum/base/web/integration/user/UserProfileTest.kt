@@ -3,6 +3,7 @@ package org.plantaludum.base.web.integration.user
 import assertk.assertThat
 import assertk.assertions.isBetween
 import assertk.assertions.isEqualTo
+import assertk.assertions.isNotNull
 import org.junit.jupiter.api.Test
 import org.plantaludum.base.test.BaseWebTest
 import org.springframework.beans.factory.annotation.Autowired
@@ -49,5 +50,94 @@ class UserProfileTest : BaseWebTest() {
 
         assertThat(response.getString("username")).isEqualTo("instelce")
         assertThat(response.getString("memberSince")).isEqualTo("2026-03-14T09:30:00Z")
+    }
+
+    /** Records the account of [subject] through an authenticated request, then sets its registration date. */
+    private fun recordedUser(subject: String, username: String, registeredAt: String? = null): String {
+        val token = tokenFor("token-$subject", subject = subject, username = username)
+        get("/api/v1/user-profiles/me", token).then().statusCode(200)
+        registeredAt?.let {
+            jdbc.update(
+                "UPDATE user_profile SET registered_at = ? WHERE id = ?",
+                LocalDateTime.ofInstant(Instant.parse(it), ZoneOffset.UTC),
+                subject,
+            )
+        }
+        return token
+    }
+
+    @Test
+    fun `an anonymous caller reads the public profile of a user with exactly three fields`() {
+        recordedUser("public-profile-subject-1", "flora_montana", registeredAt = "2024-03-14T09:30:00Z")
+
+        val response = get("/api/v1/user-profiles/public-profile-subject-1")
+            .then().statusCode(200).extract().jsonPath()
+
+        assertThat(response.getMap<String, Any?>("")).isEqualTo(
+            mapOf(
+                "id" to "public-profile-subject-1",
+                "username" to "flora_montana",
+                "memberSince" to "2024-03-14T09:30:00Z",
+            ),
+        )
+    }
+
+    @Test
+    fun `a signed-in caller reads the public profile of another user`() {
+        recordedUser("public-profile-subject-2", "flora_alpina", registeredAt = "2024-03-14T09:30:00Z")
+        val reader = recordedUser("public-profile-reader-1", "instelce")
+
+        val response = get("/api/v1/user-profiles/public-profile-subject-2", reader)
+            .then().statusCode(200).extract().jsonPath()
+
+        assertThat(response.getMap<String, Any?>("").keys).isEqualTo(setOf("id", "username", "memberSince"))
+        assertThat(response.getString("username")).isEqualTo("flora_alpina")
+    }
+
+    @Test
+    fun `a caller reads their own id as a public profile`() {
+        val owner = recordedUser("public-profile-owner-1", "instelce")
+
+        val response = get("/api/v1/user-profiles/public-profile-owner-1", owner)
+            .then().statusCode(200).extract().jsonPath()
+
+        assertThat(response.getMap<String, Any?>("").keys).isEqualTo(setOf("id", "username", "memberSince"))
+        assertThat(response.getString("id")).isEqualTo("public-profile-owner-1")
+        assertThat(response.getString("username")).isEqualTo("instelce")
+        assertThat(response.getString("memberSince")).isNotNull()
+    }
+
+    @Test
+    fun `an id that no account has is not found`() {
+        get("/api/v1/user-profiles/public-profile-nobody-1")
+            .then().statusCode(404)
+            .extract().jsonPath().let { assertThat(it.getString("code")).isEqualTo("USER_PROFILE_NOT_FOUND") }
+    }
+
+    @Test
+    fun `a deleted account is not found`() {
+        recordedUser("public-profile-deleted-1", "gone")
+        get("/api/v1/user-profiles/public-profile-deleted-1").then().statusCode(200)
+        jdbc.update("DELETE FROM user_profile WHERE id = ?", "public-profile-deleted-1")
+
+        get("/api/v1/user-profiles/public-profile-deleted-1")
+            .then().statusCode(404)
+            .extract().jsonPath().let { assertThat(it.getString("code")).isEqualTo("USER_PROFILE_NOT_FOUND") }
+    }
+
+    @Test
+    fun `an id that is not a valid account id is not found`() {
+        get("/api/v1/user-profiles/a b")
+            .then().statusCode(404)
+            .extract().jsonPath().let { assertThat(it.getString("code")).isEqualTo("USER_PROFILE_NOT_FOUND") }
+    }
+
+    @Test
+    fun `an invalid token is refused on the public profile`() {
+        recordedUser("public-profile-subject-3", "flora_nivalis")
+
+        get("/api/v1/user-profiles/public-profile-subject-3", "not-a-registered-token")
+            .then()
+            .statusCode(401)
     }
 }

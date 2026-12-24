@@ -20,7 +20,10 @@ import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.RequestParam
 import org.springframework.web.bind.annotation.RestController
 
-@Tag(name = "quiz-statistics", description = "The authenticated user's play statistics.")
+@Tag(
+    name = "quiz-statistics",
+    description = "Play statistics: those of the authenticated user, and the public ones of any user.",
+)
 @RestController
 @PreAuthorize(HasRole.USER)
 class UserQuizStatisticsController(

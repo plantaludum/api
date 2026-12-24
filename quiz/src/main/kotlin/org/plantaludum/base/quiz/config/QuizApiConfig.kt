@@ -22,7 +22,9 @@ import org.plantaludum.base.quiz.application.port.out.progression.FindUserQuizPr
 import org.plantaludum.base.quiz.application.port.out.QuizEventPort
 import org.plantaludum.base.quiz.application.port.out.game.ReadUserQuizStatisticsPort
 import org.plantaludum.base.quiz.application.port.out.game.RecordUserQuizGamePort
+import org.plantaludum.base.quiz.application.port.`in`.GetPublicUserQuizStatistics
 import org.plantaludum.base.quiz.application.port.`in`.GetUserQuizStatistics
+import org.plantaludum.base.quiz.application.workflows.game.GetPublicUserQuizStatisticsUseCase
 import org.plantaludum.base.quiz.application.workflows.game.GetUserQuizStatisticsUseCase
 import org.plantaludum.base.quiz.application.port.out.like.UserQuizLikeEventPort
 import org.plantaludum.base.quiz.application.workflows.CreateQuizUseCase
@@ -120,6 +122,13 @@ class QuizApiConfig {
   @Bean
   internal fun getUserQuizStatistics(readUserQuizStatisticsPort: ReadUserQuizStatisticsPort): GetUserQuizStatistics =
     GetUserQuizStatisticsUseCase(readUserQuizStatisticsPort)
+
+  @Bean
+  internal fun getPublicUserQuizStatistics(
+    userProfileApi: UserProfileApi,
+    getUserQuizStatistics: GetUserQuizStatistics,
+  ): GetPublicUserQuizStatistics =
+    GetPublicUserQuizStatisticsUseCase(userProfileApi, getUserQuizStatistics)
 
   @Bean
   internal fun quizProgressionApiRegistration(

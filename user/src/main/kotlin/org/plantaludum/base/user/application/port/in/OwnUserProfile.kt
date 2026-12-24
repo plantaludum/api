@@ -29,8 +29,9 @@ data class OwnUserProfileDtoOut(
 )
 
 /**
- * Incoming port of the own-profile read. It lives in the `user` module, not in `user-api`, so that
- * no other module can read a profile with its dates: a profile is served to its owner only.
+ * Incoming port of the own-profile read. It lives in the `user` module, not in `user-api`,
+ * because no other module needs a profile with its dates. Unlike [GetUserProfile], it answers
+ * for the caller only and never with a not-found error.
  */
 fun interface GetOwnUserProfile {
     suspend fun execute(query: GetOwnUserProfileQuery): Either<ApplicationError, OwnUserProfileDtoOut>

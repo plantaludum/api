@@ -57,6 +57,16 @@ class SecurityConfig(
         // limited per client address by RandomImagesRateLimitFilter. Must precede the /api/** rule
         // (matched top-down).
         .requestMatchers(HttpMethod.GET, "/api/v1/observations/random-images").permitAll()
+        // Public profile of a user: the id, the username and the member-since date of an account,
+        // the same for every caller. The literal /me path is the profile of the caller and needs a
+        // token, so its rule comes first (matched top-down).
+        .requestMatchers(HttpMethod.GET, "/api/v1/user-profiles/me").authenticated()
+        .requestMatchers(HttpMethod.GET, "/api/v1/user-profiles/*").permitAll()
+        // Public play statistics of a user: the use case answers only for a user with a recorded
+        // profile, and the same content to every caller. The pattern needs a user id segment, so
+        // GET /api/v1/quiz-statistics, the statistics of the caller, stays behind the /api/** rule
+        // and its USER role.
+        .requestMatchers(HttpMethod.GET, "/api/v1/quiz-statistics/*").permitAll()
         .requestMatchers("/api/**").authenticated()
         .requestMatchers("/error").permitAll() // required for proper error reporting back to client
         .requestMatchers("/actuator/**").permitAll()

@@ -158,7 +158,7 @@ data class QuizTaxonDtoOut(
 )
 @Schema(
     description = "The detail of a quiz: its species with names and up to three " +
-        "observations each. No author or recipient id is exposed.",
+        "observations each. No recipient id is exposed.",
 )
 data class QuizDetailDtoOut(
     @get:Schema(description = "Unique quiz id.", example = "8a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d")
@@ -178,6 +178,13 @@ data class QuizDetailDtoOut(
     val createdAt: LocalDateTime,
     @get:Schema(description = "Species of the quiz, in the quiz order.")
     val species: List<QuizDetailSpeciesDtoOut>,
+    @get:Schema(
+        description = "Id of the author of a USER_REGISTERED quiz, set even when the username of the author " +
+            "is unknown; always null for EDITORIAL and SYSTEM_GENERATED quizzes.",
+        nullable = true,
+        example = "3f8b1c2d-1e2a-4c3b-9d4e-5f6a7b8c9d0e",
+    )
+    val authorId: String? = null,
 )
 
 @Schema(description = "One species of a quiz detail.")

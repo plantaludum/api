@@ -1,13 +1,20 @@
 package org.plantaludum.base.user.application.workflows
 
 import arrow.core.Either
+import arrow.core.flatMap
+import arrow.core.raise.either
+import org.plantaludum.base.user.UserId
 import org.plantaludum.base.user.application.port.`in`.FindUserIdsByNameQuery
 import org.plantaludum.base.user.application.port.`in`.GetOwnUserProfile
 import org.plantaludum.base.user.application.port.`in`.GetOwnUserProfileQuery
+import org.plantaludum.base.user.application.port.`in`.GetUserProfile
+import org.plantaludum.base.user.application.port.`in`.GetUserProfileQuery
 import org.plantaludum.base.user.application.port.`in`.GetUsernamesQuery
 import org.plantaludum.base.user.application.port.`in`.OwnUserProfileDtoOut
 import org.plantaludum.base.user.application.port.`in`.UserIdsFoundEvent
+import org.plantaludum.base.user.application.port.`in`.UserProfileDtoOut
 import org.plantaludum.base.user.application.port.`in`.UserProfileLookupFailedError
+import org.plantaludum.base.user.application.port.`in`.UserProfileNotFoundError
 import org.plantaludum.base.user.application.port.`in`.UsernamesRetrievedEvent
 import org.plantaludum.base.user.application.port.out.UserProfilePort
 import org.plantaludum.common.application.error.ApplicationError
@@ -54,4 +61,24 @@ internal class GetOwnUserProfileUseCase(private val userProfilePort: UserProfile
                 )
             }
             .mapLeft { UserProfileLookupFailedError("Own profile lookup failed: ${it.message}") }
+}
+
+/**
+ * The public profile of any account, read from the mirror. An id that is not a valid account id
+ * answers not found without a query: no account can have it, and a distinct answer would tell a
+ * caller nothing more.
+ */
+internal class GetUserProfileUseCase(private val userProfilePort: UserProfilePort) : GetUserProfile {
+    override suspend fun execute(query: GetUserProfileQuery): Either<ApplicationError, UserProfileDtoOut> {
+        if (either { UserId.of(query.userId) }.isLeft()) return Either.Left(notFound())
+        return userProfilePort.findRecorded(query.userId)
+            .mapLeft { UserProfileLookupFailedError("Profile lookup failed: ${it.message}") }
+            .flatMap { recorded ->
+                recorded?.let { Either.Right(UserProfileDtoOut(it.id, it.username, it.memberSince)) }
+                    ?: Either.Left(notFound())
+            }
+    }
+
+    // The message does not quote the id, because it is free text from the request.
+    private fun notFound() = UserProfileNotFoundError("No profile is recorded for this user.")
 }

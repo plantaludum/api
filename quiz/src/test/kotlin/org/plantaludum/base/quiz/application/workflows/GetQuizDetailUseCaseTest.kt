@@ -31,6 +31,7 @@ import org.plantaludum.base.quiz.domain.EditorialQuiz
 import org.plantaludum.base.quiz.domain.Quiz
 import org.plantaludum.base.quiz.domain.QuizSpecies
 import org.plantaludum.base.quiz.domain.QuizVisibility
+import org.plantaludum.base.quiz.domain.SystemGeneratedQuiz
 import org.plantaludum.base.quiz.domain.UserRegisteredQuiz
 import org.plantaludum.base.taxon.application.port.`in`.ClassificationDtoOut
 import org.plantaludum.base.taxon.application.port.`in`.GetTaxaWithIdsQuery
@@ -132,6 +133,11 @@ class GetQuizDetailUseCaseTest {
     EditorialQuiz.of(QuizId.generate(), "Officiel".toNonEmptyString(), UserId.of("editor-0001"), species.map { QuizSpecies.of("$it", emptyList()) }, now, now)
   }.getOrNull()!!
 
+  private fun systemGenerated(): Quiz = either<ValidationErrors, Quiz> {
+    val now = LocalDateTime.now()
+    SystemGeneratedQuiz.of(QuizId.generate(), "Révision".toNonEmptyString(), UserId.of(DETAIL_AUTHOR), species.map { QuizSpecies.of("$it", emptyList()) }, now, now)
+  }.getOrNull()!!
+
   private fun detail(
     quiz: Quiz?,
     callerId: String? = null,
@@ -213,5 +219,23 @@ class GetQuizDetailUseCaseTest {
     assertThat((detail(editorial(), userProfileApi = profiles) as Either.Right).value.detail.authorName).isNull()
     assertThat(profiles.lookups).isEqualTo(1)
     assertThat((detail(registered(), userProfileApi = DetailUserProfileApi(failing = true)) as Either.Right).value.detail.authorName).isNull()
+  }
+
+  @Test
+  fun `a community quiz carries the id of its author, with or without a known author name`() {
+    val named = (detail(registered()) as Either.Right).value.detail
+    assertThat(named.authorId).isEqualTo(DETAIL_AUTHOR)
+    assertThat(named.authorName).isEqualTo("name-of-$DETAIL_AUTHOR")
+
+    val unnamed = (detail(registered(), userProfileApi = DetailUserProfileApi(failing = true)) as Either.Right).value.detail
+    assertThat(unnamed.authorId).isEqualTo(DETAIL_AUTHOR)
+    assertThat(unnamed.authorName).isNull()
+  }
+
+  @Test
+  fun `an official quiz and a system-generated quiz carry no author id`() {
+    assertThat((detail(editorial()) as Either.Right).value.detail.authorId).isNull()
+    // The recipient of a system-generated quiz is the only caller who may read it.
+    assertThat((detail(systemGenerated(), callerId = DETAIL_AUTHOR) as Either.Right).value.detail.authorId).isNull()
   }
 }

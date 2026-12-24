@@ -48,6 +48,30 @@ role, default-role composite and mapper.
 they must match the Keycloak realm role names exactly, since step 4 does an
 exact-name lookup.
 
+## Public routes
+
+Every `/api/**` route needs a valid token, except the routes that
+`SecurityConfig` lists one by one with `permitAll`:
+
+| Route | Section |
+|---|---|
+| `GET /api/v1/quizzes/search` | [Quiz favorites (likes)](#quiz-favorites-likes), [Creating a quiz](#creating-a-quiz) |
+| `GET /api/v1/quizzes/{id}/detail` | [Quiz detail and single-quiz reads](#quiz-detail-and-single-quiz-reads) |
+| `POST /api/v1/quizzes/{id}/game-photos` | [Photos of a game](#photos-of-a-game) |
+| `GET /api/v1/feed` | the `quiz-feed` spec |
+| `GET /api/v1/observations/random-images` | [Random photos](#random-photos) |
+| `GET /api/v1/user-profiles/{id}` | [Profiles](#profiles) |
+| `GET /api/v1/quiz-statistics/{userId}` | [Recording and reading games](#recording-and-reading-games) |
+
+`GET /api/v1/user-profiles/me` and `GET /api/v1/quiz-statistics` are not public:
+the first has a rule of its own before the public `/user-profiles/*` rule, and
+the second has no user id segment, so the public pattern does not match it.
+`/api/test/**` is also open: no controller of the application serves it, only
+a probe that exists in the test sources.
+
+A public route does not accept a bad token: a request with an expired or invalid
+bearer token answers `401`.
+
 ## Protecting an endpoint
 
 Two layers, from broad to specific:
@@ -92,20 +116,25 @@ fun getUserInfo(@CurrentUser user: AuthenticatedUser) = user
 around Spring Security's `@AuthenticationPrincipal`; the principal is
 already the `AuthenticatedUser` built in step 4 above.
 
-## Own profile
+## Profiles
 
 | Endpoint | Access | Notes |
 |---|---|---|
 | `GET /api/v1/user-profiles/me` | any authenticated caller, whatever their roles | `200` with `id`, `username` and `memberSince`; a single object, no pagination; `401` without a valid token; `500 USER_PROFILE_LOOKUP_FAILED` when the profile cannot be read |
+| `GET /api/v1/user-profiles/{id}` | public: anonymous and authenticated callers, whatever their roles | `200` with `id`, `username` and `memberSince` of the account, and nothing else; a single object, no pagination; the same content for every caller; `404 USER_PROFILE_NOT_FOUND` for an id that no account has, a deleted account or an id that is not a valid account id; `401` with an invalid token; `500 USER_PROFILE_LOOKUP_FAILED` when the profile cannot be read |
 
-The profile is always the one of the token subject: no path or parameter names
-another user, and no endpoint returns the profile of another user.
+`/me` is always the profile of the token subject. `/{id}` is the public profile
+of any account: the username and the member-since date of an account are
+readable by anyone who holds its id. No endpoint returns the email, the given
+name, the family name or the roles of another user.
 
 `memberSince` is an instant in UTC: the registration date of the account in
 Keycloak when it is known, otherwise the time the API first recorded the
 account. It is `null` only when no profile is stored for the caller, which
 happens when the recording of the token failed. The answer then carries the
 username of the token.
+On `/{id}` it is never `null`, because the answer is built from a stored
+profile.
 
 ## Quiz favorites (likes)
 
@@ -238,8 +267,12 @@ served, including among the seen ones.
 | `GET /api/v1/quiz-games?quizId=&status=&page=&size=` | role `USER` | the caller's games only, completed and abandoned, the latest end time first then by id; `status` (`COMPLETED` or `ABANDONED`) restricts the page and its totals to one status and combines with `quizId`; `size` 20 by default, 100 at most; `400` for any other `status`; `500` when friends cannot be resolved; `401` without a token, `403` without the `USER` role |
 | `GET /api/v1/quiz-progression?quizId=` | role `USER` | the caller's progression: one entry per quiz with a completed game |
 | `GET /api/v1/quiz-statistics?timeZone=` | role `USER` | the caller's statistics only: `completedGameCount` and the seven days of the current week, from Monday to Sunday; a single object, no pagination; `400 INVALID_TIME_ZONE` for an unknown `timeZone`; `401` without a token, `403` without the `USER` role; `500 QUIZ_STATISTICS_LOOKUP_FAILED` when the games cannot be read |
+| `GET /api/v1/quiz-statistics/{userId}?timeZone=` | public: anonymous and authenticated callers, whatever their roles | the statistics of any user who has a recorded profile, with the content and the week rules of the caller's statistics; no game, no quiz and no mistake; a single object, no pagination; the same content for every caller; `400 INVALID_TIME_ZONE` for an unknown `timeZone`; `404 USER_PROFILE_NOT_FOUND` for an id that no account has, a deleted account or an id that is not a valid account id; `401` with an invalid token; `500` when the profile (`USER_PROFILE_LOOKUP_FAILED`) or the games (`QUIZ_STATISTICS_LOOKUP_FAILED`) cannot be read |
 
-The user is always the token subject; no body or parameter names another user.
+On the `USER` routes the user is always the token subject; no body or parameter
+names another user. The only play records readable for another user are their
+public statistics, on a path of its own: the game history and the progression of
+a user stay private.
 
 **Recording.** The checks run in this order: the quiz exists (`404`), the
 content is valid (`400`), then the id. The quiz read rule is not applied: a game

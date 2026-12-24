@@ -5,6 +5,7 @@ import org.plantaludum.base.observation.application.port.`in`.TaxonObservationsD
 import org.plantaludum.base.quiz.application.port.`in`.QuizDetailDtoOut
 import org.plantaludum.base.quiz.application.port.`in`.QuizDetailSpeciesDtoOut
 import org.plantaludum.base.quiz.application.port.`in`.QuizDtoOut
+import org.plantaludum.base.quiz.application.port.`in`.QuizType
 import org.plantaludum.base.taxon.application.port.`in`.TaxonDtoOut
 
 /** A species without an observations entry (failed or skipped lookup) is UNAVAILABLE and empty. */
@@ -30,4 +31,6 @@ internal fun QuizDtoOut.toDetailDtoOut(
       observations = served?.observations.orEmpty(),
     )
   },
+  // The editorial author is an internal account, so only a community quiz names its author.
+  authorId = author.takeIf { type == QuizType.USER_REGISTERED },
 )

@@ -19,10 +19,12 @@ import org.plantaludum.base.user.application.port.out.FriendshipEventPort
 import org.plantaludum.base.user.application.port.out.UserProfilePort
 import org.plantaludum.base.user.application.port.`in`.FindUserIdsByNameQuery
 import org.plantaludum.base.user.application.port.`in`.GetOwnUserProfile
+import org.plantaludum.base.user.application.port.`in`.GetUserProfile
 import org.plantaludum.base.user.application.port.`in`.GetUsernamesQuery
 import org.plantaludum.base.user.application.port.`in`.UserProfileApi
 import org.plantaludum.base.user.application.workflows.FindUserIdsByNameUseCase
 import org.plantaludum.base.user.application.workflows.GetOwnUserProfileUseCase
+import org.plantaludum.base.user.application.workflows.GetUserProfileUseCase
 import org.plantaludum.base.user.application.workflows.GetUsernamesUseCase
 import org.plantaludum.base.user.application.workflows.AreFriendsUseCase
 import org.plantaludum.base.user.application.workflows.BlockUserUseCase
@@ -103,6 +105,10 @@ class UserApiConfig {
     @Bean
     internal fun getOwnUserProfile(userProfilePort: UserProfilePort): GetOwnUserProfile =
         GetOwnUserProfileUseCase(userProfilePort)
+
+    @Bean
+    internal fun getUserProfile(userProfilePort: UserProfilePort): GetUserProfile =
+        GetUserProfileUseCase(userProfilePort)
 
     @Bean
     internal fun userProfileApiRegistration(
