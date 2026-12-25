@@ -12,6 +12,7 @@ import io.ktor.serialization.kotlinx.json.json
 import kotlinx.serialization.json.Json
 import org.plantaludum.api.sdk.api.BlocksApi
 import org.plantaludum.api.sdk.api.FeedApi
+import org.plantaludum.api.sdk.api.FeedbackApi
 import org.plantaludum.api.sdk.api.FriendshipsApi
 import org.plantaludum.api.sdk.api.ObservationsApi
 import org.plantaludum.api.sdk.api.QuizGamesApi
@@ -126,6 +127,9 @@ open class PlantaludumClient(
 
     /** Content discovery feed (`/api/v1/feed`). */
     val feed: FeedApi by lazy { FeedApi(root, httpClient) }
+
+    /** Feedback about the software (`/api/v1/feedback`). */
+    val feedback: FeedbackApi by lazy { FeedbackApi(root, httpClient) }
 
     /** Usage statistics consent of the account (`/api/v1/usage-statistics-consent`). */
     val usageStatisticsConsent: UsageStatisticsConsentApi by lazy { UsageStatisticsConsentApi(root, httpClient) }

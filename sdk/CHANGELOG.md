@@ -2,6 +2,24 @@
 
 Changes of the Plantaludum API Kotlin SDK, the latest version first.
 
+## Version 0.18.0 — feedback
+
+0.18.0 is **additive**: a 0.17.0 client keeps working against the 0.18.0 API.
+
+- New `FeedbackApi.submitFeedback(SubmitFeedbackDtoIn)` (`POST /api/v1/feedback`), exposed as
+  `PlantaludumClient.feedback`. It answers `202` without a body once the feedback is stored; the
+  feedback is forwarded to the issue tracker of the project later, and cannot be read back.
+- Public: no token is needed, and a caller with a valid token is accepted whatever its roles. An
+  invalid or expired token answers `401`. With a token and `contactAllowed = true`, the email of
+  the token is kept with the feedback; the account is never kept. Without a token, `true` is
+  handled as `false`.
+- Every field of `SubmitFeedbackDtoIn` is required. `type`, `platform` and `environment` are
+  enums; `message` is 10 to 2000 characters and every other text 1 to 100, once trimmed.
+  `400 VALIDATION_ERROR` names every refused field.
+- Limited to 5 requests per hour, per account with a token and per client address otherwise:
+  `429 TOO_MANY_REQUESTS` with a `Retry-After` header in seconds. A refused request counts.
+- Not idempotent: the same body sent twice is two feedbacks. No pagination and no order.
+
 ## Version 0.17.0 — avatar of an account
 
 0.17.0 is **additive**: a 0.16.0 client keeps working against the 0.17.0 API.
