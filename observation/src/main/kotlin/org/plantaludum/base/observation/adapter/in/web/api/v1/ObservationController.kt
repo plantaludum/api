@@ -11,6 +11,8 @@ import io.swagger.v3.oas.annotations.tags.Tag
 import org.plantaludum.base.observation.adapter.`in`.web.V1ObservationPaths
 import org.plantaludum.base.observation.application.port.`in`.DEFAULT_RANDOM_IMAGES
 import org.plantaludum.base.observation.application.port.`in`.GetImagesForTaxonQuery
+import org.plantaludum.base.observation.application.port.`in`.GetPhotoSourcesPort
+import org.plantaludum.base.observation.application.port.`in`.GetPhotoSourcesQuery
 import org.plantaludum.base.observation.application.port.`in`.GetRandomImagesPort
 import org.plantaludum.base.observation.application.port.`in`.GetRandomImagesQuery
 import org.plantaludum.base.observation.application.port.`in`.MAX_RANDOM_IMAGES
@@ -20,6 +22,7 @@ import org.plantaludum.base.observation.application.port.`in`.MAX_PREVIEW_TAXA
 import org.plantaludum.base.observation.application.port.`in`.IngestObservationsDtoOut
 import org.plantaludum.base.observation.application.port.`in`.MediaDtoOut
 import org.plantaludum.base.observation.application.port.`in`.ObservationApi
+import org.plantaludum.base.observation.application.port.`in`.PhotoSourcePageDtoOut
 import org.plantaludum.base.observation.application.port.`in`.RefreshTaxonMediaCommand
 import org.plantaludum.base.observation.application.port.`in`.TaxonPreviewDtoOut
 import org.plantaludum.base.user.application.port.`in`.HasRole
@@ -27,6 +30,9 @@ import org.plantaludum.common.application.error.ApplicationError
 import org.plantaludum.common.application.error.AuthorizationApplicationError
 import org.plantaludum.common.application.error.ConflictApplicationError
 import org.plantaludum.common.application.error.NotFoundApplicationError
+import org.plantaludum.common.application.pagination.DEFAULT_PAGE_SIZE
+import org.plantaludum.common.application.pagination.MAX_PAGE_SIZE
+import org.plantaludum.common.application.pagination.PageQuery
 import org.plantaludum.common.application.error.ValidationApplicationError
 import org.springframework.http.HttpStatus
 import org.springframework.http.ResponseEntity
@@ -43,6 +49,7 @@ class ObservationController internal constructor(
   private val observationApi: ObservationApi,
   private val getTaxaPreviewsPort: GetTaxaPreviewsPort,
   private val getRandomImagesPort: GetRandomImagesPort,
+  private val getPhotoSourcesPort: GetPhotoSourcesPort,
 ) {
 
   @Operation(
@@ -78,6 +85,39 @@ class ObservationController internal constructor(
   ): ResponseEntity<*> =
     getRandomImagesPort.getRandomImages(GetRandomImagesQuery(limit))
       .fold({ it.toErrorResponse() }, { ResponseEntity.ok(it.images) })
+
+  @Operation(
+    operationId = "getPhotoSources",
+    summary = "List the GBIF datasets of the displayable photos",
+    description = "The GBIF datasets that at least one stored displayable photo comes from, so that they can be " +
+      "cited. A dataset that has not been read from GBIF yet is listed with its key and its GBIF address only. " +
+      "The list follows the stored photos with a delay of up to one hour. Paginated with `page` and `size`; a " +
+      "value out of range is brought back into range, so no parameter value is refused, and a page after the " +
+      "last one is empty. Default order: title without regard to case, then dataset key, the datasets without a " +
+      "title last. It reads stored data only and never calls GBIF. Public: no token is needed, and the content " +
+      "is the same with one. Rate limited per client address.",
+  )
+  @ApiResponse(
+    responseCode = "200",
+    description = "One page of sources, possibly empty.",
+    content = [Content(schema = Schema(implementation = PhotoSourcePageDtoOut::class))],
+  )
+  @ApiResponse(
+    responseCode = "429",
+    description = "Too many requests from this client address (TOO_MANY_REQUESTS). The `Retry-After` " +
+      "header gives the seconds to wait.",
+    headers = [Header(name = "Retry-After", description = "Seconds to wait before the next request.", schema = Schema(type = "integer"))],
+    content = [Content(schema = Schema(implementation = ApplicationError::class))],
+  )
+  @GetMapping(V1ObservationPaths.GET_PHOTO_SOURCES)
+  suspend fun getPhotoSources(
+    @Parameter(description = "Zero-based page index; a negative value is read as 0.", example = "0")
+    @RequestParam(defaultValue = "0") page: Int,
+    @Parameter(description = "Page size, 1 to $MAX_PAGE_SIZE; a value out of range is brought back into it.", example = "20")
+    @RequestParam(defaultValue = "$DEFAULT_PAGE_SIZE") size: Int,
+  ): ResponseEntity<*> =
+    getPhotoSourcesPort.getPhotoSources(GetPhotoSourcesQuery(PageQuery(page, size)))
+      .fold({ it.toErrorResponse() }, { ResponseEntity.ok(it.sources) })
 
   @Operation(
     operationId = "getTaxaPreviews",

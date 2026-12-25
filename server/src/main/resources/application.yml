@@ -35,6 +35,15 @@ spring:
           issuer-uri: http://localhost:8095/realms/plantaludum
 
 observation:
+  # Background job `gbif-dataset-metadata`: it reads from the GBIF registry what GBIF publishes
+  # about each stored dataset, and marks the datasets that have a displayable photo. A dataset
+  # read completely is read again after refresh-period, the others after retry-delay.
+  dataset-metadata:
+    enabled: ${DATASET_METADATA_ENABLED:true}
+    period: PT30M
+    batch-size: 50
+    refresh-period: P30D
+    retry-delay: PT1H
   taxon-observations-enrichment:
     enabled: ${TAXON_OBSERVATIONS_ENRICHMENT_ENABLED:false}
     observation-threshold: 100
@@ -92,6 +101,12 @@ plantaludum:
   # server.forward-headers-strategy, or every client shares the address of the proxy.
   rate-limit:
     random-images:
+      requests: 30
+      period: PT1M
+      max-clients: 100000
+      idle-expiry: PT10M
+    # Counted apart from random-images: a client over one limit is still served by the other route.
+    photo-sources:
       requests: 30
       period: PT1M
       max-clients: 100000

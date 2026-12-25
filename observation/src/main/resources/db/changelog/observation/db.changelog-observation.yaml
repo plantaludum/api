@@ -602,3 +602,40 @@ databaseChangeLog:
       rollback:
         - sql:
             sql: SELECT 1;
+
+  # What GBIF publishes about each dataset, kept so that the datasets of the served photos can be
+  # credited. `license` holds the text GBIF gives. `metadata_next_read_at` is null until the first
+  # reading. `has_displayable_photo` is recomputed by the `gbif-dataset-metadata` job, so a listing
+  # of the datasets to credit never scans `observation`.
+  # Compatibility: additive. The deployed version writes `dataset_key` only, and the new columns
+  # are nullable or have a default.
+  # Rollback: drops the columns. The stored dataset information is lost and is read from GBIF
+  # again after the next update.
+  - changeSet:
+      id: observation-13-dataset-information
+      author: plantaludum
+      labels: dataset-information
+      changes:
+        - sql:
+            sql: |
+              ALTER TABLE gbif_observation_dataset
+                ADD COLUMN title text,
+                ADD COLUMN doi text,
+                ADD COLUMN publisher_name text,
+                ADD COLUMN license text,
+                ADD COLUMN citation text,
+                ADD COLUMN metadata_read_at timestamptz,
+                ADD COLUMN metadata_next_read_at timestamptz,
+                ADD COLUMN has_displayable_photo boolean NOT NULL DEFAULT false;
+      rollback:
+        - sql:
+            sql: |
+              ALTER TABLE gbif_observation_dataset
+                DROP COLUMN has_displayable_photo,
+                DROP COLUMN metadata_next_read_at,
+                DROP COLUMN metadata_read_at,
+                DROP COLUMN citation,
+                DROP COLUMN license,
+                DROP COLUMN publisher_name,
+                DROP COLUMN doi,
+                DROP COLUMN title;

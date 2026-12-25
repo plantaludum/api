@@ -35,11 +35,12 @@ class RandomImagesControllerTest {
 
     private val randomImages = RecordingRandomImages()
 
-    // The two other ports are not reached by this route.
+    // The other ports are not reached by this route.
     private val controller = ObservationController(
         observationApi = unused(),
         getTaxaPreviewsPort = unused(),
         getRandomImagesPort = randomImages,
+        getPhotoSourcesPort = unused(),
     )
 
     private inline fun <reified T : Any> unused(): T =

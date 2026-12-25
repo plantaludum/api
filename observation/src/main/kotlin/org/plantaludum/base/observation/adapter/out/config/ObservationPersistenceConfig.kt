@@ -1,5 +1,6 @@
 package org.plantaludum.base.observation.adapter.out.config
 
+import org.plantaludum.base.observation.adapter.out.persistence.DatasetInformationPersistenceAdapter
 import org.plantaludum.base.observation.adapter.out.persistence.MediaRefreshStateAdapter
 import org.plantaludum.base.observation.adapter.out.persistence.ObservationPersistenceAdapter
 import org.plantaludum.base.observation.adapter.out.persistence.ObservationRepository
@@ -31,5 +32,9 @@ internal class ObservationPersistenceConfig {
   @Bean
   internal fun randomPhotosPersistenceAdapter(jdbcClient: JdbcClient): RandomPhotosPersistenceAdapter =
     RandomPhotosPersistenceAdapter(jdbcClient)
+
+  @Bean
+  internal fun datasetInformationPersistenceAdapter(jdbcClient: JdbcClient): DatasetInformationPersistenceAdapter =
+    DatasetInformationPersistenceAdapter(jdbcClient)
 
 }

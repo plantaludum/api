@@ -31,6 +31,9 @@ observation:
   enrichment:
     search:
       enabled: false
+  # The dataset job reads the GBIF registry. A test of the job turns it on itself and stubs GBIF.
+  dataset-metadata:
+    enabled: false
 
 # No test exports telemetry: a test that checks the export turns it on itself and points it at
 # its own receiver. This file replaces the shipped application.yml on the test classpath, so the

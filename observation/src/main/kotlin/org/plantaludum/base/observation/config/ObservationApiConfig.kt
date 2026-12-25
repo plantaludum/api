@@ -27,9 +27,12 @@ import org.plantaludum.base.observation.application.workflows.GetSearchPreviewsU
 import org.plantaludum.base.observation.application.workflows.GetTaxaPreviewsUseCase
 import org.plantaludum.base.observation.application.workflows.IngestObservationsForTaxonUseCase
 import org.plantaludum.base.observation.application.workflows.RefreshTaxonMediaUseCase
+import org.plantaludum.base.observation.application.port.`in`.GetPhotoSourcesPort
 import org.plantaludum.base.observation.application.port.`in`.GetRandomImagesPort
+import org.plantaludum.base.observation.application.port.out.FindPhotoSourcesPort
 import org.plantaludum.base.observation.application.port.out.FindRandomPhotosPort
 import org.plantaludum.base.observation.application.service.RandomPhotoPool
+import org.plantaludum.base.observation.application.workflows.GetPhotoSourcesUseCase
 import org.plantaludum.base.observation.application.workflows.GetRandomImagesUseCase
 import org.plantaludum.common.context.ModuleApiRegistration
 import org.plantaludum.common.context.ModuleApiRegistry
@@ -112,6 +115,10 @@ class ObservationApiConfig {
   @Bean
   internal fun getRandomImagesPort(randomPhotoPool: RandomPhotoPool): GetRandomImagesPort =
     GetRandomImagesUseCase(randomPhotoPool)
+
+  @Bean
+  internal fun getPhotoSourcesPort(findPhotoSourcesPort: FindPhotoSourcesPort): GetPhotoSourcesPort =
+    GetPhotoSourcesUseCase(findPhotoSourcesPort)
 
   @Bean
   internal fun getTaxaPreviewsPort(

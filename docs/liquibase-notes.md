@@ -628,3 +628,34 @@ Verified on the dev database (2026-12-25): `mvn -N liquibase:update` → `Run: 1
 `mvn -N liquibase:rollback -Dliquibase.rollbackCount=1` drops the column; a second update adds it
 again. `QuizLanguageMigrationTest` covers the update, the rollback and the update again on a
 container of its own.
+
+## Dataset information: `observation-13-dataset-information`
+
+One additive changeSet on the dataset dictionary `gbif_observation_dataset`, which held `id` and
+`dataset_key` only:
+
+| Column | Type | Note |
+|---|---|---|
+| `title`, `doi`, `publisher_name`, `citation` | `text` | null until GBIF gives them |
+| `license` | `text` | the text GBIF gives, usually a Creative Commons address |
+| `metadata_read_at` | `timestamptz` | last complete reading; null before the first one |
+| `metadata_next_read_at` | `timestamptz` | null for a dataset never read, which makes it due |
+| `has_displayable_photo` | `boolean` not null, default `false` | recomputed by the `gbif-dataset-metadata` job |
+
+No index is added: the table holds one row per dataset, a few hundred at most.
+
+- **Compatibility with the deployed version**: a version of the API that does not know the columns
+  keeps inserting `dataset_key` alone, and the new columns take null or their default. A version
+  that knows them fails its `gbif-dataset-metadata` pass (WARN, retried at the next pass) and
+  answers `500` on `GET /api/v1/observations/photo-sources` until the columns exist.
+- **Deployment order**: run `mvn -N liquibase:update` first, then deploy.
+- **Rollback**: drops the eight columns. The dictionary and `observation.dataset_id` are untouched.
+  The dataset information is lost and is read from GBIF again after the next update. Roll back
+  **after** the previous API is redeployed.
+- The changeSet has the label `dataset-information`, which `ObservationMigrationTest` leaves out
+  because its rollbacks count changeSets from the end of the changelog.
+
+Verified on the dev database (2026-12-25): `mvn -N liquibase:update` → `Run: 1, Previously run: 45`;
+`mvn -N liquibase:rollback -Dliquibase.rollbackCount=1` drops the columns; a second update adds
+them again. `DatasetInformationMigrationTest` covers the update, the rollback and the update again
+on a container of its own.

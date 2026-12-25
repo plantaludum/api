@@ -60,6 +60,7 @@ Every `/api/**` route needs a valid token, except the routes that
 | `POST /api/v1/quizzes/{id}/game-photos` | [Photos of a game](#photos-of-a-game) |
 | `GET /api/v1/feed` | [Feed](#feed) |
 | `GET /api/v1/observations/random-images` | [Random photos](#random-photos) |
+| `GET /api/v1/observations/photo-sources` | [Photo sources](#photo-sources) |
 | `GET /api/v1/user-profiles/{id}` | [Profiles](#profiles) |
 | `GET /api/v1/user-profiles/{id}/avatar` | [Profiles](#profiles) |
 | `GET /api/v1/quiz-statistics/{userId}` | [Recording and reading games](#recording-and-reading-games) |
@@ -92,6 +93,7 @@ Three layers:
   - `GET /api/v1/quizzes/{id}/detail`
   - `POST /api/v1/quizzes/{id}/game-photos`
   - `GET /api/v1/observations/random-images`
+  - `GET /api/v1/observations/photo-sources`
 
   A token sent to a public route is still checked: an invalid one answers `401`.
 - **A specific role**: add a method-level check. Two equivalent ways to
@@ -343,13 +345,47 @@ it never asks GBIF and never queues a fetch, so a public caller cannot spend the
 The draw comes from a pool of candidates that each server instance rebuilds at most once an
 hour.
 
-**Rate limit.** `RandomImagesRateLimitFilter` accepts 30 requests per minute per client
+**Rate limit.** A `ClientAddressRateLimitFilter` accepts 30 requests per minute per client
 address (`plantaludum.rate-limit.random-images.requests` and `.period`), with or without a
 token: it runs before Spring Security. Over the limit, it answers `429` with `Retry-After`
-(seconds) and the usual error body with the code `TOO_MANY_REQUESTS`. No other route is
-limited. The buckets live in the memory of each server instance, so several instances each
-apply their own limit. The client address is `request.remoteAddr`: behind a reverse proxy,
-set `server.forward-headers-strategy`, or every client shares the address of the proxy.
+(seconds) and the usual error body with the code `TOO_MANY_REQUESTS`. This limit counts the
+requests of this route only. The buckets live in the memory of each server instance, so
+several instances each apply their own limit. The client address is `request.remoteAddr`:
+behind a reverse proxy, set `server.forward-headers-strategy`, or every client shares the
+address of the proxy.
+
+## Photo sources
+
+| Endpoint | Access | Notes |
+|---|---|---|
+| `GET /api/v1/observations/photo-sources?page=&size=` | **public** (`permitAll` in `SecurityConfig`, for `GET` on this exact path), rate limited per client address | `200 PhotoSourcePageDtoOut`: one page of the GBIF datasets that at least one stored displayable photo comes from; `429 TOO_MANY_REQUESTS` with `Retry-After` over the rate limit. No `400`: `page` and `size` are brought back into range |
+
+The route needs no token, and answers the same content with one. A token, when sent, is
+checked like on any route, so an invalid one answers `401`. No other path under
+`/api/v1/observations/` is public apart from the random photos.
+
+**Content.** Each source carries `datasetKey` and `url`, and, once the dataset has been read
+from GBIF, `title`, `publisher`, `doi`, `licenseType` and `citation`. A field that GBIF does
+not give is left out of the JSON. `licenseType` uses the codes of a photo licence (`CC0`,
+`CC_BY`, `CC_BY_NC`, `CC_BY_SA`, `CC_BY_NC_SA`) and is left out for any other licence. `url`
+is `https://doi.org/<doi>`, or `https://www.gbif.org/dataset/<datasetKey>` without a DOI. A
+dataset is listed only while one of its stored photos is displayable; the list follows the
+stored photos with a delay of up to one hour.
+
+**Pagination and order.** `page` starts at 0 and `size` is 20 by default, 100 at most. A
+negative `page` is read as 0 and a `size` outside 1 to 100 is brought back into this range.
+The answer carries `items`, `page`, `size`, `totalElements` and `totalPages`; a page after
+the last one has no item and the real total. Sources are ordered by title without regard to
+case, then by dataset key, with the sources without a title last.
+
+The route reads the dataset table only: it never asks GBIF, so a public caller cannot spend
+the GBIF quota and the route answers while GBIF is down.
+
+**Rate limit.** A second `ClientAddressRateLimitFilter` accepts 30 requests per minute per
+client address (`plantaludum.rate-limit.photo-sources.requests` and `.period`), with or
+without a token, with the same `429` answer and the same limits as the one of the random
+photos. Its buckets are its own: a client over this limit is still served the random photos,
+and the reverse.
 
 ## Searching taxa
 

@@ -94,8 +94,8 @@ The dashboard has one row per kind of measurement:
   is a `failure`: it is an `Either.Left`.
 - A **job pass** is one turn of a background loop. `worked="false"` marks a pass that found
   nothing to do. The job names are `taxon-observations-enrichment.<lane>`,
-  `quiz-enrichment-delivery`, `feedback-forwarding`, `media-fill`, `profile-sync.catch-up` and
-  `profile-sync.reconciliation`.
+  `quiz-enrichment-delivery`, `feedback-forwarding`, `media-fill`, `gbif-dataset-metadata`,
+  `profile-sync.catch-up` and `profile-sync.reconciliation`.
 - For **outbound calls**, `client_name="gbif"` is the GBIF API. Keycloak appears under its host
   name.
 

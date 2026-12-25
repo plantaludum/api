@@ -8,4 +8,5 @@ internal object V1ObservationPaths {
   const val GET_TAXA_PREVIEWS = "$V1/observations/taxa/previews"
   const val INGEST_OBSERVATIONS = "$V1/observations/taxa/{taxonId}/ingest"
   const val GET_RANDOM_IMAGES = "$V1/observations/random-images"
+  const val GET_PHOTO_SOURCES = "$V1/observations/photo-sources"
 }

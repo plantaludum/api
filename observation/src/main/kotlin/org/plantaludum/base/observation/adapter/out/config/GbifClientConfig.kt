@@ -2,6 +2,7 @@ package org.plantaludum.base.observation.adapter.out.config
 
 import io.ktor.client.plugins.HttpTimeout
 import org.plantaludum.base.observation.adapter.out.gbif.GbifCallObservation
+import org.plantaludum.base.observation.adapter.out.gbif.GbifDatasetRegistryAdapter
 import org.plantaludum.base.observation.adapter.out.gbif.GbifOccurrenceClientAdapter
 import org.plantaludum.gbif.sdk.GbifClient
 import org.springframework.beans.factory.annotation.Qualifier
@@ -50,6 +51,10 @@ class GbifClientConfig {
     @Qualifier("gbifClient") gbifClient: GbifClient,
     properties: GbifClientProperties,
   ): GbifOccurrenceClientAdapter = GbifOccurrenceClientAdapter(gbifClient, properties.checklistKey, properties.baseUrl)
+
+  @Bean
+  internal fun gbifDatasetRegistryAdapter(@Qualifier("gbifClient") gbifClient: GbifClient): GbifDatasetRegistryAdapter =
+    GbifDatasetRegistryAdapter(gbifClient)
 }
 
 /** GBIF dataset key of the Catalogue of Life checklist. */

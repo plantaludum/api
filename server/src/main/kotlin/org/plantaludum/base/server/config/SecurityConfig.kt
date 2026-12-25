@@ -58,9 +58,13 @@ class SecurityConfig(
         // it's safe unauthenticated. Must precede the /api/** rule (matched top-down).
         .requestMatchers(HttpMethod.GET, "/api/v1/feed").permitAll()
         // Public random photos: the route reads stored photos only, never GBIF, and is rate
-        // limited per client address by RandomImagesRateLimitFilter. Must precede the /api/** rule
-        // (matched top-down).
+        // limited per client address by a ClientAddressRateLimitFilter. Must precede the /api/**
+        // rule (matched top-down).
         .requestMatchers(HttpMethod.GET, "/api/v1/observations/random-images").permitAll()
+        // Public photo sources: the route lists the datasets to cite from stored data only, never
+        // GBIF, the same for every caller, and has its own rate limit per client address. GET on
+        // the exact path only. Must precede the /api/** rule (matched top-down).
+        .requestMatchers(HttpMethod.GET, "/api/v1/observations/photo-sources").permitAll()
         // Public profile of a user: the id, the username and the member-since date of an account,
         // the same for every caller. The literal /me path is the profile of the caller and needs a
         // token, so its rule comes first (matched top-down).
