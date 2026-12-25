@@ -94,7 +94,7 @@ The dashboard has one row per kind of measurement:
   is a `failure`: it is an `Either.Left`.
 - A **job pass** is one turn of a background loop. `worked="false"` marks a pass that found
   nothing to do. The job names are `taxon-observations-enrichment.<lane>`,
-  `quiz-enrichment-delivery`, `media-fill`, `profile-sync.catch-up` and
+  `quiz-enrichment-delivery`, `feedback-forwarding`, `media-fill`, `profile-sync.catch-up` and
   `profile-sync.reconciliation`.
 - For **outbound calls**, `client_name="gbif"` is the GBIF API. Keycloak appears under its host
   name.
@@ -243,7 +243,7 @@ may hold an identifier or a free text value.
 | Export properties | `server/src/main/resources/application.yml`, `application-cli.yml`, `logback-spring.xml` |
 | Placement rules (ArchUnit) | `common` test sources, `ObservabilityRules` |
 
-The placement rules, checked by the `DependencyRuleTests` of `common`, `server` and the five
+The placement rules, checked by the `DependencyRuleTests` of `common`, `server` and the six
 implementation modules (not of the `*-api` contract modules):
 
 - OpenTelemetry classes are used only in `server`.

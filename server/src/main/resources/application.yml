@@ -96,6 +96,13 @@ plantaludum:
       period: PT1M
       max-clients: 100000
       idle-expiry: PT10M
+    # Per account for a caller with a token, per client address otherwise. idle-expiry must stay
+    # longer than period, or an idle caller gets a full allowance again before its period is over.
+    feedback:
+      requests: 5
+      period: PT1H
+      max-clients: 100000
+      idle-expiry: PT2H
   # Export of logs and metrics to an OpenTelemetry Collector (docs/observability.md). Off unless
   # OBSERVABILITY_EXPORT_ENABLED is true in the environment or in the git-ignored .env. The
   # `management` block below reads these two values; change the export there, not here.
@@ -103,6 +110,21 @@ plantaludum:
     export:
       enabled: ${OBSERVABILITY_EXPORT_ENABLED:false}
       collector-url: ${OTEL_COLLECTOR_URL:http://localhost:4318}
+  # Forwarding of the feedbacks to Linear as issues (docs/implementation-notes.md, app-feedback).
+  # While one of these values is empty, feedbacks are stored and not forwarded (startup WARN). The
+  # values come from the environment or the git-ignored .env, never from a committed file.
+  feedback:
+    linear:
+      client-id: ${LINEAR_FEEDBACK_CLIENT_ID:}
+      client-secret: ${LINEAR_FEEDBACK_CLIENT_SECRET:}
+      team-id: ${LINEAR_FEEDBACK_TEAM_ID:}
+      project-id: ${LINEAR_FEEDBACK_PROJECT_ID:}
+      triage-state-id: ${LINEAR_FEEDBACK_TRIAGE_STATE_ID:}
+      label-ids:
+        improvement: ${LINEAR_FEEDBACK_LABEL_IMPROVEMENT_ID:}
+        idea: ${LINEAR_FEEDBACK_LABEL_IDEA_ID:}
+        bug: ${LINEAR_FEEDBACK_LABEL_BUG_ID:}
+        other: ${LINEAR_FEEDBACK_LABEL_OTHER_ID:}
   user:
     profile-sync:
       enabled: true

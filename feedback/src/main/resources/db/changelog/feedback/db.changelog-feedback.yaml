@@ -1,0 +1,47 @@
+databaseChangeLog:
+  - changeSet:
+      id: feedback-1
+      author: celestin.besson
+      comment: >
+        Feedbacks received and waiting to be forwarded to the issue tracker. Additive: a version of
+        the API that does not know the table ignores it, so the migration can run before or after
+        the deployment.
+      changes:
+        # feedback_forwarded_is_erased: the issue tracker is the record of a forwarded feedback, so
+        # its text, its device information and the email of its author must not stay here.
+        # feedback_due serves the claim of the next feedback to forward, which reads pending rows only.
+        - sql:
+            sql: |
+              CREATE TABLE feedback (
+                id varchar(255) PRIMARY KEY,
+                type varchar(32) NOT NULL,
+                status varchar(16) NOT NULL CHECK (status IN ('pending', 'forwarded', 'rejected')),
+                message text,
+                contact_email varchar(320),
+                app_version varchar(100),
+                platform varchar(100),
+                os_version varchar(100),
+                device_model varchar(100),
+                language varchar(100),
+                environment varchar(100),
+                created_at timestamptz NOT NULL,
+                forwarded_at timestamptz,
+                tracker_issue_id varchar(64),
+                attempts integer NOT NULL DEFAULT 0 CHECK (attempts >= 0),
+                next_attempt_at timestamptz NOT NULL,
+                lease_token uuid,
+                lease_until timestamptz,
+                CONSTRAINT feedback_lease_whole CHECK ((lease_token IS NULL) = (lease_until IS NULL)),
+                CONSTRAINT feedback_forwarded_is_erased CHECK (
+                  status <> 'forwarded' OR (
+                    message IS NULL AND contact_email IS NULL AND app_version IS NULL
+                    AND platform IS NULL AND os_version IS NULL AND device_model IS NULL
+                    AND language IS NULL AND environment IS NULL
+                  )
+                )
+              );
+              CREATE INDEX feedback_due ON feedback (next_attempt_at, id) WHERE status = 'pending';
+      # The feedbacks not forwarded yet are lost, with the trace of the forwarded ones.
+      rollback:
+        - sql:
+            sql: DROP TABLE IF EXISTS feedback;

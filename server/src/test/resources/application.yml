@@ -39,6 +39,25 @@ plantaludum:
   user:
     avatar:
       enabled: false
+  # Every test client has the address 127.0.0.1, so the shipped limit would refuse the anonymous
+  # requests of the test classes that share a context. The test of the limit sets its own.
+  rate-limit:
+    feedback:
+      requests: 100000
+  # No test may reach Linear: with empty values no forwarding exists. A test that checks the
+  # forwarding fills them and points base-url at its own server.
+  feedback:
+    linear:
+      client-id: ""
+      client-secret: ""
+      team-id: ""
+      project-id: ""
+      triage-state-id: ""
+      label-ids:
+        improvement: ""
+        idea: ""
+        bug: ""
+        other: ""
 
 management:
   otlp:

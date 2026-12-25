@@ -63,6 +63,8 @@ Every `/api/**` route needs a valid token, except the routes that
 | `GET /api/v1/user-profiles/{id}` | [Profiles](#profiles) |
 | `GET /api/v1/user-profiles/{id}/avatar` | [Profiles](#profiles) |
 | `GET /api/v1/quiz-statistics/{userId}` | [Recording and reading games](#recording-and-reading-games) |
+| `POST /api/v1/feedback` | [Feedback](#feedback) |
+| `GET /api/v1/status` | [Status](#status) |
 
 `GET /api/v1/user-profiles/me` and `GET /api/v1/quiz-statistics` are not public:
 the first has a rule of its own before the public `/user-profiles/*` rule, and
@@ -444,6 +446,30 @@ parameter, has no pagination and no order, and calls no other service: it answer
 the authentication server is down. It needs no token. A token, when sent, is checked
 like on any route, so an expired or malformed one answers `401`. Only `GET` is public: another
 method on the path falls under the `/api/**` rule. The route is not rate limited: the reused result bounds its cost.
+
+## Feedback
+
+| Endpoint | Access | Behaviour |
+|---|---|---|
+| `POST /api/v1/feedback` | **public** (`permitAll` in `SecurityConfig`, for `POST` on this exact path): open to anonymous callers and to every authenticated caller, whatever its roles | body `SubmitFeedbackDtoIn`, every field required; `202` without a body once the feedback is stored; `400 VALIDATION_ERROR` naming every refused field when a field is missing or outside the allowed values, `400` when the body is missing or is not a JSON object, and nothing is then stored; `401` with an invalid or expired token; `429 TOO_MANY_REQUESTS` with `Retry-After` over the limit |
+
+The route only writes: no route reads a feedback back, and the answer is the same for every
+caller. It has no pagination and no order. It is not idempotent: the same body sent twice is two
+feedbacks.
+
+A token changes two things only. The rate limit is counted per account instead of per client
+address, and the email of the token is kept with the feedback when `contactAllowed` is true. The
+account id, the username and the roles are never kept. `contactAllowed: true` without a token is
+handled as `false`, not refused.
+
+`FeedbackRateLimitFilter` (`server/ratelimit`) allows 5 requests per hour
+(`plantaludum.rate-limit.feedback`), per account for a caller with a valid token and per client
+address otherwise. It runs inside the security chain, after the bearer token is authenticated,
+which is how it knows the account. A request counts whether its content is accepted or refused.
+A request with an invalid token is answered `401` before the filter and does not count. As for
+the [random photos](#random-photos), the buckets are per server instance, and behind a reverse
+proxy every anonymous caller shares the address of the proxy unless
+`server.forward-headers-strategy` is set.
 
 ## Adding a new role
 

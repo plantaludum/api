@@ -1,5 +1,6 @@
 package org.plantaludum.base.server.config
 
+import org.plantaludum.base.server.ratelimit.FeedbackRateLimitProperties
 import org.plantaludum.base.server.ratelimit.RandomImagesRateLimitFilter
 import org.plantaludum.base.server.ratelimit.RandomImagesRateLimitProperties
 import org.springframework.boot.context.properties.EnableConfigurationProperties
@@ -11,7 +12,7 @@ import org.springframework.context.annotation.Profile
 
 @Configuration
 @Profile("!cli")
-@EnableConfigurationProperties(RandomImagesRateLimitProperties::class)
+@EnableConfigurationProperties(RandomImagesRateLimitProperties::class, FeedbackRateLimitProperties::class)
 class RateLimitConfig {
 
     /**

@@ -18,6 +18,9 @@ object LogFields {
   const val SPECIES = "species"
   const val DOWNLOAD_KEY = "download.key"
 
+  /** Identifier the API gives to a feedback when it stores it. */
+  const val FEEDBACK_ID = "feedback.id"
+
   /** GBIF identifier of one observation. */
   const val OBSERVATION_ID = "observation.id"
 

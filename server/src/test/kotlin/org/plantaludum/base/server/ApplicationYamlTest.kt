@@ -66,4 +66,24 @@ class ApplicationYamlTest {
 
     assertThat(root.containsKey("taxon")).isFalse()
   }
+
+  @Test
+  fun `the Linear values of the feedback forwarding come from the environment, empty by default`() {
+    val linear = root.child("plantaludum").child("feedback").child("linear")
+    val values = (linear - "label-ids").values + linear.child("label-ids").values
+
+    assertThat(values.size).isEqualTo(9)
+    values.forEach { value ->
+      assertThat(Regex("\\$\\{LINEAR_FEEDBACK_[A-Z_]+:}").matches(value.toString()), "value: $value").isEqualTo(true)
+    }
+  }
+
+  @Test
+  fun `the feedback rate limit forgets an idle caller after its period only`() {
+    val limit = root.child("plantaludum").child("rate-limit").child("feedback")
+
+    assertThat(limit["requests"]).isEqualTo(5)
+    assertThat(limit["period"]).isEqualTo("PT1H")
+    assertThat(limit["idle-expiry"]).isEqualTo("PT2H")
+  }
 }

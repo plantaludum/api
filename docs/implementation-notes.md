@@ -198,3 +198,40 @@ a note when the code it describes changes.
 - `answered_at` is set from the server clock at each write and returned as PostgreSQL stores it, in microseconds, so that the answer of a `PUT` equals the answer of the next `GET`.
 - The endpoints, the port and the workflows live in `user`, not in `user-api`: no other module reads the answer.
 - The new code logs nothing. The answer is never a log field, and the error returned for a storage failure names the error class only, because the text of a database error can quote stored values.
+
+## app-feedback
+
+- `feedback` is a module without a `feedback-api`: no other module sends or reads a feedback. Its incoming port `FeedbackApi` is public only so that the public controller can receive it. `FeedbackApiConfig` registers it with `ModuleApiRegistry.register` and exposes the proxy the registry hands out as the bean, so a submission is measured as the use case `submit` without an `adapter.out.module` class.
+- The controller passes the email of the token to the use case and nothing else of the caller. The command has no account id, so neither the use case nor the store can keep or log it, and `DependencyRuleTests` refuses any use of `user-api` outside the web adapter. The email is kept only with `contactAllowed: true`, and a true answer without a token keeps no identity instead of answering `400`. The email of the token can be stale: it is the one the authentication server stated when the token was issued.
+- `SubmitFeedbackCommand.toString()` is overridden: the generated one would hold the message and the email.
+- The controller reads its body as a raw JSON object, as the usage statistics consent does. Binding to `SubmitFeedbackDtoIn` would turn `"true"` or `1` into a boolean and a number into a text, and a missing field would be refused alone by the framework instead of being named with the other refused fields. The DTO only describes the body in the OpenAPI document. A body that is missing or is not a JSON object keeps the `400` of the framework.
+- Lengths are counted with `String.length` (UTF-16 code units) after `trim()`. A client that counts another way disagrees with the API on a message close to a limit.
+- `FeedbackRateLimitFilter` is added to the security chain after `BearerTokenAuthenticationFilter`, as `CallerIdentityFilter` is. `RandomImagesRateLimitFilter` runs before the chain and cannot know the account. It is built inside `securityFilterChain` and is not a bean: Spring Boot would register a filter bean a second time, outside the chain, where every caller is anonymous. A request with an invalid token never reaches it.
+- The bucket uses `refillIntervally`, not `refillGreedy`: a greedy refill gives one request back every 12 minutes and lets a 6th through within the hour. `idle-expiry` (`PT2H`) must stay longer than `period`, or an idle caller is forgotten and gets a full bucket early.
+- The limit is per server instance and is lost at a restart. The client address is `request.remoteAddr`: behind a reverse proxy, every anonymous caller shares the address of the proxy, so 5 anonymous feedbacks per hour for everyone, until `server.forward-headers-strategy` is set. That is a deployment decision.
+- The test `application.yml` raises the limit, because every test client has the address 127.0.0.1. `FeedbackRateLimitTest` sets the shipped values and gets its own context.
+- The table `feedback` is the record and the outbox. A row is `pending`, `forwarded` or `rejected`. The claim, the 60 second lease and the ownership check on every write copy `QuizTaxonsObservationsEnrichmentOutboxAdapter`; leases are timed by the clock of the database. One call to Linear lasts at most 20 seconds (5 to connect, 15 to read), under the lease, so the forwarding has no heartbeat.
+- A `forwarded` row keeps its type, its dates and the issue identifier only: the message, the device information and the email are set to null in the statement that records the issue, and a check constraint refuses anything else. Linear is the record from then on.
+- Forwarding is at least once. When the API stops after Linear created the issue and before the row is marked, the lease expires and the feedback is forwarded again: a duplicate issue appears in Triage. Linear offers no idempotency key.
+- A retry waits `min(3600, 30 × 2^min(attempts, 7))` seconds, or the `Retry-After` of Linear when it is longer (bounded to one day). There is no attempt limit. A `WARN` is logged once, at the fifth failure of a feedback.
+- How an answer of Linear is sorted (`LinearIssueTracker`):
+
+  | Answer | Sorted as |
+  |---|---|
+  | `data.issueCreate.success` true with `issue.identifier` | created |
+  | no answer, timeout, connection error | tried again |
+  | HTTP `401`, or an error with `extensions.code` `AUTHENTICATION_ERROR` or `extensions.type` `authentication error` | tried again, and the token is dropped |
+  | HTTP `429` or `extensions.code` `RATELIMITED` | tried again, after `Retry-After` |
+  | HTTP 5xx, `INTERNAL_SERVER_ERROR`, `FORBIDDEN`, the types `forbidden`, `internal error`, `network error`, `lock timeout`, `usage limit exceeded`, `feature not accessible`, `bootstrap error`, `unknown`, `other` | tried again |
+  | `extensions.code` `INPUT_ERROR` or `BAD_USER_INPUT`, `extensions.type` `invalid input` or `user error` | refused: the feedback is set aside |
+  | any other error, `graphql error` included, and an answer without an issue | tried again |
+  | the token endpoint fails, whatever the reason | tried again |
+
+  The Linear documentation names only `RATELIMITED` (with HTTP `429` and `Retry-After`) and the `401` of a revoked token. The other codes and types are the error types of the Linear TypeScript SDK and were not observed on a real answer. An unknown error is tried again, never dropped.
+- A wrong identifier in the configuration (team, project, state or label) is an input error for Linear, so each feedback forwarded meanwhile is set aside as `rejected`, with an `ERROR` record that holds its id. A `rejected` row is kept whole. After fixing the configuration, `UPDATE feedback SET status = 'pending', next_attempt_at = now() WHERE status = 'rejected'` queues them again.
+- The scope of the token is `read,issues:create`. A token request with other scopes replaces the tokens of the application in the workspace, so every process that uses the application must ask for the same scopes.
+- An issue created without a state takes a default state of the team, so `stateId` is always sent.
+- Nothing of a feedback is logged: a record names it by `feedback.id`. The reason of a failure is a code or a class name, never a text of Linear, which can quote the title of the issue. `FeedbackLinearProperties.toString()` masks the client secret.
+- Without one of the nine `LINEAR_FEEDBACK_*` values, the scheduler bean does not exist (`LinearConfigured` condition), a `WARN` at the start names the missing properties, and the endpoint still stores. The stored feedbacks are forwarded by the first start that has the nine values. The command line tools (`cli` profile) never forward.
+- `plantaludum.feedback.linear.base-url` exists for the tests, which point it at a local server. The shipped value is `https://api.linear.app`.
+- `FeedbackForwardingIntegrationTest` closes its context after the class and runs late: every `BaseWebTest` class shares one database, and a forwarding left running would erase the rows another class is checking.

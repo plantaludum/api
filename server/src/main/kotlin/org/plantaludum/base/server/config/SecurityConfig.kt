@@ -1,6 +1,8 @@
 package org.plantaludum.base.server.config
 
 import org.plantaludum.base.server.observability.CallerIdentityFilter
+import org.plantaludum.base.server.ratelimit.FeedbackRateLimitFilter
+import org.plantaludum.base.server.ratelimit.FeedbackRateLimitProperties
 import org.plantaludum.base.server.status.StatusController
 import org.plantaludum.base.user.application.port.`in`.JwtAuthenticationConverter
 import org.plantaludum.common.logging.LoggerDelegate
@@ -24,7 +26,8 @@ import org.springframework.web.cors.UrlBasedCorsConfigurationSource
 @EnableMethodSecurity
 @Profile("!cli")
 class SecurityConfig(
-  private val jwtConverter: JwtAuthenticationConverter
+  private val jwtConverter: JwtAuthenticationConverter,
+  private val feedbackRateLimit: FeedbackRateLimitProperties,
 ) {
 
   val log by LoggerDelegate()
@@ -75,6 +78,10 @@ class SecurityConfig(
         // before it has a token or while it cannot get one. It reads nothing, so it gives nothing
         // away. GET only. Must precede the /api/** rule (matched top-down).
         .requestMatchers(HttpMethod.GET, StatusController.STATUS_PATH).permitAll()
+        // Public feedback: the route only writes, it answers the same to every caller and returns
+        // nothing that was stored, and FeedbackRateLimitFilter limits it per account and per
+        // client address. Must precede the /api/** rule (matched top-down).
+        .requestMatchers(HttpMethod.POST, FeedbackRateLimitFilter.PATH).permitAll()
         .requestMatchers("/api/**").authenticated()
         .requestMatchers("/error").permitAll() // required for proper error reporting back to client
         .requestMatchers("/actuator/**").permitAll()
@@ -95,6 +102,9 @@ class SecurityConfig(
         }
       }
       .addFilterAfter(CallerIdentityFilter(), BearerTokenAuthenticationFilter::class.java)
+      // Built here and not as a bean: a filter bean would also be registered outside this chain,
+      // where the caller is not known yet.
+      .addFilterAfter(FeedbackRateLimitFilter(feedbackRateLimit), BearerTokenAuthenticationFilter::class.java)
       .build()
   }
 
