@@ -26,6 +26,7 @@ package org.plantaludum.api.sdk.api
 import org.plantaludum.api.sdk.model.ApplicationError
 import org.plantaludum.api.sdk.model.IngestObservationsDtoOut
 import org.plantaludum.api.sdk.model.MediaDtoOut
+import org.plantaludum.api.sdk.model.PhotoSourcePageDtoOut
 import org.plantaludum.api.sdk.model.TaxonPreviewDtoOut
 
 import org.plantaludum.api.sdk.infrastructure.*
@@ -56,6 +57,42 @@ open class ObservationsApi : ApiClient {
         baseUrl: String,
         httpClient: HttpClient
     ): super(baseUrl = baseUrl, httpClient = httpClient)
+
+    /**
+     * List the GBIF datasets of the displayable photos
+     * The GBIF datasets that at least one stored displayable photo comes from, so that they can be cited. A dataset that has not been read from GBIF yet is listed with its key and its GBIF address only. The list follows the stored photos with a delay of up to one hour. Paginated with &#x60;page&#x60; and &#x60;size&#x60;; a value out of range is brought back into range, so no parameter value is refused, and a page after the last one is empty. Default order: title without regard to case, then dataset key, the datasets without a title last. It reads stored data only and never calls GBIF. Public: no token is needed, and the content is the same with one. Rate limited per client address.
+     * @param page Zero-based page index; a negative value is read as 0. (optional, default to 0)
+     * @param size Page size, 1 to 100; a value out of range is brought back into it. (optional, default to 20)
+     * @return PhotoSourcePageDtoOut
+     */
+    @Suppress("UNCHECKED_CAST")
+    open suspend fun getPhotoSources(page: kotlin.Int? = 0, size: kotlin.Int? = 20): HttpResponse<PhotoSourcePageDtoOut> {
+
+        val localVariableAuthNames = listOf<String>()
+
+        val localVariableBody = 
+            io.ktor.client.utils.EmptyContent
+
+        val localVariableQuery = mutableMapOf<String, List<String>>()
+        page?.apply { localVariableQuery["page"] = listOf("$page") }
+        size?.apply { localVariableQuery["size"] = listOf("$size") }
+        val localVariableHeaders = mutableMapOf<String, String>()
+
+        val localVariableConfig = RequestConfig<kotlin.Any?>(
+            RequestMethod.GET,
+            "/api/v1/observations/photo-sources",
+            query = localVariableQuery,
+            headers = localVariableHeaders,
+            requiresAuthentication = false,
+        )
+
+        return request(
+            localVariableConfig,
+            localVariableBody,
+            localVariableAuthNames
+        ).wrap()
+    }
+
 
     /**
      * Draw random photos of distinct species

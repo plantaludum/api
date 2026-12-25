@@ -2,6 +2,26 @@
 
 Changes of the Plantaludum API Kotlin SDK, the latest version first.
 
+## Version 0.20.0 — photo sources
+
+0.20.0 is **additive**: a 0.19.0 client keeps working against the 0.20.0 API.
+
+- New `ObservationsApi.getPhotoSources(page, size)` (`GET /api/v1/observations/photo-sources`),
+  which answers a `PhotoSourcePageDtoOut`: the GBIF datasets that at least one stored displayable
+  photo comes from, so that they can be cited.
+- A `PhotoSourceDtoOut` always carries `datasetKey` and `url`. `title`, `publisher`, `doi`,
+  `licenseType` and `citation` are missing while the dataset has not been read from GBIF, and each
+  one is missing when GBIF does not give it. `licenseType` is `CC0`, `CC_BY`, `CC_BY_NC`,
+  `CC_BY_SA` or `CC_BY_NC_SA`, and missing for any other licence. `url` is `https://doi.org/`
+  followed by the DOI, or the page of the dataset on GBIF without a DOI.
+- Paginated: `page` from 0, `size` 20 by default and 100 at most. A value out of range is brought
+  back into range, so no value answers `400`, and a page after the last one is empty. Order: title
+  without regard to case, then dataset key, the sources without a title last.
+- Public: no token is needed, and the content is the same with one. An invalid or expired token
+  answers `401`.
+- Limited to 30 requests per minute per client address, counted apart from the random photos:
+  `429 TOO_MANY_REQUESTS` with a `Retry-After` header in seconds.
+- The list follows the stored photos with a delay of up to one hour. The route never calls GBIF.
 ## Version 0.19.0 — language of a quiz
 
 0.19.0 is **additive**: a 0.18.0 client keeps working against the 0.19.0 API.

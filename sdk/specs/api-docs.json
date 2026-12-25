@@ -1819,6 +1819,73 @@
         }
       }
     },
+    "/api/v1/observations/photo-sources": {
+      "get": {
+        "tags": [
+          "observations"
+        ],
+        "summary": "List the GBIF datasets of the displayable photos",
+        "description": "The GBIF datasets that at least one stored displayable photo comes from, so that they can be cited. A dataset that has not been read from GBIF yet is listed with its key and its GBIF address only. The list follows the stored photos with a delay of up to one hour. Paginated with `page` and `size`; a value out of range is brought back into range, so no parameter value is refused, and a page after the last one is empty. Default order: title without regard to case, then dataset key, the datasets without a title last. It reads stored data only and never calls GBIF. Public: no token is needed, and the content is the same with one. Rate limited per client address.",
+        "operationId": "getPhotoSources",
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "description": "Zero-based page index; a negative value is read as 0.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "default": 0
+            },
+            "example": 0
+          },
+          {
+            "name": "size",
+            "in": "query",
+            "description": "Page size, 1 to 100; a value out of range is brought back into it.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "default": 20
+            },
+            "example": 20
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "One page of sources, possibly empty.",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/PhotoSourcePageDtoOut"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests from this client address (TOO_MANY_REQUESTS). The `Retry-After` header gives the seconds to wait.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before the next request.",
+                "style": "simple",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApplicationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/friends": {
       "get": {
         "tags": [
@@ -3873,6 +3940,95 @@
         "required": [
           "previewStatus",
           "taxonId"
+        ]
+      },
+      "PhotoSourceDtoOut": {
+        "type": "object",
+        "description": "A GBIF dataset that at least one stored displayable photo comes from. Only `datasetKey` and `url` are always set: the other fields are missing while the dataset has not been read from GBIF, and each one is missing when GBIF does not give it.",
+        "properties": {
+          "datasetKey": {
+            "type": "string",
+            "description": "GBIF key of the dataset.",
+            "example": "50c9509d-22c7-4a22-a47d-8c48425ef4a7"
+          },
+          "title": {
+            "type": "string",
+            "description": "Title of the dataset.",
+            "example": "iNaturalist Research-grade Observations"
+          },
+          "publisher": {
+            "type": "string",
+            "description": "Name of the organization that publishes the dataset.",
+            "example": "iNaturalist.org"
+          },
+          "doi": {
+            "type": "string",
+            "description": "DOI of the dataset, without the resolver address.",
+            "example": "10.15468/ab3s5x"
+          },
+          "licenseType": {
+            "type": "string",
+            "description": "Licence of the dataset, with the same codes as the licence of a photo: `CC0`, `CC_BY`, `CC_BY_NC`, `CC_BY_SA` or `CC_BY_NC_SA`. Missing when the licence that GBIF gives is none of them.",
+            "example": "CC_BY_NC"
+          },
+          "citation": {
+            "type": "string",
+            "description": "Citation text given by GBIF, as read at most 30 days ago. It holds the date of that reading.",
+            "example": "iNaturalist contributors, iNaturalist (2026). iNaturalist Research-grade Observations. iNaturalist.org. Occurrence dataset https://doi.org/10.15468/ab3s5x accessed via GBIF.org on 2026-12-25."
+          },
+          "url": {
+            "type": "string",
+            "description": "Address of the dataset: `https://doi.org/` followed by its DOI, or its page on GBIF (`https://www.gbif.org/dataset/` followed by its key) when it has no DOI.",
+            "example": "https://doi.org/10.15468/ab3s5x"
+          }
+        },
+        "required": [
+          "datasetKey",
+          "url"
+        ]
+      },
+      "PhotoSourcePageDtoOut": {
+        "type": "object",
+        "description": "A page of photo sources; `totalPages` derives from `totalElements` and `size`.",
+        "properties": {
+          "items": {
+            "type": "array",
+            "description": "Sources of this page, by title without regard to case, then by dataset key; the sources without a title come last.",
+            "items": {
+              "$ref": "#/components/schemas/PhotoSourceDtoOut"
+            }
+          },
+          "page": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Zero-based page index actually served (clamped to >= 0).",
+            "example": 0
+          },
+          "size": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Page size actually served (clamped to 1..100).",
+            "example": 20
+          },
+          "totalElements": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Number of sources, across all pages.",
+            "example": 45
+          },
+          "totalPages": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Number of pages for this size.",
+            "example": 3
+          }
+        },
+        "required": [
+          "items",
+          "page",
+          "size",
+          "totalElements",
+          "totalPages"
         ]
       },
       "AreFriendsDtoOut": {
