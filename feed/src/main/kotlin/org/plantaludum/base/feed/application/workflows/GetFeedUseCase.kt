@@ -22,8 +22,9 @@ import org.plantaludum.common.usecase.WorkflowState
 import org.plantaludum.common.usecase.useCase
 import io.liquidsoftware.workflow.WorkflowError as UseCaseError
 
-// v1 feed = read-through over quiz search (latest first). No own domain/persistence; the seat for
-// the recommendation algorithm (extra sources + ranking) is reserved by this module's boundary.
+// v1 feed = read-through over quiz search, ranked by the languages the request asks for, then
+// latest first. No own domain/persistence; the seat for the recommendation algorithm (extra
+// sources + ranking) is reserved by this module's boundary.
 internal class GetFeedUseCase(
   private val quizApi: QuizApi,
 ) {
@@ -65,6 +66,7 @@ internal class GetFeedUseCase(
           includeTaxonPreview = query.includeTaxonPreview,
           includeAuthor = query.includeAuthor,
           language = query.language,
+          languageRanking = query.language.requested,
         ),
       )
         .toUseCaseApplicationEither()

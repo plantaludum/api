@@ -10,7 +10,14 @@ import java.util.Locale
  * served English names first. `und` (no language) is never part of a preference.
  */
 @ConsistentCopyVisibility
-data class LanguagePreference private constructor(val languages: List<String>) {
+data class LanguagePreference private constructor(
+    val languages: List<String>,
+    /**
+     * The codes the reader asked for, best first: [languages] without the English fallback when
+     * the reader did not name English. Empty when the reader asked for nothing usable.
+     */
+    val requested: List<String>,
+) {
 
     companion object {
         /** Most languages a reader can ask for, English excluded. It bounds the search queries. */
@@ -72,7 +79,10 @@ data class LanguagePreference private constructor(val languages: List<String>) {
             val usable = codes.filter { ISO_639_3.matches(it) && it != UNDETERMINED }.distinct()
             val kept = usable.filter { it != ENGLISH }.take(MAX_REQUESTED_LANGUAGES).toSet() + ENGLISH
             val ordered = usable.filter { it in kept }
-            return LanguagePreference(if (ENGLISH in ordered) ordered else ordered + ENGLISH)
+            return LanguagePreference(
+                languages = if (ENGLISH in ordered) ordered else ordered + ENGLISH,
+                requested = ordered,
+            )
         }
     }
 }

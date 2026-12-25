@@ -360,3 +360,24 @@ databaseChangeLog:
                 DROP COLUMN right_answer_count,
                 ALTER COLUMN started_at TYPE TIMESTAMP USING started_at AT TIME ZONE 'UTC',
                 ALTER COLUMN finished_at TYPE TIMESTAMP USING finished_at AT TIME ZONE 'UTC';
+
+  # The language of the name of a quiz, as an ISO 639-3 code. NULL means that the language is not
+  # known: the existing rows keep NULL, because nothing recorded their language.
+  # Compatibility: additive. A version of the API that does not know the column neither reads nor
+  # writes it, and its inserts leave it NULL.
+  # Rollback: the column is dropped and the stored languages are lost.
+  - changeSet:
+      id: quiz-11-quiz-language
+      author: celestin.besson
+      labels: quiz-language
+      changes:
+        - addColumn:
+            tableName: quiz
+            columns:
+              - column:
+                  name: language
+                  type: VARCHAR(3)
+      rollback:
+        - dropColumn:
+            tableName: quiz
+            columnName: language

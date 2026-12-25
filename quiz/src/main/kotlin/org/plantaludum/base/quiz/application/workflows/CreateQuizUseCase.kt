@@ -9,6 +9,7 @@ import org.plantaludum.base.quiz.application.port.`in`.CreateQuizCommand
 import org.plantaludum.base.quiz.application.port.`in`.CreateQuizDtoIn
 import org.plantaludum.base.quiz.application.port.`in`.QuizCreatedEvent
 import org.plantaludum.base.quiz.application.port.out.QuizEventPort
+import org.plantaludum.base.quiz.domain.QuizLanguage
 import org.plantaludum.base.quiz.domain.QuizSpecies
 import org.plantaludum.base.quiz.domain.QuizVisibility
 import org.plantaludum.base.quiz.domain.UserRegisteredQuiz
@@ -33,14 +34,14 @@ internal class CreateQuizUseCase(
 ) {
 
   private val useCase = useCase<CreateQuizRequest> {
-    startWith { request -> Either.Right(CreateQuizState(request.authorId, request.quizDto)) }
+    startWith { request -> Either.Right(CreateQuizState(request.authorId, request.quizDto, request.language)) }
     then(BuildUserRegisteredQuizStep("build-user-registered-quiz"))
     then(PersistQuizCreatedStep("persist-quiz-created", quizEventPort))
   }
 
   suspend fun execute(command: CreateQuizCommand): Either<ApplicationError, QuizCreatedEvent> =
     useCase.executeProjected(
-      CreateQuizRequest(command.authorId, command.quizDto),
+      CreateQuizRequest(command.authorId, command.quizDto, command.language),
       projector = { result ->
         result.requireState<QuizCreatedPersistedState>("persist-quiz-created").fold(
           { Either.Left(it) },
@@ -67,6 +68,7 @@ internal class CreateQuizUseCase(
           species = input.quizDto.species.map { QuizSpecies.of(it.taxonId, it.observationIds) },
           createdAt = now,
           updatedAt = now,
+          language = input.language?.let { QuizLanguage.of(it) },
         )
       }.fold(
         { errors -> Either.Left(UseCaseError.ValidationError(errors.toErrString())) },
@@ -93,11 +95,13 @@ internal class CreateQuizUseCase(
 private data class CreateQuizRequest(
   val authorId: String,
   val quizDto: CreateQuizDtoIn,
+  val language: String?,
 ) : UseCaseCommand
 
 private data class CreateQuizState(
   val authorId: String,
   val quizDto: CreateQuizDtoIn,
+  val language: String?,
 ) : WorkflowState
 
 private data class QuizBuiltState(

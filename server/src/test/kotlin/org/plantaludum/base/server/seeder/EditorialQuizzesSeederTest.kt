@@ -89,6 +89,32 @@ class EditorialQuizzesSeederTest : SeederTestSupport() {
         ).containsExactlyInAnyOrder(editorialAuthor)
     }
 
+    private fun seededQuizzes(): List<Map<String, Any?>> = jdbcTemplate.queryForList(
+        "select q.id, q.name, q.type, q.visibility, q.author, q.assigned_to, q.language, q.created_at, q.updated_at, " +
+            "(select string_agg(qs.taxon_id, ',' order by qs.taxon_id) from quiz_species qs where qs.quiz_id = q.id) as taxa " +
+            "from quiz q where q.id in (${idsInSql()}) order by q.id",
+    )
+
+    @Test
+    fun `each official quiz is French`() {
+        runner.up(SeederType.PROD, only = seederId)
+
+        assertThat(
+            jdbcTemplate.queryForList("select language from quiz where id in (${idsInSql()})", String::class.java),
+        ).containsExactlyInAnyOrder("fra", "fra", "fra")
+    }
+
+    @Test
+    fun `a replay gives identical quizzes`() {
+        runner.up(SeederType.PROD, only = seederId)
+        val first = seededQuizzes()
+        assertThat(first.size).isEqualTo(3)
+
+        runner.replay(seederId)
+
+        assertThat(seededQuizzes()).isEqualTo(first)
+    }
+
     @Test
     fun `every seeded species points at a registered taxon, named from the referential`() {
         runner.up(SeederType.PROD, only = seederId)

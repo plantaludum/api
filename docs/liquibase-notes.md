@@ -607,3 +607,24 @@ which is both the record of the feedbacks and the queue of their forwarding to t
 Verified on the dev database (2026-12-24): `mvn -N liquibase:update` → `Run: 1, Previously run: 43`.
 The rollback was not run on the dev database. `FeedbackMigrationTest` covers the update, the
 checks, the rollback and the update again on a container of its own.
+
+## Quiz language: `quiz-11-quiz-language`
+
+One additive changeSet in `db.changelog-quiz.yaml`: `quiz.language VARCHAR(3)`, nullable, the
+ISO 639-3 code of the language of the quiz name. There is no backfill and no index: the existing
+rows keep `NULL`, which means that the language is not known, and the feed sorts the visible
+quizzes on a computed rank that no index serves.
+
+- **Compatibility with the deployed version**: a version of the API that does not know the column
+  neither reads nor writes it, and its inserts leave it `NULL`. A version that knows it fails on
+  every read and write of a quiz until the column exists. Run `mvn -N liquibase:update` first,
+  then deploy.
+- **Rollback**: `rollbackCount 1` drops the column, and the stored languages are lost. Roll back
+  **after** the previous API is redeployed.
+- The changeSet has the label `quiz-language`. `QuizEditorialMigrationTest` leaves it out because
+  its rollbacks count changeSets from the end of the quiz changelog.
+
+Verified on the dev database (2026-12-25): `mvn -N liquibase:update` → `Run: 1, Previously run: 45`;
+`mvn -N liquibase:rollback -Dliquibase.rollbackCount=1` drops the column; a second update adds it
+again. `QuizLanguageMigrationTest` covers the update, the rollback and the update again on a
+container of its own.

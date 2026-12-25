@@ -116,7 +116,7 @@ internal class SearchQuizzesUseCase(
     callerId = callerId, friendIds = friendIds, name = name, visibility = visibility,
     type = type, authorId = authorId, taxonId = taxonId, createdAfter = createdAfter,
     createdBefore = createdBefore, sort = sort, direction = direction, page = page,
-    authorIdsMatchingName = nameAuthors, liked = liked,
+    authorIdsMatchingName = nameAuthors, liked = liked, languageRanking = languageRanking,
   )
 
   private class SearchStep(

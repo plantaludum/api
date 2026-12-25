@@ -33,9 +33,13 @@ class FeedController(
   @Operation(
     operationId = "getFeed",
     summary = "Get the user's feed",
-    description = "Returns a page of feed items. v1 returns the latest quizzes, newest first, " +
-      "bounded by visibility: GLOBAL to anyone, plus the caller's own and friend-visible quizzes. " +
-      "Reachable anonymously (GLOBAL only).",
+    description = "Returns a page of feed items. v1 returns quizzes in three language ranks: " +
+      "first the quizzes whose language is one of the languages of `Accept-Language`, then the " +
+      "quizzes in English, then every other quiz, a quiz without a language included. Inside a " +
+      "rank the newest quiz comes first, then the lower id. No quiz is left out because of its " +
+      "language. English counts as requested only when the header names it; without a usable " +
+      "header no language is requested. Bounded by visibility: GLOBAL to anyone, plus the " +
+      "caller's own and friend-visible quizzes. Reachable anonymously (GLOBAL only).",
   )
   @ApiResponse(
     responseCode = "200",
@@ -59,7 +63,10 @@ class FeedController(
         "for official and system quizzes and for unknown authors.",
     )
     @RequestParam(required = false, defaultValue = "false") includeAuthor: Boolean = false,
-    @Parameter(description = ACCEPT_LANGUAGE_DESCRIPTION)
+    @Parameter(
+      description = ACCEPT_LANGUAGE_DESCRIPTION + " The same languages, at most 3 besides English, " +
+        "set the language ranks of the feed.",
+    )
     @RequestHeader(ACCEPT_LANGUAGE_HEADER, required = false) acceptLanguage: String? = null,
   ): ResponseEntity<*> =
     feedApi.getFeed(

@@ -58,7 +58,7 @@ Every `/api/**` route needs a valid token, except the routes that
 | `GET /api/v1/quizzes/search` | [Quiz favorites (likes)](#quiz-favorites-likes), [Creating a quiz](#creating-a-quiz) |
 | `GET /api/v1/quizzes/{id}/detail` | [Quiz detail and single-quiz reads](#quiz-detail-and-single-quiz-reads) |
 | `POST /api/v1/quizzes/{id}/game-photos` | [Photos of a game](#photos-of-a-game) |
-| `GET /api/v1/feed` | the `quiz-feed` spec |
+| `GET /api/v1/feed` | [Feed](#feed) |
 | `GET /api/v1/observations/random-images` | [Random photos](#random-photos) |
 | `GET /api/v1/user-profiles/{id}` | [Profiles](#profiles) |
 | `GET /api/v1/user-profiles/{id}/avatar` | [Profiles](#profiles) |
@@ -242,6 +242,14 @@ always creates a `USER_REGISTERED` quiz owned by the token subject.
 `SYSTEM_GENERATED` quizzes are never created through this endpoint. Unknown body
 fields are ignored, so an `author` field in the body has no effect.
 
+**The language comes from the header.** The language of the quiz is the first language of
+the optional `Accept-Language` header of the request, as an ISO 639-3 code, region and
+script ignored (`fr-BE` gives `fra`; `de, fr;q=0.8` gives `deu`). A missing, blank or
+unreadable header, or one that names no known language, gives a quiz without a language
+and never a `400`. A `language` field in the body is ignored. The language is returned as
+`language` by the creation, the basic read, the detail, the search and the feed, and it
+does not change afterwards. The language of a `GLOBAL` quiz is public.
+
 **Validation.** The request answers `400` when the name is
 empty, the visibility is not one of `GLOBAL`, `UNLISTED`, `FRIEND`, `PRIVATE`, or
 the quiz has fewer than 4 species (`MIN_SPECIES`) or more than 10 (`MAX_SPECIES`). The checks run in that order and
@@ -405,6 +413,34 @@ This read never calls GBIF and never queues a fill.
 494,095 taxa (406,467 species) and 586,923 vernacular names: worst p95 236 ms over
 80 cases (`co`, about 23,800 matches), under 60 ms once a word has 3 characters
 (2026-12-14).
+
+## Feed
+
+| Endpoint | Access | Notes |
+|---|---|---|
+| `GET /api/v1/feed` | **public** | `200 FeedPageDtoOut`; `401` with an invalid token. Offset pagination with `page` (from 0) and `size` (default 20, clamped to 100); a page past the last one is an empty `200` |
+
+The feed lists the quizzes the caller may list in the search: `GLOBAL` quizzes for
+anyone, plus the caller's own quizzes and the `FRIEND` quizzes of an accepted friend.
+
+**Default order.** The feed has one order and no sort parameter:
+
+1. the language rank, read from the optional `Accept-Language` header:
+   first the quizzes whose language is one of the requested languages, then the quizzes
+   in English, then every other quiz, a quiz without a language included;
+2. the creation date, newest first;
+3. the quiz id, ascending.
+
+The quizzes of one rank are not ordered by their language, and no quiz is left out
+because of its language. The requested languages are read as for the vernacular names
+below: same codes, same equivalences, at most 3 languages besides English, region and
+script ignored. English is in the first rank only when the header names it. A missing,
+blank or unreadable header requests no language: the quizzes in English come first, then
+every other quiz. The header never causes a `400`, and the response carries
+`Vary: Accept-Language`.
+
+The order of `GET /api/v1/quizzes/search` does not depend on the header or on the
+language of a quiz.
 
 ## Language of vernacular names
 

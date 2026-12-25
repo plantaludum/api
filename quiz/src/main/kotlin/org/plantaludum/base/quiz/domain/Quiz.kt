@@ -27,6 +27,9 @@ internal interface QuizFields {
     val species: List<QuizSpecies>
     val createdAt: LocalDateTime
     val updatedAt: LocalDateTime
+
+    /** The language of [name], or null when it is not known. */
+    val language: QuizLanguage?
 }
 
 internal data class QuizData(
@@ -36,6 +39,7 @@ internal data class QuizData(
     override val species: List<QuizSpecies>,
     override val createdAt: LocalDateTime,
     override val updatedAt: LocalDateTime,
+    override val language: QuizLanguage?,
 ) : QuizFields
 
 internal sealed class Quiz : QuizFields {
@@ -48,6 +52,7 @@ internal sealed class Quiz : QuizFields {
             species: List<QuizSpecies>,
             createdAt: LocalDateTime,
             updatedAt: LocalDateTime,
+            language: QuizLanguage? = null,
         ): QuizData {
             raise.ensure(species.size >= MIN_SPECIES) {
                 nonEmptyListOf(ValidationError("A quiz must cover at least $MIN_SPECIES species, got ${species.size}"))
@@ -55,7 +60,7 @@ internal sealed class Quiz : QuizFields {
             raise.ensure(species.size <= MAX_SPECIES) {
                 nonEmptyListOf(ValidationError("A quiz must cover at most $MAX_SPECIES species, got ${species.size}"))
             }
-            return QuizData(id, name, visibility, species, createdAt, updatedAt)
+            return QuizData(id, name, visibility, species, createdAt, updatedAt, language)
         }
     }
 }
@@ -79,7 +84,8 @@ internal data class UserRegisteredQuiz(
             species: List<QuizSpecies>,
             createdAt: LocalDateTime,
             updatedAt: LocalDateTime,
-        ) = UserRegisteredQuiz(author, newQuizData(id, name, visibility, species, createdAt, updatedAt))
+            language: QuizLanguage? = null,
+        ) = UserRegisteredQuiz(author, newQuizData(id, name, visibility, species, createdAt, updatedAt, language))
     }
 }
 
@@ -102,9 +108,10 @@ internal data class EditorialQuiz(
             species: List<QuizSpecies>,
             createdAt: LocalDateTime,
             updatedAt: LocalDateTime,
+            language: QuizLanguage? = null,
         ) = EditorialQuiz(
             author,
-            newQuizData(id, name, QuizVisibility.GLOBAL, species, createdAt, updatedAt),
+            newQuizData(id, name, QuizVisibility.GLOBAL, species, createdAt, updatedAt, language),
         )
     }
 }
@@ -128,9 +135,10 @@ internal data class SystemGeneratedQuiz(
             species: List<QuizSpecies>,
             createdAt: LocalDateTime,
             updatedAt: LocalDateTime,
+            language: QuizLanguage? = null,
         ) = SystemGeneratedQuiz(
             assignedTo,
-            newQuizData(id, name, QuizVisibility.PRIVATE, species, createdAt, updatedAt),
+            newQuizData(id, name, QuizVisibility.PRIVATE, species, createdAt, updatedAt, language),
         )
     }
 }

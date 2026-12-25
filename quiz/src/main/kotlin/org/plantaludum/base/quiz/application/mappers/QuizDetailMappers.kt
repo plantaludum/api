@@ -33,4 +33,5 @@ internal fun QuizDtoOut.toDetailDtoOut(
   },
   // The editorial author is an internal account, so only a community quiz names its author.
   authorId = author.takeIf { type == QuizType.USER_REGISTERED },
+  language = language,
 )

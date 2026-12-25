@@ -83,13 +83,14 @@ seed> exit
 ## Current quiz dataset (DEV)
 
 The quiz module ships three demo seeders that together demonstrate the filter and sort
-screens (pagination > 20, `sort=POPULARITY`, `sort=PLANT_COUNT`):
+screens (pagination > 20, `sort=POPULARITY`, `sort=PLANT_COUNT`) and the language ranks of
+the feed:
 
 | Id | Type | Order | What it creates |
 |---|---|---|---|
-| `quiz:demo-quizzes` | DEV | 30 | 30 `GLOBAL` user-registered quizzes, distinct `created_at` (one per hour), 4..10 species each |
+| `quiz:demo-quizzes` | DEV | 30 | 30 `GLOBAL` user-registered quizzes, distinct `created_at` (one per hour), 4..10 species each, in French, English, German or without a language |
 | `quiz:demo-quiz-games` | DEV | 35 | ~135 games over the first 15 demo quizzes, 5 synthetic players, non-uniform `COMPLETED`/`ABANDONED` distribution, `DISCOVERY` settings on every species of the quiz, no mistakes, written through `UserQuizGameApi` |
-| `quiz:editorial-quizzes` | PROD | 40 | 3 `EDITORIAL` official quizzes (also visible as soon as `./seed up --type prod` ran) |
+| `quiz:editorial-quizzes` | PROD | 40 | 3 `EDITORIAL` official quizzes in French, `language = fra` (also visible as soon as `./seed up --type prod` ran) |
 
 `quiz:demo-quiz-games` writes through the same use case as
 `POST /api/v1/quiz-games`, so `quiz_progression` stays coherent. Its `up` and
@@ -108,6 +109,34 @@ games back.
 
 Editorial quizzes receive games only when the PROD seed already ran in that
 database; the demo data does not depend on it.
+
+### Quiz languages
+
+The language of a demo quiz follows its index, in a cycle of seven: French, English,
+German, French, English, German, no language. The 30 quizzes are therefore 9 in French
+(`fra`), 9 in English (`eng`), 8 in German (`deu`) and 4 without a language, and two
+quizzes that follow each other by date never share a language. The name of a quiz is
+written in its language, with a first name from the Faker locale of that language:
+`Flore choisie par …`, `Plants picked by …`, `Pflanzen, ausgewählt von …`. A quiz without
+a language keeps a `Quiz …` name.
+
+The three official quizzes are French. For a reader who did not ask for French, they are
+in the last rank of the feed.
+
+`GET /api/v1/feed` with `Accept-Language: de` lists the 8 German demo quizzes first, then
+the 9 English ones, then the French ones and those without a language, each group from
+the most recent to the oldest. `GET /api/v1/quizzes/search` keeps them mixed, newest
+first.
+
+On a database seeded before the quizzes had a language, every seeded quiz has none.
+Apply the migration, then regenerate the quizzes: the ids do not change, so the demo
+games stay attached.
+
+```
+mvn -N liquibase:update
+./seed replay quiz:demo-quizzes
+./seed replay quiz:editorial-quizzes
+```
 
 ### Demo authors
 

@@ -27,7 +27,7 @@ data class FeedItemDtoOut(
  */
 @Schema(description = "A page of feed items; `totalPages` derives from `totalElements` and `size`.")
 data class FeedPageDtoOut(
-    @get:Schema(description = "Feed items of this page, newest first.")
+    @get:Schema(description = "Feed items of this page, by language rank, then newest first.")
     val items: List<FeedItemDtoOut>,
     @get:Schema(description = "Zero-based page index actually served (clamped to >= 0).", example = "0")
     val page: Int,
@@ -41,8 +41,9 @@ data class FeedPageDtoOut(
 
 // In
 /**
- * Fetch a page of the caller's feed. v1 returns the latest quizzes, newest first, bounded by the
- * same visibility rules as quiz search. [callerId] is null for anonymous callers (GLOBAL only).
+ * Fetch a page of the caller's feed. v1 returns the quizzes ranked by [language], then newest
+ * first, bounded by the same visibility rules as quiz search. [callerId] is null for anonymous
+ * callers (GLOBAL only).
  */
 data class GetFeedQuery(
     val callerId: String?,
@@ -53,7 +54,10 @@ data class GetFeedQuery(
     val includeTaxonPreview: Boolean = false,
     /** Attach the author's username to each community quiz (relayed to quiz search). */
     val includeAuthor: Boolean = false,
-    /** Languages of the vernacular names attached with [includeTaxon] (relayed to quiz search). */
+    /**
+     * Languages of the vernacular names attached with [includeTaxon] (relayed to quiz search). The
+     * languages it requests also rank the quizzes.
+     */
     val language: LanguagePreference = LanguagePreference.DEFAULT,
 ) : Query
 

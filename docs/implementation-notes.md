@@ -44,6 +44,9 @@ a note when the code it describes changes.
 
 - The feed is a read-through of quiz search, so quiz enrichment such as author name, taxon or preview must be added in the search use case only and relayed by the feed.
 - The visibility rule is written three times in the quiz module (Criteria search path, native SQL search path, single-quiz read rule), and all three must change together.
+- The feed order is the language rank (requested languages, then English, then every other quiz), then `created_at DESC`, then `id ASC`. The rank is computed by the quiz search (`languageRank` in `QuizPersistenceAdapter`), never in the `feed` module: ranking a page after the read would break pagination.
+- `GetFeedUseCase` passes `languageRanking` as a list, even an empty one: an empty list ranks English first, and `null` would turn the ranking off and return the feed newest first.
+- The feed always takes the native SQL search path because of the rank. No index serves a computed rank: the cost is a sort of the visible quizzes, to measure again if the feed slows down.
 - The `feed` and `feed-api` tests set ArchUnit's `resolveMissingDependenciesFromClassPath` to false, because resolving the deep contract graph overflows the stack on recent JDKs.
 
 ## quiz-search
@@ -51,6 +54,8 @@ a note when the code it describes changes.
 - Quiz search has two query paths (Criteria, and native SQL for a term, the liked filter or aggregate sorts): any new filter or visibility rule must be added to both sqlFilter and buildCriteria/authorizationCriteria.
 - Author matches must stay ORed inside the full-text clause only, which is ANDed with the authorization group; moving the OR outside would widen visibility.
 - The definition of popularity lives only in QuizPopularityMetric: change that component, not the query, the contract or the app.
+- `SearchQuizzesQuery.languageRanking` orders by language rank ahead of the sort. Only the feed sets it: `QuizController.search` must never set it, so that `Accept-Language` changes neither the results nor the order of `GET /api/v1/quizzes/search`. It is not a `QuizSortField` value, because that enum is the public `sort` parameter.
+- The language rank needs no clause in `sqlFilter` or `buildCriteria`: it removes no quiz, and its bind parameter belongs to the page query only, not to the count.
 
 ## species-search
 
@@ -64,6 +69,8 @@ a note when the code it describes changes.
 
 - Parse each Accept-Language element alone and keep only its first range, because the JDK appends IANA aliases (nn also gives no-nyn), and look up the equivalence table before the JDK conversion, which cannot convert codes such as cmn or zsm.
 - The language field of the read queries defaults to English, so a new endpoint that forgets to pass the parsed header compiles and silently serves English names; it must also declare the header and call varyByLanguage().
+- `LanguagePreference.languages` always holds English, as the fallback of the names. `LanguagePreference.requested` holds English only when the header names it: use `requested` wherever the question is what the reader asked for (the language of a created quiz, the first rank of the feed), never `languages`.
+- An equivalent code counts in the limit of 3 languages, in `languages` and in `requested` alike: `nb, fr, de` keeps `nob`, `nor` and `fra`, and drops German.
 
 ## taxonomic-reference
 
@@ -176,6 +183,8 @@ a note when the code it describes changes.
 ## quiz-creation
 
 - `POST /api/v1/quizzes` has no idempotency key and quiz names are not unique, so a retry after a timeout can create a duplicate. This was accepted for the MVP.
+- The language of a quiz is the first code of `LanguagePreference.requested` for the `Accept-Language` header of the creation request, so `nb` gives `nob` and `no` gives `nor`. Without a usable header the quiz has no language: the English fallback of the names is not used, because it would label as English every quiz created without a header. The language is never read from the body and never changes afterwards.
+- The stored language is the language the author reads, not a language detected in the name: an author whose header says English and who writes a French name is ranked as English.
 - In `QuizPersistenceAdapter`, a failure while saving the quiz and its outbox row must leave the transaction block as an exception and become an `Either` outside it. A `Left` returned inside `TransactionTemplate` commits instead of rolling back.
 
 ## quiz-play

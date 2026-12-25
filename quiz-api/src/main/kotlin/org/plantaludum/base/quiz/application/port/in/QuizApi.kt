@@ -42,6 +42,8 @@ data class GetQuizGamePhotosQuery(
 data class CreateQuizCommand(
     val authorId: String,
     val quizDto: CreateQuizDtoIn,
+    /** ISO 639-3 code of the language of the quiz name, or null when it is not known. */
+    val language: String? = null,
 ) : Command
 
 /**
@@ -99,6 +101,12 @@ data class SearchQuizzesQuery(
     val liked: Boolean = false,
     /** Languages of the vernacular names attached with [includeTaxon]. */
     val language: LanguagePreference = LanguagePreference.DEFAULT,
+    /**
+     * When set, the results are ordered by language rank ahead of [sort]: first the quizzes whose
+     * language is one of these ISO 639-3 codes, then the quizzes in English, then every other
+     * quiz. An empty list ranks English first. Null, the default, leaves the order to [sort].
+     */
+    val languageRanking: List<String>? = null,
 ) : Query
 
 // Events

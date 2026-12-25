@@ -100,6 +100,14 @@ data class QuizDtoOut(
         example = "instelce",
     )
     val authorName: String? = null,
+    @get:Schema(
+        description = "ISO 639-3 code of the language of `name`, or null when it is not known. " +
+            "For a USER_REGISTERED quiz it is the first language of the `Accept-Language` header " +
+            "of the request that created the quiz.",
+        nullable = true,
+        example = "fra",
+    )
+    val language: String? = null,
 )
 
 @Schema(description = "A species entry of a quiz.")
@@ -185,6 +193,14 @@ data class QuizDetailDtoOut(
         example = "3f8b1c2d-1e2a-4c3b-9d4e-5f6a7b8c9d0e",
     )
     val authorId: String? = null,
+    @get:Schema(
+        description = "ISO 639-3 code of the language of `name`, or null when it is not known. " +
+            "For a USER_REGISTERED quiz it is the first language of the `Accept-Language` header " +
+            "of the request that created the quiz.",
+        nullable = true,
+        example = "fra",
+    )
+    val language: String? = null,
 )
 
 @Schema(description = "One species of a quiz detail.")

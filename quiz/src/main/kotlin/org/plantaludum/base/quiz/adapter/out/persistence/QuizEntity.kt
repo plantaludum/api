@@ -21,6 +21,7 @@ internal data class QuizEntity(
     val assignedTo: String?,
     val createdAt: LocalDateTime,
     val updatedAt: LocalDateTime,
+    val language: String? = null,
     @MappedCollection(idColumn = "quiz_id")
     val species: Set<QuizSpeciesRecord> = emptySet(),
 )

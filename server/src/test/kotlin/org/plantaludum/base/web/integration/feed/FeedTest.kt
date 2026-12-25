@@ -6,6 +6,7 @@ import assertk.assertions.containsExactly
 import assertk.assertions.isEqualTo
 import assertk.assertions.isGreaterThanOrEqualTo
 import assertk.assertions.isIn
+import assertk.assertions.isLessThan
 import assertk.assertions.isLessThanOrEqualTo
 import org.junit.jupiter.api.Test
 import org.plantaludum.base.test.BaseWebTest
@@ -18,7 +19,7 @@ class FeedTest : BaseWebTest() {
     @Autowired
     private lateinit var jdbcClient: JdbcClient
 
-    private fun createGlobalQuiz(token: String, name: String): String =
+    private fun createGlobalQuiz(token: String, name: String, acceptLanguage: String? = null): String =
         post(
             "/api/v1/quizzes",
             mapOf(
@@ -27,21 +28,37 @@ class FeedTest : BaseWebTest() {
                 "species" to (1..4).map { mapOf("taxonId" to it, "observationIds" to emptyList<Long>()) },
             ),
             token,
+            acceptLanguage,
         ).then().statusCode(201).extract().jsonPath().getString("id")
+
+    /** Every quiz id of the feed, read page after page, in the order served. */
+    private fun feedIds(acceptLanguage: String?, token: String? = null): List<String> {
+        val ids = mutableListOf<String>()
+        var page = 0
+        do {
+            val json = get("/api/v1/feed?size=100&page=$page", token, acceptLanguage).then().statusCode(200).extract().jsonPath()
+            ids += json.getList<String>("items.quiz.id")
+            page++
+        } while (page < json.getInt("totalPages"))
+        return ids
+    }
 
     @Test
     fun `feed is public and returns the latest quizzes newest-first as QUIZ items`() {
         val author = tokenFor("token-author", subject = "feed-author-1", roles = listOf("USER"))
-        val older = createGlobalQuiz(author, "Feed older quiz")
-        val newer = createGlobalQuiz(author, "Feed newer quiz")
+        // Icelandic is used by this test alone, so its two quizzes are the whole first rank of an
+        // Icelandic reader, whatever the other tests wrote in the shared database.
+        val older = createGlobalQuiz(author, "Feed older quiz", "is")
+        val newer = createGlobalQuiz(author, "Feed newer quiz", "is")
 
         // No Authorization header: the feed must be reachable anonymously (GLOBAL quizzes).
-        val res = get("/api/v1/feed").then().statusCode(200).extract()
+        val res = get("/api/v1/feed", acceptLanguage = "is").then().statusCode(200).extract()
 
         assertThat(res.jsonPath().getLong("totalElements")).isGreaterThanOrEqualTo(2)
         assertThat(res.jsonPath().getString("items[0].type")).isEqualTo("QUIZ")
-        // Newest first: the most recently created quiz leads the feed.
+        // Newest first inside a language rank: the most recently created quiz leads the feed.
         assertThat(res.jsonPath().getString("items[0].quiz.id")).isEqualTo(newer)
+        assertThat(res.jsonPath().getString("items[1].quiz.id")).isEqualTo(older)
 
         val ids = res.jsonPath().getList<String>("items.quiz.id")
         assertThat(ids).contains(older)
@@ -160,5 +177,96 @@ class FeedTest : BaseWebTest() {
     @Test
     fun `the feed varies by language`() {
         get("/api/v1/feed").then().statusCode(200).extract().response().assertVariesByLanguage()
+    }
+
+    private fun rankAuthor(name: String) =
+        tokenFor("token-feed-rank-$name", subject = "feed-rank-$name-0001", roles = listOf("USER"))
+
+    @Test
+    fun `a French quiz comes before a more recent Finnish quiz for a French reader`() {
+        val author = rankAuthor("french")
+        val oldFrench = createGlobalQuiz(author, "Feed rank old French", "fr")
+        val recentFinnish = createGlobalQuiz(author, "Feed rank recent Finnish", "fi")
+
+        val response = get("/api/v1/feed?size=100", acceptLanguage = "fr-FR").then().statusCode(200).extract().response()
+        response.assertVariesByLanguage()
+        val ids = feedIds("fr-FR")
+
+        assertThat(ids.indexOf(oldFrench)).isLessThan(ids.indexOf(recentFinnish))
+        assertThat(response.jsonPath().getString("items.find { it.quiz.id == '$oldFrench' }.quiz.language")).isEqualTo("fra")
+    }
+
+    @Test
+    fun `the feed orders the three language ranks, each newest first`() {
+        val author = rankAuthor("three")
+        val french = createGlobalQuiz(author, "Feed three French", "fr")
+        val english = createGlobalQuiz(author, "Feed three English", "en")
+        val unknown = createGlobalQuiz(author, "Feed three unknown")
+        val finnish = createGlobalQuiz(author, "Feed three Finnish", "fi")
+        val german = createGlobalQuiz(author, "Feed three German", "de")
+        val mine = setOf(french, english, unknown, finnish, german)
+
+        fun order(header: String?) = feedIds(header).filter { it in mine }
+
+        // French alone: French, then English, then the rest by date, a quiz without a language included.
+        assertThat(order("fr")).containsExactly(french, english, german, finnish, unknown)
+        // Two requested languages share the first rank and are mixed by date.
+        assertThat(order("fr, de")).containsExactly(german, french, english, finnish, unknown)
+        // English is in the first rank when the header names it.
+        assertThat(order("en, fr")).containsExactly(english, french, german, finnish, unknown)
+        // Without a header, English comes first, then every other quiz.
+        assertThat(order(null)).containsExactly(english, german, finnish, unknown, french)
+    }
+
+    @Test
+    fun `an unreadable header orders the feed as no header does and never fails`() {
+        val author = rankAuthor("unreadable")
+        createGlobalQuiz(author, "Feed unreadable French", "fr")
+        createGlobalQuiz(author, "Feed unreadable English", "en")
+
+        val withoutHeader = feedIds(null)
+
+        listOf("!!!", "fr;q=abc", ";;;", "   ").forEach { header ->
+            assertThat(feedIds(header), name = "header '$header'").isEqualTo(withoutHeader)
+        }
+    }
+
+    @Test
+    fun `a quiz created in an equivalent code is in the first rank`() {
+        val author = rankAuthor("equivalent")
+        val norwegian = createGlobalQuiz(author, "Feed equivalent Norwegian", "no")
+        val recentFinnish = createGlobalQuiz(author, "Feed equivalent Finnish", "fi")
+
+        val ids = feedIds("nb")
+
+        assertThat(ids.indexOf(norwegian)).isLessThan(ids.indexOf(recentFinnish))
+    }
+
+    @Test
+    fun `a language beyond the limit of three is not in the first rank`() {
+        val author = rankAuthor("limit")
+        val spanish = createGlobalQuiz(author, "Feed limit Spanish", "es")
+        val recentItalian = createGlobalQuiz(author, "Feed limit Italian", "it")
+        val mine = setOf(spanish, recentItalian)
+
+        // Spanish is the fourth language: only French, German and Italian are requested.
+        assertThat(feedIds("fr, de, it, es").filter { it in mine }).containsExactly(recentItalian, spanish)
+        assertThat(feedIds("es").filter { it in mine }).containsExactly(spanish, recentItalian)
+    }
+
+    @Test
+    fun `the feed holds every listed quiz exactly once, whatever the language asked for`() {
+        val author = rankAuthor("complete")
+        createGlobalQuiz(author, "Feed complete French", "fr")
+        createGlobalQuiz(author, "Feed complete Finnish", "fi")
+        createGlobalQuiz(author, "Feed complete unknown")
+
+        val french = feedIds("fr")
+        val withoutHeader = feedIds(null)
+
+        assertThat(french.size).isEqualTo(french.toSet().size)
+        assertThat(french.toSet()).isEqualTo(withoutHeader.toSet())
+        assertThat(french.size.toLong())
+            .isEqualTo(get("/api/v1/feed", acceptLanguage = "fr").then().statusCode(200).extract().jsonPath().getLong("totalElements"))
     }
 }

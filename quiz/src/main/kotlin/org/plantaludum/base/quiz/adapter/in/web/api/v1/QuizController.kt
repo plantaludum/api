@@ -54,7 +54,10 @@ class QuizController(
   @Operation(
     operationId = "createQuiz",
     summary = "Create a quiz",
-    description = "Registers a user-authored quiz owned by the authenticated user.",
+    description = "Registers a user-authored quiz owned by the authenticated user. The language " +
+      "of the quiz is the first language of the `Accept-Language` header, region and script " +
+      "ignored; without a usable header the quiz has no language. A `language` field in the " +
+      "body is ignored.",
   )
   @ApiResponse(
     responseCode = "201",
@@ -68,8 +71,22 @@ class QuizController(
   )
   @PostMapping(V1QuizPaths.CREATE_QUIZ)
   @PreAuthorize(HasRole.USER)
-  suspend fun create(@CurrentUser user: AuthenticatedUser, @RequestBody dto: CreateQuizDtoIn): ResponseEntity<*> =
-    quizApi.createQuiz(CreateQuizCommand(authorId = user.id, quizDto = dto))
+  suspend fun create(
+    @CurrentUser user: AuthenticatedUser,
+    @RequestBody dto: CreateQuizDtoIn,
+    @Parameter(
+      description = "Languages of the author, as a BCP 47 weighted list. The first one becomes the " +
+        "language of the quiz. Never causes a 400.",
+    )
+    @RequestHeader(ACCEPT_LANGUAGE_HEADER, required = false) acceptLanguage: String? = null,
+  ): ResponseEntity<*> =
+    quizApi.createQuiz(
+      CreateQuizCommand(
+        authorId = user.id,
+        quizDto = dto,
+        language = LanguagePreference.fromAcceptLanguage(acceptLanguage).requested.firstOrNull(),
+      ),
+    )
       .fold({ it.toErrorResponse() }, { ResponseEntity.status(HttpStatus.CREATED).body(it.quizDto) })
 
   @Operation(

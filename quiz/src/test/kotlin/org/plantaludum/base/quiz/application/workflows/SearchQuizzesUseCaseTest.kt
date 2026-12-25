@@ -15,6 +15,7 @@ import org.plantaludum.base.quiz.domain.QuizSpecies
 import org.plantaludum.base.quiz.domain.QuizVisibility
 import org.plantaludum.base.quiz.domain.UserRegisteredQuiz
 import org.plantaludum.base.user.UserId
+import org.plantaludum.common.types.LanguagePreference
 import org.plantaludum.common.types.ValidationErrors
 import org.plantaludum.common.types.toNonEmptyString
 import org.plantaludum.base.observation.application.port.`in`.GetImagesForTaxonQuery
@@ -335,6 +336,22 @@ class SearchQuizzesUseCaseTest {
         useCase(port, profiles).execute(SearchQuizzesQuery(callerId = null, name = "instelce"))
         assertThat(profiles.findCalls).isEqualTo(1)
         assertThat(port.lastCriteria!!.authorIdsMatchingName).isEqualTo(setOf("author-1", "author-2"))
+    }
+
+    @Test
+    fun `the language ranking is handed to the adapter`() = runBlocking {
+        val port = RecordingFindQuizPort(emptyPage)
+        useCase(port, FakeUserProfileApi())
+            .execute(SearchQuizzesQuery(callerId = null, languageRanking = listOf("fra", "deu")))
+        assertThat(port.lastCriteria!!.languageRanking).isEqualTo(listOf("fra", "deu"))
+    }
+
+    @Test
+    fun `the languages of the names do not rank the search`() = runBlocking {
+        val port = RecordingFindQuizPort(emptyPage)
+        useCase(port, FakeUserProfileApi())
+            .execute(SearchQuizzesQuery(callerId = null, language = LanguagePreference.of("fra", "deu")))
+        assertThat(port.lastCriteria!!.languageRanking).isNull()
     }
 
     @Test

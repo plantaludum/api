@@ -57,6 +57,7 @@ internal fun Quiz.toDtoOut(
     is EditorialQuiz -> null
     is SystemGeneratedQuiz -> null
   },
+  language = language?.value,
 )
 
 internal fun TaxonDtoOut.toQuizTaxonDtoOut(): QuizTaxonDtoOut =

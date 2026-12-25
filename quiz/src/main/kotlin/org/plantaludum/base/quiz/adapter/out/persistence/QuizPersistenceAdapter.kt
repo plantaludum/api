@@ -21,6 +21,7 @@ import org.plantaludum.base.quiz.application.port.out.QuizSearchCriteria
 import org.plantaludum.base.quiz.adapter.out.persistence.ranking.QuizPopularityMetric
 import org.plantaludum.base.quiz.domain.EditorialQuiz
 import org.plantaludum.base.quiz.domain.Quiz
+import org.plantaludum.base.quiz.domain.QuizLanguage
 import org.plantaludum.base.quiz.domain.QuizSpecies
 import org.plantaludum.base.quiz.domain.QuizVisibility
 import org.plantaludum.base.quiz.domain.SystemGeneratedQuiz
@@ -79,12 +80,14 @@ internal class QuizPersistenceAdapter(
      *   fixed on **both** paths; a liked search orders by LIKED_AT even with a name;
      * - a liked search without a caller, or LIKED_AT without a liked search, returns an empty page:
      *   the web layer already answers 401/400, and without a caller there is no `:likedBy` to bind;
-     * - no name, no liked filter and `sort` in {null, NAME, CREATED_AT} keeps the historical
-     *   Criteria path untouched;
-     * - otherwise the unified native branch runs: full-text, liked predicate and/or aggregate ordering.
+     * - no name, no liked filter, no language ranking and `sort` in {null, NAME, CREATED_AT} keeps
+     *   the historical Criteria path untouched;
+     * - otherwise the unified native branch runs: full-text, liked predicate, language ranking
+     *   and/or aggregate ordering.
      *
      * A name search is word-based and ranked (ts_rank), which neither the Criteria API nor a Sort
-     * can express; POPULARITY/PLANT_COUNT are aggregates, likewise out of reach. Both share the same
+     * can express; POPULARITY/PLANT_COUNT are aggregates and the language rank is a computed key,
+     * likewise out of reach. Both share the same
      * filter builder, so their authorization and filters cannot drift apart.
      */
     override suspend fun search(criteria: QuizSearchCriteria): Either<WorkflowError, PagedResult<Quiz>> =
@@ -104,6 +107,7 @@ internal class QuizPersistenceAdapter(
 
                 if (effective.name != null ||
                     effective.liked ||
+                    effective.languageRanking != null ||
                     effective.sort == QuizSortField.POPULARITY ||
                     effective.sort == QuizSortField.PLANT_COUNT
                 ) {
@@ -176,6 +180,7 @@ internal class QuizPersistenceAdapter(
         }
 
         val filter = sqlFilter(criteria, tsQuery)
+        val ranking = languageRank(criteria.languageRanking)
         val total = workflowBoundary {
             namedParameterJdbcTemplate.queryForObject(
                 "SELECT COUNT(*) FROM quiz q WHERE ${filter.where}",
@@ -189,8 +194,9 @@ internal class QuizPersistenceAdapter(
             namedParameterJdbcTemplate.queryForList(
                 // One total order per sort, so pages stay stable at fixed data.
                 "SELECT q.id FROM quiz q${metricJoin(criteria.sort)} WHERE ${filter.where} " +
-                    "ORDER BY ${orderBy(criteria, tsQuery)} LIMIT :limit OFFSET :offset",
-                filter.params + mapOf("limit" to criteria.page.safeSize, "offset" to criteria.page.offset),
+                    "ORDER BY ${ranking.orderPrefix}${orderBy(criteria, tsQuery)} LIMIT :limit OFFSET :offset",
+                filter.params + ranking.params +
+                    mapOf("limit" to criteria.page.safeSize, "offset" to criteria.page.offset),
                 String::class.java,
             ).filterNotNull()
         }
@@ -262,6 +268,23 @@ internal class QuizPersistenceAdapter(
         return SqlFilter(clauses.joinToString(" AND "), params)
     }
 
+    private data class LanguageRank(val orderPrefix: String, val params: Map<String, Any>)
+
+    /**
+     * The language rank, placed ahead of the other sort keys: the requested languages, then
+     * English, then every other quiz, a quiz without a language included. Without a requested
+     * language the first branch is left out, because PostgreSQL refuses an empty `IN` list.
+     */
+    private fun languageRank(requested: List<String>?): LanguageRank = when {
+        requested == null -> LanguageRank("", emptyMap())
+        requested.isEmpty() ->
+            LanguageRank("CASE WHEN q.language = '$ENGLISH' THEN 1 ELSE 2 END, ", emptyMap())
+        else -> LanguageRank(
+            "CASE WHEN q.language IN (:rankedLanguages) THEN 0 WHEN q.language = '$ENGLISH' THEN 1 ELSE 2 END, ",
+            mapOf("rankedLanguages" to requested),
+        )
+    }
+
     /** Only aggregate sorts join a metric table; the join is one row per quiz_id, so COUNT stays exact. */
     private fun metricJoin(sort: QuizSortField?): String = when (sort) {
         QuizSortField.POPULARITY ->
@@ -279,13 +302,14 @@ internal class QuizPersistenceAdapter(
 
     /**
      * Total order: the requested key, then recency in the same direction, then id ascending.
-     * Without a sort, only a name search reaches this branch and the primary key is relevance.
+     * Without a sort, the primary key is relevance for a name search. A search ranked by language
+     * also reaches this branch without a sort or a name: its order is then recency alone.
      */
     private fun orderBy(criteria: QuizSearchCriteria, tsQuery: String?): String {
         val dir = sqlDirection(criteria.direction)
         val primary = when (criteria.sort) {
             null -> {
-                checkNotNull(tsQuery) { "native branch without sort is only reachable with a name search" }
+                if (tsQuery == null) return "q.created_at $dir, q.id ASC"
                 val rank = "ts_rank(q.name_search, to_tsquery('simple', :tsQuery)) DESC"
                 // Title matches sort first through an explicit boolean (false < true), because
                 // author-only matches have rank 0 and would otherwise rely on an implicit ordering.
@@ -388,6 +412,7 @@ internal class QuizPersistenceAdapter(
             val quizSpecies = species.map { record ->
                 QuizSpecies.of(record.taxonId, record.observations.map { it.observationId })
             }
+            val quizLanguage = language?.let { QuizLanguage.of(it) }
             when (QuizType.valueOf(type)) {
                 QuizType.USER_REGISTERED -> UserRegisteredQuiz.of(
                     id = quizId,
@@ -397,6 +422,7 @@ internal class QuizPersistenceAdapter(
                     species = quizSpecies,
                     createdAt = createdAt,
                     updatedAt = updatedAt,
+                    language = quizLanguage,
                 )
                 // EditorialQuiz.of always builds GLOBAL, so a non-GLOBAL stored row is a corruption:
                 // report it as a validation error instead of silently coercing the column. The check
@@ -416,6 +442,7 @@ internal class QuizPersistenceAdapter(
                         species = quizSpecies,
                         createdAt = createdAt,
                         updatedAt = updatedAt,
+                        language = quizLanguage,
                     )
                 }
                 QuizType.SYSTEM_GENERATED -> SystemGeneratedQuiz.of(
@@ -425,9 +452,14 @@ internal class QuizPersistenceAdapter(
                     species = quizSpecies,
                     createdAt = createdAt,
                     updatedAt = updatedAt,
+                    language = quizLanguage,
                 )
             }
         }.mapLeft { WorkflowValidationError(it) }
+
+    private companion object {
+        const val ENGLISH = "eng"
+    }
 
     private fun QuizDtoOut.toEntity(): QuizEntity = QuizEntity(
         id = id,
@@ -438,6 +470,7 @@ internal class QuizPersistenceAdapter(
         assignedTo = assignedTo,
         createdAt = createdAt,
         updatedAt = updatedAt,
+        language = language,
         species = species.map { s ->
             QuizSpeciesRecord(
                 taxonId = s.taxonId,

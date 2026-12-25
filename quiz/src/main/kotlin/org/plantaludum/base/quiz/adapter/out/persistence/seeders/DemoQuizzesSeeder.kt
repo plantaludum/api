@@ -1,6 +1,7 @@
 package org.plantaludum.base.quiz.adapter.out.persistence.seeders
 
 import io.github.serpro69.kfaker.Faker
+import io.github.serpro69.kfaker.faker
 import kotlinx.coroutines.runBlocking
 import org.plantaludum.base.quiz.adapter.out.persistence.QuizEntity
 import org.plantaludum.base.quiz.adapter.out.persistence.QuizRepository
@@ -22,7 +23,9 @@ import java.util.UUID
 /**
  * DEV seeder: 30 public user-registered quizzes with faked names, each linking to 4..10 species
  * drawn from [speciesNames], with distinct creation dates — so pagination (> 20) and both
- * aggregate sorts are demonstrable. [up] resolves the species ids by canonical name in
+ * aggregate sorts are demonstrable. The quizzes are in French, English and German, and some have
+ * no language, in turn along the creation dates, so that the language ranks of the feed are
+ * demonstrable too. [up] resolves the species ids by canonical name in
  * the ingested Catalogue of Life referential, and fails when a name is absent or ambiguous: run
  * `./ingest coldp` first. Quiz ids are deterministic (derived from the seeder id + index) so
  * [down] removes exactly the quizzes [up] inserted without a lookup. Authors come from the shared
@@ -32,6 +35,7 @@ import java.util.UUID
  *
  * [Faker] is taken via [ObjectProvider] so its dictionaries load only when [up] actually runs —
  * `SeederRunner` collecting every `Seeder` at boot must not drag faker into a normal app start.
+ * The English and German fakers are built in [up] for the same reason.
  */
 @Component
 internal class DemoQuizzesSeeder(
@@ -60,6 +64,14 @@ internal class DemoQuizzesSeeder(
      * original `(i * 7) % 7` was always 0, so every quiz had exactly 4 species.
      */
     private fun speciesPerQuiz(index: Int): Int = minSpeciesPerQuiz + ((index + 1) * 5) % 7
+
+    /**
+     * ISO 639-3 language of each quiz, by index modulo the size of the list; null is a quiz
+     * without a language. Consecutive quizzes differ, so any page ordered by date mixes languages.
+     */
+    private val languages: List<String?> = listOf("fra", "eng", "deu", "fra", "eng", "deu", null)
+
+    private fun language(index: Int): String? = languages[index % languages.size]
 
     /** Canonical names of the accepted species the demo quizzes link to, resolved in the referential. */
     private val speciesNames: List<String> = listOf(
@@ -110,7 +122,9 @@ internal class DemoQuizzesSeeder(
         (1..count).map { UUID.nameUUIDFromBytes("quiz:demo-quizzes:$it".toByteArray()).toString() }
 
     override fun up() {
-        val faker = fakerProvider.getObject()
+        val french = fakerProvider.getObject()
+        val english = faker { fakerConfig { locale = "en" } }
+        val german = faker { fakerConfig { locale = "de" } }
         // Distinct created_at values (one per hour) keep ordering deterministic on any environment.
         val base = LocalDateTime.now().truncatedTo(ChronoUnit.HOURS)
 
@@ -123,10 +137,17 @@ internal class DemoQuizzesSeeder(
                 .map { QuizSpeciesRecord(taxonId = it) }
                 .toSet()
             val createdAt = base.minusHours((index + 1).toLong())
+            val language = language(index)
+            val name = when (language) {
+                "fra" -> "Flore choisie par ${french.name.firstName()}"
+                "eng" -> "Plants picked by ${english.name.firstName()}"
+                "deu" -> "Pflanzen, ausgewählt von ${german.name.firstName()}"
+                else -> "Quiz ${french.funnyName.name()}"
+            }
             jdbc.insert(
                 QuizEntity(
                     id = id,
-                    name = "Quiz ${faker.funnyName.name()}",
+                    name = name,
                     type = QuizType.USER_REGISTERED.name,
                     visibility = QuizVisibility.GLOBAL.name,
                     // Profile-mirror rows of these authors are written by user:demo-user-profiles.
@@ -134,6 +155,7 @@ internal class DemoQuizzesSeeder(
                     assignedTo = null,
                     createdAt = createdAt,
                     updatedAt = createdAt,
+                    language = language,
                     species = species,
                 ),
             )

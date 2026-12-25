@@ -58,7 +58,7 @@ class QuizEditorialMigrationTest {
      * Applies the pending changeSets except the Catalogue of Life purge (`quiz-7`, `quiz-8`, labelled
      * `ref01-purge`), which would delete the quizzes the test has just inserted.
      */
-    private fun applyAllButThePurge() = migrate { it.update(Contexts(), LabelExpression("!ref01-purge and !taxon-observations-enrichment and !games-without-score")) }
+    private fun applyAllButThePurge() = migrate { it.update(Contexts(), LabelExpression("!ref01-purge and !taxon-observations-enrichment and !games-without-score and !quiz-language")) }
 
     private fun rollBack(count: Int) = migrate { it.rollback(count, Contexts(), LabelExpression()) }
 
@@ -90,7 +90,7 @@ class QuizEditorialMigrationTest {
     @Test
     fun `quiz-6 backfills only the editorial author's GLOBAL quizzes, re-runs as a no-op and rolls back`() {
         // Apply the whole schema once, then remove just quiz-6 to simulate a pre-migration base.
-        migrate { it.update(Contexts(), LabelExpression("!taxon-observations-enrichment and !games-without-score")) }
+        migrate { it.update(Contexts(), LabelExpression("!taxon-observations-enrichment and !games-without-score and !quiz-language")) }
         rollBack(3)
 
         val editorialGlobal = UUID.randomUUID().toString()
@@ -144,7 +144,7 @@ class QuizEditorialMigrationTest {
 
     @Test
     fun `quiz-7 purges the quiz data and types the taxon ids as strings, and rolls back`() {
-        migrate { it.update(Contexts(), LabelExpression("!taxon-observations-enrichment and !games-without-score")) }
+        migrate { it.update(Contexts(), LabelExpression("!taxon-observations-enrichment and !games-without-score and !quiz-language")) }
         rollBack(2)
 
         val quiz = UUID.randomUUID().toString()
@@ -156,7 +156,7 @@ class QuizEditorialMigrationTest {
             }
         }
 
-        migrate { it.update(Contexts(), LabelExpression("!taxon-observations-enrichment and !games-without-score")) }
+        migrate { it.update(Contexts(), LabelExpression("!taxon-observations-enrichment and !games-without-score and !quiz-language")) }
 
         connect().use { connection ->
             assertThat(columnType(connection, "quiz_species", "taxon_id")).isEqualTo("character varying")
@@ -173,6 +173,6 @@ class QuizEditorialMigrationTest {
             assertThat(columnType(connection, "quiz_game_error", "correct_taxon_id")).isEqualTo("bigint")
         }
 
-        migrate { it.update(Contexts(), LabelExpression("!taxon-observations-enrichment and !games-without-score")) }
+        migrate { it.update(Contexts(), LabelExpression("!taxon-observations-enrichment and !games-without-score and !quiz-language")) }
     }
 }

@@ -35,4 +35,10 @@ internal data class QuizSearchCriteria(
      * the authorization group, so a liked quiz that is no longer visible is not returned.
      */
     val liked: Boolean = false,
+    /**
+     * When set, the adapter orders by language rank ahead of [sort]: the quizzes whose language is
+     * one of these ISO 639-3 codes, then the quizzes in English, then every other quiz. Null keeps
+     * the order of [sort] alone.
+     */
+    val languageRanking: List<String>? = null,
 )

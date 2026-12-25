@@ -69,6 +69,39 @@ class CreateQuizUseCaseTest {
   }
 
   @Test
+  fun `the created quiz carries the language of the command`() {
+    runBlocking {
+      val dto = CreateQuizDtoIn(name = "Flore des prés", visibility = "GLOBAL", species = speciesDtos(4))
+
+      val result = useCase.execute(CreateQuizCommand(AUTHOR, dto, language = "fra"))
+
+      assertThat((result as Either.Right).value.quizDto.language).isEqualTo("fra")
+    }
+  }
+
+  @Test
+  fun `a quiz created without a language has none`() {
+    runBlocking {
+      val dto = CreateQuizDtoIn(name = "Flore des prés", visibility = "GLOBAL", species = speciesDtos(4))
+
+      val result = useCase.execute(CreateQuizCommand(AUTHOR, dto))
+
+      assertThat((result as Either.Right).value.quizDto.language).isEqualTo(null)
+    }
+  }
+
+  @Test
+  fun `rejects a language that is not an ISO 639-3 code`() {
+    runBlocking {
+      val dto = CreateQuizDtoIn(name = "Flore des prés", visibility = "GLOBAL", species = speciesDtos(4))
+
+      val result = useCase.execute(CreateQuizCommand(AUTHOR, dto, language = "fr-FR"))
+
+      assertThat(result.isLeft()).isTrue()
+    }
+  }
+
+  @Test
   fun `rejects a quiz with fewer than the minimum species`() {
     runBlocking {
       val dto = CreateQuizDtoIn(name = "Trop court", visibility = "GLOBAL", species = speciesDtos(3))

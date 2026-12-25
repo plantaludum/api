@@ -2,12 +2,14 @@ package org.plantaludum.base.server.seeder
 
 import assertk.assertThat
 import assertk.assertions.isEqualTo
+import assertk.assertions.isGreaterThanOrEqualTo
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.plantaludum.common.seeder.DemoIdentities
 import org.plantaludum.common.seeder.SeederType
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.jdbc.core.JdbcTemplate
+import java.util.UUID
 
 class DemoQuizzesSeederTest : SeederTestSupport() {
 
@@ -62,6 +64,62 @@ class DemoQuizzesSeederTest : SeederTestSupport() {
         )!!
         assertThat(minSpecies).isEqualTo(4)
         assertThat(maxSpecies).isEqualTo(10)
+    }
+
+    private fun languagesByDate(): List<String?> =
+        jdbcTemplate.queryForList("select language from quiz order by created_at desc, id", String::class.java)
+
+    @Test
+    fun `the quizzes are spread over French, English, German and no language`() {
+        runner.up(SeederType.DEV, only = "quiz:demo-quizzes")
+
+        val perLanguage = languagesByDate().groupingBy { it }.eachCount()
+
+        assertThat(perLanguage.keys).isEqualTo(setOf("fra", "eng", "deu", null))
+        listOf("fra", "eng", "deu").forEach { language ->
+            assertThat(perLanguage.getValue(language), name = language).isGreaterThanOrEqualTo(5)
+        }
+        assertThat(perLanguage.getValue(null), name = "no language").isGreaterThanOrEqualTo(2)
+    }
+
+    @Test
+    fun `the languages alternate along the creation dates`() {
+        runner.up(SeederType.DEV, only = "quiz:demo-quizzes")
+
+        val languages = languagesByDate()
+
+        // No two quizzes that follow each other by date share a language.
+        assertThat(languages.zipWithNext().count { (newer, older) -> newer == older }).isEqualTo(0)
+        // The first page of a search without parameter (20 quizzes, newest first) mixes them all.
+        assertThat(languages.take(20).toSet()).isEqualTo(setOf("fra", "eng", "deu", null))
+    }
+
+    @Test
+    fun `each quiz has a name written in its language`() {
+        runner.up(SeederType.DEV, only = "quiz:demo-quizzes")
+
+        val prefixes = mapOf("fra" to "Flore choisie par ", "eng" to "Plants picked by ", "deu" to "Pflanzen, ausgewählt von ")
+        val misnamed = jdbcTemplate.queryForList("select name, language from quiz").filter { row ->
+            val name = row["name"] as String
+            val prefix = prefixes[row["language"]] ?: "Quiz "
+            !name.startsWith(prefix) || name.length <= prefix.length
+        }
+
+        assertThat(misnamed).isEqualTo(emptyList())
+    }
+
+    @Test
+    fun `a replay keeps the ids and the language of each quiz`() {
+        val expectedIds = (1..30).map { UUID.nameUUIDFromBytes("quiz:demo-quizzes:$it".toByteArray()).toString() }.toSet()
+        fun languageById() = jdbcTemplate.queryForList("select id, language from quiz")
+            .associate { it["id"] as String to it["language"] as String? }
+
+        runner.up(SeederType.DEV, only = "quiz:demo-quizzes")
+        val first = languageById()
+        runner.replay("quiz:demo-quizzes")
+
+        assertThat(first.keys).isEqualTo(expectedIds)
+        assertThat(languageById()).isEqualTo(first)
     }
 
     @Test

@@ -20,7 +20,7 @@ import java.util.UUID
 /**
  * PROD seeder: the editorial catalogue a brand-new, anonymous visitor sees on day one.
  *
- * Three `EDITORIAL`, `GLOBAL` quizzes of four species of the referential each, so
+ * Three `EDITORIAL`, `GLOBAL` quizzes in French of four species of the referential each, so
  * `GET /api/v1/quizzes/search` is never empty for a caller without an account and
  * `type=EDITORIAL` returns them. Everything is fixed and deterministic: the quiz ids derive from
  * [NAME], the author is [EDITORIAL_AUTHOR_ID] (the `quiz.author` column has no foreign key, so no
@@ -72,6 +72,9 @@ internal class EditorialQuizzesSeeder(
         "Hyacinthoides non-scripta",
         "Ajuga reptans",
     )
+
+    /** ISO 639-3 code of the language of [titles]. */
+    private val titleLanguage = "fra"
 
     /** Editorial titles, one per quiz (index-aligned with [compositions]). */
     private val titles: List<String> = listOf(
@@ -125,6 +128,7 @@ internal class EditorialQuizzesSeeder(
                     assignedTo = null,
                     createdAt = createdAt,
                     updatedAt = createdAt,
+                    language = titleLanguage,
                     species = species,
                 ),
             )

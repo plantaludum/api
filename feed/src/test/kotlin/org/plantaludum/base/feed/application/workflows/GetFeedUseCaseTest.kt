@@ -22,6 +22,7 @@ import org.plantaludum.common.application.error.ApplicationError
 import org.plantaludum.common.application.pagination.PageQuery
 import org.plantaludum.common.application.pagination.PagedResult
 import org.plantaludum.common.application.pagination.SortDirection
+import org.plantaludum.common.types.LanguagePreference
 import java.time.LocalDateTime
 
 private class RecordingQuizApi(private val result: PagedResult<QuizDtoOut>) : QuizApi {
@@ -97,5 +98,36 @@ class GetFeedUseCaseTest {
     assertThat(quizApi.lastQuery?.includeAuthor).isEqualTo(true)
     // The embedded QuizDtoOut is carried as is, authorName included.
     assertThat(event.result.items.single().quiz?.authorName).isEqualTo("instelce")
+  }
+
+  @Test
+  fun `ranks the quizzes by the languages the request asks for`() = runBlocking {
+    val quizApi = RecordingQuizApi(PagedResult(emptyList(), 0, 20, 0))
+
+    GetFeedUseCase(quizApi).execute(GetFeedQuery(callerId = null, language = LanguagePreference.of("fra", "deu")))
+    assertThat(quizApi.lastQuery?.languageRanking).isEqualTo(listOf("fra", "deu"))
+    assertThat(quizApi.lastQuery?.language).isEqualTo(LanguagePreference.of("fra", "deu"))
+
+    GetFeedUseCase(quizApi).execute(GetFeedQuery(callerId = null, language = LanguagePreference.of("eng", "fra")))
+    assertThat(quizApi.lastQuery?.languageRanking).isEqualTo(listOf("eng", "fra"))
+  }
+
+  @Test
+  fun `a request that asks for no language still ranks the quizzes, with English first`() = runBlocking {
+    val quizApi = RecordingQuizApi(PagedResult(emptyList(), 0, 20, 0))
+
+    GetFeedUseCase(quizApi).execute(GetFeedQuery(callerId = null))
+
+    // An empty list, not null: null would leave the feed newest first whatever the language.
+    assertThat(quizApi.lastQuery?.languageRanking).isEqualTo(emptyList())
+  }
+
+  @Test
+  fun `carries the language of each quiz`() = runBlocking {
+    val quizApi = RecordingQuizApi(PagedResult(listOf(quizDto("a").copy(language = "fra"), quizDto("b")), 0, 20, 2))
+
+    val event = GetFeedUseCase(quizApi).execute(GetFeedQuery(callerId = null)).getOrNull()!!
+
+    assertThat(event.result.items.map { it.quiz?.language }).containsExactly("fra", null)
   }
 }

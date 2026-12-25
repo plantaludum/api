@@ -2,6 +2,7 @@ package org.plantaludum.common.types
 
 import assertk.assertThat
 import assertk.assertions.containsExactly
+import assertk.assertions.isEmpty
 import assertk.assertions.isEqualTo
 import com.tngtech.archunit.core.importer.ClassFileImporter
 import com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses
@@ -11,6 +12,38 @@ import kotlin.random.Random
 class LanguagePreferenceTest {
 
     private fun languages(header: String?) = LanguagePreference.fromAcceptLanguage(header).languages
+
+    private fun requested(header: String?) = LanguagePreference.fromAcceptLanguage(header).requested
+
+    @Test
+    fun `requested codes leave out the English fallback`() {
+        assertThat(requested("fr-BE")).containsExactly("fra")
+        assertThat(requested("de, fr;q=0.8")).containsExactly("deu", "fra")
+        assertThat(requested("nb")).containsExactly("nob", "nor")
+        assertThat(requested("no")).containsExactly("nor", "nob")
+        assertThat(LanguagePreference.of("deu").requested).containsExactly("deu")
+    }
+
+    @Test
+    fun `English is requested only when the header names it`() {
+        assertThat(requested("en, fr")).containsExactly("eng", "fra")
+        assertThat(requested("en-GB")).containsExactly("eng")
+        assertThat(requested("fr, de, it, es, en")).containsExactly("fra", "deu", "ita", "eng")
+    }
+
+    @Test
+    fun `a missing, blank, unreadable or unknown header requests nothing`() {
+        listOf(null, "", "   ", "!!!", "fr;q=abc", "fr;q=7", ";;;", "qq", "x-private", "*").forEach { header ->
+            assertThat(requested(header), name = "header '$header'").isEmpty()
+        }
+        assertThat(LanguagePreference.DEFAULT.requested).isEmpty()
+    }
+
+    @Test
+    fun `requested codes keep the limit of three languages besides English`() {
+        assertThat(requested("fr, de, it, es, pt")).containsExactly("fra", "deu", "ita")
+        assertThat(requested("en, fr, de, it, es")).containsExactly("eng", "fra", "deu", "ita")
+    }
 
     @Test
     fun `languages are ordered by quality and end with the English fallback`() {
@@ -97,6 +130,8 @@ class LanguagePreferenceTest {
 
             check(result.isNotEmpty() && "eng" in result && result.size <= LanguagePreference.MAX_REQUESTED_LANGUAGES + 1) { "$header -> $result" }
             check(result.all { Regex("[a-z]{3}").matches(it) } && "und" !in result && result == result.distinct()) { "$header -> $result" }
+            val asked = requested(header)
+            check(asked == result || asked == result - "eng") { "$header -> requested $asked, languages $result" }
         }
     }
 
