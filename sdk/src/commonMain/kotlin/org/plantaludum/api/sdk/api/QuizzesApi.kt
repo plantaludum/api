@@ -62,12 +62,13 @@ open class QuizzesApi : ApiClient {
 
     /**
      * Create a quiz
-     * Registers a user-authored quiz owned by the authenticated user.
+     * Registers a user-authored quiz owned by the authenticated user. The language of the quiz is the first language of the &#x60;Accept-Language&#x60; header, region and script ignored; without a usable header the quiz has no language. A &#x60;language&#x60; field in the body is ignored.
      * @param createQuizDtoIn 
+     * @param acceptLanguage Languages of the author, as a BCP 47 weighted list. The first one becomes the language of the quiz. Never causes a 400. (optional)
      * @return QuizDtoOut
      */
     @Suppress("UNCHECKED_CAST")
-    open suspend fun createQuiz(createQuizDtoIn: CreateQuizDtoIn): HttpResponse<QuizDtoOut> {
+    open suspend fun createQuiz(createQuizDtoIn: CreateQuizDtoIn, acceptLanguage: kotlin.String? = null): HttpResponse<QuizDtoOut> {
 
         val localVariableAuthNames = listOf<String>()
 
@@ -75,6 +76,7 @@ open class QuizzesApi : ApiClient {
 
         val localVariableQuery = mutableMapOf<String, List<String>>()
         val localVariableHeaders = mutableMapOf<String, String>()
+        acceptLanguage?.apply { localVariableHeaders["Accept-Language"] = this.toString() }
 
         val localVariableConfig = RequestConfig<kotlin.Any?>(
             RequestMethod.POST,

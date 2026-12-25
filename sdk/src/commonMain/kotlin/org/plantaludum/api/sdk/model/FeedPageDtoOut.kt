@@ -32,7 +32,7 @@ import kotlinx.serialization.encoding.*
 /**
  * A page of feed items; `totalPages` derives from `totalElements` and `size`.
  *
- * @param items Feed items of this page, newest first.
+ * @param items Feed items of this page, by language rank, then newest first.
  * @param page Zero-based page index actually served (clamped to >= 0).
  * @param propertySize Page size actually served (clamped to 1..100).
  * @param totalElements Number of feed items across all pages.
@@ -42,7 +42,7 @@ import kotlinx.serialization.encoding.*
 
 data class FeedPageDtoOut (
 
-    /* Feed items of this page, newest first. */
+    /* Feed items of this page, by language rank, then newest first. */
     @SerialName(value = "items") @Required val items: kotlin.collections.List<FeedItemDtoOut>,
 
     /* Zero-based page index actually served (clamped to >= 0). */

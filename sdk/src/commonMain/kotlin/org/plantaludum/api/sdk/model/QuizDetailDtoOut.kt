@@ -40,6 +40,7 @@ import kotlinx.serialization.encoding.*
  * @param species Species of the quiz, in the quiz order.
  * @param authorName Username of the author of a USER_REGISTERED quiz; null when unknown, and always null for EDITORIAL and SYSTEM_GENERATED quizzes.
  * @param authorId Id of the author of a USER_REGISTERED quiz, set even when the username of the author is unknown; always null for EDITORIAL and SYSTEM_GENERATED quizzes.
+ * @param language ISO 639-3 code of the language of `name`, or null when it is not known. For a USER_REGISTERED quiz it is the first language of the `Accept-Language` header of the request that created the quiz.
  */
 @Serializable
 
@@ -67,7 +68,10 @@ data class QuizDetailDtoOut (
     @SerialName(value = "authorName") val authorName: kotlin.String? = null,
 
     /* Id of the author of a USER_REGISTERED quiz, set even when the username of the author is unknown; always null for EDITORIAL and SYSTEM_GENERATED quizzes. */
-    @SerialName(value = "authorId") val authorId: kotlin.String? = null
+    @SerialName(value = "authorId") val authorId: kotlin.String? = null,
+
+    /* ISO 639-3 code of the language of `name`, or null when it is not known. For a USER_REGISTERED quiz it is the first language of the `Accept-Language` header of the request that created the quiz. */
+    @SerialName(value = "language") val language: kotlin.String? = null
 
 ) {
 

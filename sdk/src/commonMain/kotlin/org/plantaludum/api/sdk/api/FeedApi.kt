@@ -56,13 +56,13 @@ open class FeedApi : ApiClient {
 
     /**
      * Get the user&#39;s feed
-     * Returns a page of feed items. v1 returns the latest quizzes, newest first, bounded by visibility: GLOBAL to anyone, plus the caller&#39;s own and friend-visible quizzes. Reachable anonymously (GLOBAL only).
+     * Returns a page of feed items. v1 returns quizzes in three language ranks: first the quizzes whose language is one of the languages of &#x60;Accept-Language&#x60;, then the quizzes in English, then every other quiz, a quiz without a language included. Inside a rank the newest quiz comes first, then the lower id. No quiz is left out because of its language. English counts as requested only when the header names it; without a usable header no language is requested. Bounded by visibility: GLOBAL to anyone, plus the caller&#39;s own and friend-visible quizzes. Reachable anonymously (GLOBAL only).
      * @param page Zero-based page index. (optional, default to 0)
      * @param size Page size (clamped to 100). (optional, default to 20)
      * @param includeTaxon Attach taxon details per quiz species (best-effort; unregistered taxa are skipped). (optional, default to false)
      * @param includeTaxonPreview Attach one cached preview image per quiz species (cache-only, best-effort, no GBIF fetch). (optional, default to false)
      * @param includeAuthor Attach the author&#39;s username (&#x60;authorName&#x60;) to each quiz. Default false. Only community (USER_REGISTERED) quizzes whose author is known get a name; it stays null for official and system quizzes and for unknown authors. (optional, default to false)
-     * @param acceptLanguage Languages for vernacular names, as a BCP 47 weighted list. A name is served in the first requested language that has one, else in English, else it is null. Never causes a 400. (optional)
+     * @param acceptLanguage Languages for vernacular names, as a BCP 47 weighted list. A name is served in the first requested language that has one, else in English, else it is null. Never causes a 400. The same languages, at most 3 besides English, set the language ranks of the feed. (optional)
      * @return FeedPageDtoOut
      */
     @Suppress("UNCHECKED_CAST")

@@ -2,6 +2,24 @@
 
 Changes of the Plantaludum API Kotlin SDK, the latest version first.
 
+## Version 0.19.0 — language of a quiz
+
+0.19.0 is **additive**: a 0.18.0 client keeps working against the 0.19.0 API.
+
+- New nullable `language` on `QuizDtoOut` and `QuizDetailDtoOut`: the ISO 639-3 code of the
+  language of the name of the quiz, or null when it is not known. It is returned by the creation,
+  the basic read, the detail, the search and the feed, and it never changes after the creation.
+- `QuizzesApi.createQuiz` takes a new optional `acceptLanguage` argument, sent as the
+  `Accept-Language` header. The first language of the header becomes the language of the quiz,
+  region and script ignored. Without a usable header the quiz has no language. The header never
+  causes a `400`, and a `language` field in the body is ignored.
+- `FeedApi.getFeed` keeps its signature, and its order changes: first the quizzes whose language
+  is one of the languages of `Accept-Language`, then the quizzes in English, then every other
+  quiz, a quiz without a language included. Each rank is ordered newest first, then by id. No
+  quiz is left out because of its language. Without a usable header, the quizzes in English come
+  first. A client must show the items in the order received and must not sort them by date.
+- The order of `QuizzesApi.searchQuizzes` does not depend on the header.
+
 ## Version 0.18.0 — feedback
 
 0.18.0 is **additive**: a 0.17.0 client keeps working against the 0.18.0 API.
