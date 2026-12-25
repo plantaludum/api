@@ -2,6 +2,32 @@
 
 Changes of the Plantaludum API Kotlin SDK, the latest version first.
 
+## Version 0.17.0 — avatar of an account
+
+0.17.0 is **additive**: a 0.16.0 client keeps working against the 0.17.0 API.
+
+- `OwnUserProfileDtoOut` and `UserProfileDtoOut` gain `avatarUrl`, optional: the path of the avatar
+  image of the account, **relative to the root of the API**
+  (`/api/v1/user-profiles/{id}/avatar?v={revision}`). Prefix it with the base URL of the API to
+  load the image. The revision changes whenever the image does, and only then, so an address
+  already read always gives the same image. `avatarUrl` is null when the account has no avatar and
+  none could be generated, and, on the own profile, when no profile is stored for the caller. A
+  missing avatar never fails `getOwnUserProfile` or `getUserProfile`.
+- New `UserProfilesApi.getUserAvatar(id, v)` (`GET /api/v1/user-profiles/{id}/avatar`), public:
+  the avatar of the account as an SVG document (`image/svg+xml`), generated as a `String`, the
+  same for an anonymous caller and for an authenticated one. No pagination. `v` is optional and
+  only decides the caching: with the current revision, as in `avatarUrl`, the response carries
+  `Cache-Control: public, max-age=31536000, immutable`; without `v` or with another value it
+  carries the current image and `Cache-Control: no-cache`. `404 USER_PROFILE_NOT_FOUND` for an id
+  that no account has, a deleted account or an id that is not a valid account id; `401` with an
+  invalid token; `500 USER_AVATAR_GENERATION_FAILED` when the account has no avatar and none can
+  be generated; `500 USER_PROFILE_LOOKUP_FAILED` when the profile or the avatar cannot be read.
+- An image loader can fetch `avatarUrl` directly, without this operation and without a token.
+
+0.17.0 is **not published, no tag, no GitHub release** (same decision as 0.16.0):
+`build.gradle.kts` keeps the published `0.5.0` coordinates and the consumer builds this
+source through `includeBuild("../api/sdk")`.
+
 ## Version 0.16.0 — status of the API
 
 0.16.0 is **additive**: a 0.15.0 client keeps working against the 0.16.0 API.

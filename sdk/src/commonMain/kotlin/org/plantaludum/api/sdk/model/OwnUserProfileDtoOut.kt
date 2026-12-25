@@ -34,6 +34,7 @@ import kotlinx.serialization.encoding.*
  * @param id Stable user id (Keycloak subject).
  * @param username Display username.
  * @param memberSince Since when the user is a member, as an instant in UTC: the registration date of the account when it is known, otherwise the time of the first authenticated request of the user. Null when no profile is stored for the user.
+ * @param avatarUrl Path of the avatar image of the user, relative to the root of the API. It ends with the revision of the image, which changes whenever the image does, so an address already read always gives the same image. Null when the user has no avatar and none could be generated, and when no profile is stored for the user.
  */
 @Serializable
 
@@ -46,7 +47,10 @@ data class OwnUserProfileDtoOut (
     @SerialName(value = "username") @Required val username: kotlin.String,
 
     /* Since when the user is a member, as an instant in UTC: the registration date of the account when it is known, otherwise the time of the first authenticated request of the user. Null when no profile is stored for the user. */
-    @SerialName(value = "memberSince") val memberSince: kotlin.String? = null
+    @SerialName(value = "memberSince") val memberSince: kotlin.String? = null,
+
+    /* Path of the avatar image of the user, relative to the root of the API. It ends with the revision of the image, which changes whenever the image does, so an address already read always gives the same image. Null when the user has no avatar and none could be generated, and when no profile is stored for the user. */
+    @SerialName(value = "avatarUrl") val avatarUrl: kotlin.String? = null
 
 ) {
 
