@@ -6,6 +6,7 @@ import assertk.assertions.doesNotContain
 import assertk.assertions.isEqualTo
 import assertk.assertions.isTrue
 import liquibase.Contexts
+import liquibase.LabelExpression
 import liquibase.Liquibase
 import liquibase.database.DatabaseFactory
 import liquibase.database.jvm.JdbcConnection
@@ -17,12 +18,15 @@ import java.sql.DriverManager
 
 /**
  * Uses its own container because the shared one of the adapter tests is already migrated. The
- * rollback runs on the module-local user changelog, where this changeSet is the last one.
+ * rollback runs on the module-local user changelog, where this changeSet is the last one applied.
  */
 class UsageStatisticsConsentMigrationTest {
 
     private val postgres: PostgreSQLContainer<*> = PostgreSQLContainer("postgres:17-alpine").apply { start() }
     private val changelog = "db/changelog/user/db.changelog-user.yaml"
+
+    // The changeSets after this one are left out, so that rollback(1) targets it.
+    private val labels = LabelExpression("!user-avatar")
 
     private fun Connection.tables(): Set<String> =
         createStatement().executeQuery(
@@ -44,7 +48,7 @@ class UsageStatisticsConsentMigrationTest {
                 val database = DatabaseFactory.getInstance().findCorrectDatabaseImplementation(JdbcConnection(c))
                 val lb = Liquibase(changelog, ClassLoaderResourceAccessor(), database)
 
-                lb.update(Contexts())
+                lb.update(Contexts(), labels)
                 assertThat(c.columns()).isEqualTo(
                     mapOf(
                         "user_id" to ("character varying" to "NO"),
@@ -62,9 +66,9 @@ class UsageStatisticsConsentMigrationTest {
                 assertThat(c.tables()).doesNotContain("usage_statistics_consent")
                 assertThat(c.tables()).contains("user_profile")
 
-                lb.update(Contexts())
+                lb.update(Contexts(), labels)
                 assertThat(c.tables()).contains("usage_statistics_consent")
-                assertThat(lb.listUnrunChangeSets(Contexts(), null).isEmpty()).isTrue()
+                assertThat(lb.listUnrunChangeSets(Contexts(), labels).isEmpty()).isTrue()
             }
         } finally {
             postgres.stop()

@@ -6,6 +6,7 @@ import org.plantaludum.base.user.adapter.out.persistence.FriendshipPersistenceAd
 import org.plantaludum.base.user.adapter.out.persistence.FriendshipRepository
 import org.plantaludum.base.user.adapter.out.persistence.ProfileSyncStateAdapter
 import org.plantaludum.base.user.adapter.out.persistence.UsageStatisticsConsentPersistenceAdapter
+import org.plantaludum.base.user.adapter.out.persistence.UserAvatarPersistenceAdapter
 import org.plantaludum.base.user.adapter.out.persistence.UserProfilePersistenceAdapter
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
@@ -31,6 +32,10 @@ internal class UserPersistenceConfig {
     @Bean
     fun userProfilePersistenceAdapter(jdbc: NamedParameterJdbcTemplate): UserProfilePersistenceAdapter =
         UserProfilePersistenceAdapter(jdbc)
+
+    @Bean
+    fun userAvatarPersistenceAdapter(jdbc: NamedParameterJdbcTemplate): UserAvatarPersistenceAdapter =
+        UserAvatarPersistenceAdapter(jdbc)
 
     @Bean
     fun profileSyncStateAdapter(jdbc: NamedParameterJdbcTemplate): ProfileSyncStateAdapter =

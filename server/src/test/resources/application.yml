@@ -34,6 +34,11 @@ plantaludum:
     export:
       enabled: false
       collector-url: http://localhost:4318
+  # The avatar generator is a binary that Maven does not build. A test of avatar generation
+  # turns the switch on itself and gives the path of the binary.
+  user:
+    avatar:
+      enabled: false
 
 management:
   otlp:

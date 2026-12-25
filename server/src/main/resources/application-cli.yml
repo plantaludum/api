@@ -5,6 +5,11 @@ plantaludum:
   observability:
     export:
       enabled: false
+  # The tools read no profile and no avatar, so they must run on a machine without the avatar
+  # generator.
+  user:
+    avatar:
+      enabled: false
 
 # No request and no job pass to correlate here. This property also decides whether console lines
 # get a trace column: off, the lines of the tools keep the layout they had.

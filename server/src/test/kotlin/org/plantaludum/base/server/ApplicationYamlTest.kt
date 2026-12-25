@@ -40,6 +40,14 @@ class ApplicationYamlTest {
   }
 
   @Test
+  fun `the avatar generator path comes from the environment`() {
+    val avatar = root.child("plantaludum").child("user").child("avatar")
+
+    assertThat(avatar["enabled"]).isEqualTo(true)
+    assertThat(avatar["generator-path"]).isEqualTo("\${AVATAR_GENERATOR_PATH:}")
+  }
+
+  @Test
   fun `enrichment defaults are declared at top level`() {
     val media = root.child("observation").child("enrichment").child("media")
     assertThat(media["guard-ttl"]).isEqualTo("30d")

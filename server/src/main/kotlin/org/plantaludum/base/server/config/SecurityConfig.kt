@@ -63,6 +63,9 @@ class SecurityConfig(
         // token, so its rule comes first (matched top-down).
         .requestMatchers(HttpMethod.GET, "/api/v1/user-profiles/me").authenticated()
         .requestMatchers(HttpMethod.GET, "/api/v1/user-profiles/*").permitAll()
+        // Public avatar image of a user: the same image for every caller. With the id "me", the
+        // route answers 404, because "me" is not a valid account id.
+        .requestMatchers(HttpMethod.GET, "/api/v1/user-profiles/*/avatar").permitAll()
         // Public play statistics of a user: the use case answers only for a user with a recorded
         // profile, and the same content to every caller. The pattern needs a user id segment, so
         // GET /api/v1/quiz-statistics, the statistics of the caller, stays behind the /api/** rule

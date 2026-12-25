@@ -1,0 +1,66 @@
+databaseChangeLog:
+  - changeSet:
+      id: user-avatar-1
+      author: celestin.besson
+      # UserProfileMigrationTest leaves this label out: its rollback counts changeSets from the end
+      # of the user changelog and targets user-profile-1..4.
+      labels: user-avatar
+      comment: >
+        Avatar image of an account, generated once and kept. Additive: no existing statement names
+        the table, so a version of the API that does not know it ignores it and the migration can
+        run before the deployment.
+      changes:
+        - createTable:
+            tableName: user_avatar
+            columns:
+              - column:
+                  name: user_id
+                  type: VARCHAR(255)
+                  constraints:
+                    primaryKey: true
+                    nullable: false
+              - column:
+                  # Seed given to the generator. Stored so that it can be replaced later to give
+                  # an account another avatar.
+                  name: seed
+                  type: VARCHAR(255)
+                  constraints:
+                    nullable: false
+              - column:
+                  # Version of the style that produced the image.
+                  name: style_version
+                  type: VARCHAR(32)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: svg
+                  type: TEXT
+                  constraints:
+                    nullable: false
+              - column:
+                  # Changes with the image: it is part of the address of the avatar, which
+                  # clients cache without asking again.
+                  name: revision
+                  type: INTEGER
+                  defaultValueNumeric: "1"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: created_at
+                  type: TIMESTAMP
+                  constraints:
+                    nullable: false
+        # The cascade removes the avatar with the profile, so no statement that deletes a profile
+        # has to know this table.
+        - addForeignKeyConstraint:
+            constraintName: fk_user_avatar_user_profile
+            baseTableName: user_avatar
+            baseColumnNames: user_id
+            referencedTableName: user_profile
+            referencedColumnNames: id
+            onDelete: CASCADE
+      # The stored avatars are lost: every account gets a new one, in the current style, at the
+      # next read of its profile.
+      rollback:
+        - sql:
+            sql: DROP TABLE IF EXISTS user_avatar;

@@ -25,3 +25,5 @@ The API follow the [modulith](docs/modulith.md) architecture.
 - [Synchronisation des profils avec Keycloak](docs/keycloak-profile-sync.md)
 - [Observability](docs/observability.md): local Grafana, Prometheus and Loki stack, export
   switch, example queries, logging convention
+- [Avatar generator](docs/avatar-generator.md): the Rust program that draws the account avatars,
+  how to build it, `AVATAR_GENERATOR_PATH`, what a deployment must provide

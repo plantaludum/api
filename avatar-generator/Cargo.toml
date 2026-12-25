@@ -1,0 +1,16 @@
+[package]
+name = "plantaludum-avatar"
+# This version is the version of the embedded style: `style-version` prints it.
+# Bump it with every change of style/plantaludum-avatar-style.json.
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.88"
+publish = false
+
+[[bin]]
+name = "plantaludum-avatar"
+path = "src/main.rs"
+
+[dependencies]
+dicebear-core = "11.2.1"
+serde_json = "1"

@@ -67,7 +67,7 @@ class UserProfileTest : BaseWebTest() {
     }
 
     @Test
-    fun `an anonymous caller reads the public profile of a user with exactly three fields`() {
+    fun `an anonymous caller reads the public profile of a user with exactly four fields`() {
         recordedUser("public-profile-subject-1", "flora_montana", registeredAt = "2024-03-14T09:30:00Z")
 
         val response = get("/api/v1/user-profiles/public-profile-subject-1")
@@ -78,6 +78,8 @@ class UserProfileTest : BaseWebTest() {
                 "id" to "public-profile-subject-1",
                 "username" to "flora_montana",
                 "memberSince" to "2024-03-14T09:30:00Z",
+                // Avatar generation is off in the default test configuration.
+                "avatarUrl" to null,
             ),
         )
     }
@@ -90,7 +92,7 @@ class UserProfileTest : BaseWebTest() {
         val response = get("/api/v1/user-profiles/public-profile-subject-2", reader)
             .then().statusCode(200).extract().jsonPath()
 
-        assertThat(response.getMap<String, Any?>("").keys).isEqualTo(setOf("id", "username", "memberSince"))
+        assertThat(response.getMap<String, Any?>("").keys).isEqualTo(setOf("id", "username", "memberSince", "avatarUrl"))
         assertThat(response.getString("username")).isEqualTo("flora_alpina")
     }
 
@@ -101,7 +103,7 @@ class UserProfileTest : BaseWebTest() {
         val response = get("/api/v1/user-profiles/public-profile-owner-1", owner)
             .then().statusCode(200).extract().jsonPath()
 
-        assertThat(response.getMap<String, Any?>("").keys).isEqualTo(setOf("id", "username", "memberSince"))
+        assertThat(response.getMap<String, Any?>("").keys).isEqualTo(setOf("id", "username", "memberSince", "avatarUrl"))
         assertThat(response.getString("id")).isEqualTo("public-profile-owner-1")
         assertThat(response.getString("username")).isEqualTo("instelce")
         assertThat(response.getString("memberSince")).isNotNull()
@@ -130,6 +132,36 @@ class UserProfileTest : BaseWebTest() {
         get("/api/v1/user-profiles/a b")
             .then().statusCode(404)
             .extract().jsonPath().let { assertThat(it.getString("code")).isEqualTo("USER_PROFILE_NOT_FOUND") }
+    }
+
+    @Test
+    fun `with generation switched off the avatar of an account without one cannot be served`() {
+        val owner = recordedUser("avatar-off-subject-1", "flora_minor")
+
+        assertThat(get("/api/v1/user-profiles/me", owner).then().statusCode(200).extract().jsonPath().getString("avatarUrl"))
+            .isEqualTo(null)
+        get("/api/v1/user-profiles/avatar-off-subject-1/avatar")
+            .then().statusCode(500)
+            .extract().jsonPath().let { assertThat(it.getString("code")).isEqualTo("USER_AVATAR_GENERATION_FAILED") }
+    }
+
+    @Test
+    fun `with generation switched off a kept avatar is still served and its address is given`() {
+        recordedUser("avatar-off-subject-2", "flora_major")
+        jdbc.update(
+            "INSERT INTO user_avatar (user_id, seed, style_version, svg, created_at) VALUES (?, ?, '0.1.0', ?, now())",
+            "avatar-off-subject-2", "avatar-off-subject-2", "<svg>kept</svg>",
+        )
+
+        val address = get("/api/v1/user-profiles/avatar-off-subject-2").then().statusCode(200)
+            .extract().jsonPath().getString("avatarUrl")
+        assertThat(address).isEqualTo("/api/v1/user-profiles/avatar-off-subject-2/avatar?v=1")
+
+        val response = get(address)
+        response.then().statusCode(200)
+        assertThat(response.contentType).isEqualTo("image/svg+xml")
+        assertThat(response.body.asString()).isEqualTo("<svg>kept</svg>")
+        assertThat(response.header("Cache-Control")).isEqualTo("public, max-age=31536000, immutable")
     }
 
     @Test

@@ -7,3 +7,5 @@ databaseChangeLog:
       file: db/changelog/user/db.changelog-user-profile.yaml
   - include:
       file: db/changelog/user/db.changelog-usage-statistics-consent.yaml
+  - include:
+      file: db/changelog/user/db.changelog-user-avatar.yaml

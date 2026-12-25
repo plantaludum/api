@@ -29,7 +29,7 @@ class UserProfileMigrationTest {
 
     // The changeSets after user-profile-4 are left out, so that rollback(4) still targets
     // user-profile-1..4.
-    private val labels = LabelExpression("!usage-statistics-consent")
+    private val labels = LabelExpression("!usage-statistics-consent and !user-avatar")
 
     private fun <T> withLiquibase(block: (Liquibase, Connection) -> T): T =
         DriverManager.getConnection(postgres.jdbcUrl, postgres.username, postgres.password).use { connection ->

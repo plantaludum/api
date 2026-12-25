@@ -36,6 +36,7 @@ class DependencyRuleTests {
       .outgoing("out.persistence")
       .outgoing("out.module")
       .outgoing("out.keycloak")
+      .outgoing("out.process")
       .and()
 
       .withApplicationLayer("application")

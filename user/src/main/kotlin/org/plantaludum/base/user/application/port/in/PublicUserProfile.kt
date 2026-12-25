@@ -27,6 +27,14 @@ data class UserProfileDtoOut(
         example = "2026-03-14T09:30:00Z",
     )
     val memberSince: Instant?,
+    @get:Schema(
+        description = "Path of the avatar image of the user, relative to the root of the API. It ends with the " +
+            "revision of the image, which changes whenever the image does, so an address already read always " +
+            "gives the same image. Null when the user has no avatar and none could be generated.",
+        nullable = true,
+        example = "/api/v1/user-profiles/3f8b1c2d-1e2a-4c3b-9d4e-5f6a7b8c9d0e/avatar?v=1",
+    )
+    val avatarUrl: String? = null,
 )
 
 /** No profile is stored for the id: an id never seen, a deleted account, or a malformed id. */

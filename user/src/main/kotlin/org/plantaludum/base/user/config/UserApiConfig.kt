@@ -18,12 +18,16 @@ import org.plantaludum.base.user.application.port.out.FindFriendshipPort
 import org.plantaludum.base.user.application.port.out.FriendshipEventPort
 import org.plantaludum.base.user.application.port.out.UserProfilePort
 import org.plantaludum.base.user.application.port.`in`.FindUserIdsByNameQuery
+import org.plantaludum.base.user.adapter.`in`.web.V1UserProfilePaths
 import org.plantaludum.base.user.application.port.`in`.GetOwnUserProfile
+import org.plantaludum.base.user.application.port.`in`.GetUserAvatar
 import org.plantaludum.base.user.application.port.`in`.GetUserProfile
 import org.plantaludum.base.user.application.port.`in`.GetUsernamesQuery
 import org.plantaludum.base.user.application.port.`in`.UserProfileApi
 import org.plantaludum.base.user.application.workflows.FindUserIdsByNameUseCase
+import org.plantaludum.base.user.application.workflows.EnsureUserAvatar
 import org.plantaludum.base.user.application.workflows.GetOwnUserProfileUseCase
+import org.plantaludum.base.user.application.workflows.GetUserAvatarUseCase
 import org.plantaludum.base.user.application.workflows.GetUserProfileUseCase
 import org.plantaludum.base.user.application.workflows.GetUsernamesUseCase
 import org.plantaludum.base.user.application.workflows.AreFriendsUseCase
@@ -103,12 +107,16 @@ class UserApiConfig {
     }
 
     @Bean
-    internal fun getOwnUserProfile(userProfilePort: UserProfilePort): GetOwnUserProfile =
-        GetOwnUserProfileUseCase(userProfilePort)
+    internal fun getOwnUserProfile(userProfilePort: UserProfilePort, ensureUserAvatar: EnsureUserAvatar): GetOwnUserProfile =
+        GetOwnUserProfileUseCase(userProfilePort, ensureUserAvatar, V1UserProfilePaths::avatarUrl)
 
     @Bean
-    internal fun getUserProfile(userProfilePort: UserProfilePort): GetUserProfile =
-        GetUserProfileUseCase(userProfilePort)
+    internal fun getUserProfile(userProfilePort: UserProfilePort, ensureUserAvatar: EnsureUserAvatar): GetUserProfile =
+        GetUserProfileUseCase(userProfilePort, ensureUserAvatar, V1UserProfilePaths::avatarUrl)
+
+    @Bean
+    internal fun getUserAvatar(userProfilePort: UserProfilePort, ensureUserAvatar: EnsureUserAvatar): GetUserAvatar =
+        GetUserAvatarUseCase(userProfilePort, ensureUserAvatar)
 
     @Bean
     internal fun userProfileApiRegistration(

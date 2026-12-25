@@ -114,6 +114,13 @@ plantaludum:
       events-poll-interval: PT15S
       events-overlap: PT2M
       full-scan-interval: PT6H
+    # Generation of the account avatars (docs/avatar-generator.md). With enabled true, the API
+    # refuses to start when the binary at generator-path does not answer.
+    avatar:
+      enabled: true
+      generator-path: ${AVATAR_GENERATOR_PATH:}
+      timeout: PT5S
+      max-concurrent: 4
 
 management:
   otlp:

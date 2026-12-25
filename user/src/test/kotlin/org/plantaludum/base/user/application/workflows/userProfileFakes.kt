@@ -1,17 +1,21 @@
 package org.plantaludum.base.user.application.workflows
 
 import arrow.core.Either
+import org.plantaludum.base.user.application.port.out.AvatarGeneratorPort
 import org.plantaludum.base.user.application.port.out.DirectoryUser
 import org.plantaludum.base.user.application.port.out.KeycloakDirectoryPort
 import org.plantaludum.base.user.application.port.out.MatchedUserIds
 import org.plantaludum.base.user.application.port.out.ProfileSyncState
 import org.plantaludum.base.user.application.port.out.ProfileSyncStatePort
 import org.plantaludum.base.user.application.port.out.UsageStatisticsConsentPort
+import org.plantaludum.base.user.application.port.out.UserAvatarPort
 import org.plantaludum.base.user.application.port.out.UserProfilePort
 import org.plantaludum.base.user.UserId
+import org.plantaludum.base.user.domain.GeneratedUserAvatar
 import org.plantaludum.base.user.domain.ProfileSource
 import org.plantaludum.base.user.domain.RecordedUserProfile
 import org.plantaludum.base.user.domain.UsageStatisticsConsent
+import org.plantaludum.base.user.domain.UserAvatar
 import org.plantaludum.base.user.domain.UserProfile
 import org.plantaludum.common.workflow.ServerError
 import org.plantaludum.common.workflow.WorkflowError
@@ -139,4 +143,44 @@ internal class FakeUsageStatisticsConsentPort : UsageStatisticsConsentPort {
 
     override suspend fun delete(userId: String): Either<WorkflowError, Boolean> =
         failWith?.let { Either.Left(it) } ?: Either.Right(answers.remove(userId) != null)
+}
+
+/** In-memory avatar store that, like the SQL adapter, never replaces a kept avatar. */
+internal class FakeUserAvatarPort : UserAvatarPort {
+    val kept = linkedMapOf<String, GeneratedUserAvatar>()
+    var failReadsWith: WorkflowError? = null
+    var failInsertWith: WorkflowError? = null
+
+    /** Runs right before an insert, to play another caller that inserts first. */
+    var beforeInsert: () -> Unit = {}
+
+    /** When false, an insert reports no error and keeps nothing. */
+    var keepsInserts = true
+
+    override suspend fun findRevision(userId: String): Either<WorkflowError, Int?> =
+        failReadsWith?.let { Either.Left(it) } ?: Either.Right(kept[userId]?.let { 1 })
+
+    override suspend fun find(userId: String): Either<WorkflowError, UserAvatar?> =
+        failReadsWith?.let { Either.Left(it) } ?: Either.Right(kept[userId]?.let { UserAvatar(userId, it.svg, 1) })
+
+    override suspend fun insertIfAbsent(avatar: GeneratedUserAvatar): Either<WorkflowError, Unit> {
+        beforeInsert()
+        failInsertWith?.let { return Either.Left(it) }
+        if (keepsInserts) kept.putIfAbsent(avatar.userId, avatar)
+        return Either.Right(Unit)
+    }
+}
+
+internal class FakeAvatarGenerator(override val styleVersion: String = "0.1.0") : AvatarGeneratorPort {
+    val seeds = mutableListOf<String>()
+    var failWith: WorkflowError? = null
+
+    override suspend fun generate(seed: String): Either<WorkflowError, String> {
+        seeds += seed
+        return failWith?.let { Either.Left(it) } ?: Either.Right(svgOf(seed))
+    }
+
+    companion object {
+        fun svgOf(seed: String) = "<svg data-seed=\"$seed\"/>"
+    }
 }
