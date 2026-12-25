@@ -10,6 +10,12 @@ spring:
   reactor:
     context-propagation: auto
 
+  # Every cached test context keeps its own pool open until the end of the run, and Postgres
+  # accepts 100 connections: a pool opens a connection only when a test needs one.
+  datasource:
+    hikari:
+      minimum-idle: 1
+
   jackson:
     #    deserialization.UNWRAP_ROOT_VALUE: true
 
