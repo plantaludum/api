@@ -35,7 +35,10 @@ abstract class SeederTestSupport {
             // The quiz seeders resolve their species in the referential, which `./ingest coldp`
             // fills in a real environment.
             val dataSource = org.springframework.jdbc.datasource.DriverManagerDataSource(postgres.jdbcUrl, postgres.username, postgres.password)
-            JdbcTemplate(dataSource).insertSeedReferential()
+            val jdbcTemplate = JdbcTemplate(dataSource)
+            // The classes share this database and count every row, so none may see the quizzes of another.
+            jdbcTemplate.execute("truncate table quiz, quiz_game, quiz_progression, seeder_history cascade")
+            jdbcTemplate.insertSeedReferential()
         }
     }
 }

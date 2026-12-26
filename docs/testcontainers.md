@@ -170,6 +170,10 @@ parent = builder.run(*TestPostgres.datasourceArguments(postgres))
 - **One container per full-context test class.** Cheap, but not free. If you add many
   `@SpringBootTest` classes, consider sharing one container through a single `TestPostgres` holder
   and cleaning tables between classes — and accept the shared-state risk you are taking on.
+- **The module APIs follow the context.** `ModuleApiRegistry` is static for the whole JVM, while
+  Spring caches the contexts of the suite. In `server`, `ModuleApiIsolationListener` gives each test
+  class the APIs of its own context, so the result does not depend on the order of the classes. That
+  order comes from the file system, and differs between macOS and Linux.
 - **Docker is a prerequisite.** Without a running daemon the tests fail with a connection error to
   `docker.sock`, not a domain error. Check `docker info` before blaming the code.
 
