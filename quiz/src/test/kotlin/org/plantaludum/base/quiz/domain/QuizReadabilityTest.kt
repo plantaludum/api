@@ -90,4 +90,18 @@ class QuizReadabilityTest {
     fun `reading a system generated quiz does not make it likeable`() {
         assertThat(systemGenerated(caller).isVisibleTo(caller, emptySet())).isFalse()
     }
+
+    @Test
+    fun `only the author of a user-registered quiz owns it, whatever its visibility`() {
+        QuizVisibility.entries.forEach { visibility ->
+            assertThat(registered(visibility, caller).isOwnedBy(caller)).isTrue()
+            assertThat(registered(visibility, stranger).isOwnedBy(caller)).isFalse()
+        }
+    }
+
+    @Test
+    fun `an official quiz and a system generated quiz have no owner`() {
+        assertThat(editorial().isOwnedBy("editor-0001")).isFalse()
+        assertThat(systemGenerated(caller).isOwnedBy(caller)).isFalse()
+    }
 }

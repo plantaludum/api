@@ -11,6 +11,7 @@ import org.plantaludum.common.application.error.ApplicationError
 import io.liquidsoftware.workflow.WorkflowError as UseCaseError
 
 internal const val QUIZ_NOT_FOUND_CODE = "QUIZ_NOT_FOUND"
+internal const val QUIZ_NOT_OWNED_CODE = "QUIZ_NOT_OWNED"
 internal const val QUIZ_ALREADY_LIKED_CODE = "QUIZ_ALREADY_LIKED"
 internal const val QUIZ_LIKE_NOT_FOUND_CODE = "QUIZ_LIKE_NOT_FOUND"
 internal const val INVALID_GAME_CODE = "INVALID_GAME"
@@ -22,6 +23,7 @@ internal const val GAME_ID_CONFLICT_CODE = "GAME_ID_CONFLICT"
 internal fun mapQuizDomainError(domainError: UseCaseError.DomainError): ApplicationError? =
   when (domainError.code) {
     QUIZ_NOT_FOUND_CODE -> QuizNotFoundError(domainError.message)
+    QUIZ_NOT_OWNED_CODE -> ApplicationError.Forbidden(message = domainError.message)
     QUIZ_ALREADY_LIKED_CODE -> QuizAlreadyLikedError(domainError.message)
     QUIZ_LIKE_NOT_FOUND_CODE -> UserQuizLikeNotFoundError(domainError.message)
     INVALID_GAME_CODE -> InvalidGameError(domainError.message)

@@ -8,6 +8,7 @@ import org.plantaludum.base.user.UserId
 import org.plantaludum.common.types.NonEmptyString
 import org.plantaludum.common.types.ValidationError
 import org.plantaludum.common.types.ValidationErrors
+import java.time.Instant
 import java.time.LocalDateTime
 
 /** A quiz must cover at least this many species. */
@@ -30,6 +31,9 @@ internal interface QuizFields {
 
     /** The language of [name], or null when it is not known. */
     val language: QuizLanguage?
+
+    /** When the set of species of this quiz last changed, or null when it never did. */
+    val speciesChangedAt: Instant?
 }
 
 internal data class QuizData(
@@ -40,6 +44,7 @@ internal data class QuizData(
     override val createdAt: LocalDateTime,
     override val updatedAt: LocalDateTime,
     override val language: QuizLanguage?,
+    override val speciesChangedAt: Instant?,
 ) : QuizFields
 
 internal sealed class Quiz : QuizFields {
@@ -53,6 +58,7 @@ internal sealed class Quiz : QuizFields {
             createdAt: LocalDateTime,
             updatedAt: LocalDateTime,
             language: QuizLanguage? = null,
+            speciesChangedAt: Instant? = null,
         ): QuizData {
             raise.ensure(species.size >= MIN_SPECIES) {
                 nonEmptyListOf(ValidationError("A quiz must cover at least $MIN_SPECIES species, got ${species.size}"))
@@ -60,7 +66,7 @@ internal sealed class Quiz : QuizFields {
             raise.ensure(species.size <= MAX_SPECIES) {
                 nonEmptyListOf(ValidationError("A quiz must cover at most $MAX_SPECIES species, got ${species.size}"))
             }
-            return QuizData(id, name, visibility, species, createdAt, updatedAt, language)
+            return QuizData(id, name, visibility, species, createdAt, updatedAt, language, speciesChangedAt)
         }
     }
 }
@@ -85,7 +91,8 @@ internal data class UserRegisteredQuiz(
             createdAt: LocalDateTime,
             updatedAt: LocalDateTime,
             language: QuizLanguage? = null,
-        ) = UserRegisteredQuiz(author, newQuizData(id, name, visibility, species, createdAt, updatedAt, language))
+            speciesChangedAt: Instant? = null,
+        ) = UserRegisteredQuiz(author, newQuizData(id, name, visibility, species, createdAt, updatedAt, language, speciesChangedAt))
     }
 }
 
@@ -109,9 +116,10 @@ internal data class EditorialQuiz(
             createdAt: LocalDateTime,
             updatedAt: LocalDateTime,
             language: QuizLanguage? = null,
+            speciesChangedAt: Instant? = null,
         ) = EditorialQuiz(
             author,
-            newQuizData(id, name, QuizVisibility.GLOBAL, species, createdAt, updatedAt, language),
+            newQuizData(id, name, QuizVisibility.GLOBAL, species, createdAt, updatedAt, language, speciesChangedAt),
         )
     }
 }
@@ -136,9 +144,10 @@ internal data class SystemGeneratedQuiz(
             createdAt: LocalDateTime,
             updatedAt: LocalDateTime,
             language: QuizLanguage? = null,
+            speciesChangedAt: Instant? = null,
         ) = SystemGeneratedQuiz(
             assignedTo,
-            newQuizData(id, name, QuizVisibility.PRIVATE, species, createdAt, updatedAt, language),
+            newQuizData(id, name, QuizVisibility.PRIVATE, species, createdAt, updatedAt, language, speciesChangedAt),
         )
     }
 }
@@ -178,4 +187,13 @@ internal fun Quiz.isReadableBy(callerId: String?, friendIds: Set<String>): Boole
                 (author.value == callerId ||
                     (visibility == QuizVisibility.FRIEND && author.value in friendIds)))
     is SystemGeneratedQuiz -> callerId != null && assignedTo.value == callerId
+}
+
+/**
+ * Whether [callerId] may edit or delete this quiz: only the author of a user-registered quiz may.
+ * A system-generated quiz assigned to the caller is readable by them but is not theirs to change.
+ */
+internal fun Quiz.isOwnedBy(callerId: String): Boolean = when (this) {
+    is UserRegisteredQuiz -> author.value == callerId
+    is EditorialQuiz, is SystemGeneratedQuiz -> false
 }

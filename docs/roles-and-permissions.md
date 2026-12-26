@@ -276,6 +276,25 @@ which includes `author = caller`. So `search?author=<caller>` returns all the
 caller's quizzes, and the same request from another user returns only the `GLOBAL`
 ones. This is the contract for the future "Created" tab of the profile.
 
+## Editing and deleting a quiz
+
+| Endpoint | Access | Notes |
+|---|---|---|
+| `PUT /api/v1/quizzes/{id}` | role `USER`, author of the quiz | `200 QuizDtoOut`; `400` invalid payload; `401` without a token; `403` without the role or on a readable quiz of someone else; `404 QUIZ_NOT_FOUND` unknown or not readable; `500` when friends cannot be resolved |
+| `DELETE /api/v1/quizzes/{id}` | role `USER`, author of the quiz | `204` without a body; the same `401`, `403`, `404` and `500` |
+
+**Only the author.** `Quiz.isOwnedBy` accepts the author of a `USER_REGISTERED` quiz only.
+An official quiz answers `403` to everyone, its editor included, and so does a
+`SYSTEM_GENERATED` quiz to its recipient.
+
+**Order of the checks.** The read rule of the detail comes first, so a quiz the caller may
+not read answers `404` with the body of an unknown id and its existence is not revealed.
+A readable quiz of someone else then answers `403 FORBIDDEN`. The body is validated last,
+with the rules of the creation.
+
+**What an edit cannot change.** The id, the author, the type, the language and the creation
+time. These fields are ignored in the body, and so is the `Accept-Language` header.
+
 ## Photos of a game
 
 | Endpoint | Access | Notes |

@@ -18,6 +18,7 @@ import org.plantaludum.base.quiz.application.workflows.INVALID_GAME_ERRORS_CODE
 import org.plantaludum.base.quiz.application.workflows.QUIZ_NOT_FOUND_CODE
 import org.plantaludum.base.quiz.application.workflows.UNKNOWN_QUIZ_SPECIES_CODE
 import org.plantaludum.base.quiz.application.workflows.mapQuizDomainError
+import org.plantaludum.base.quiz.domain.MAX_SPECIES
 import org.plantaludum.base.quiz.domain.game.GameSettings
 import org.plantaludum.base.quiz.domain.game.UserQuizGame
 import org.plantaludum.base.quiz.domain.game.UserQuizGameError
@@ -42,6 +43,10 @@ import java.time.temporal.ChronoUnit
  * Records a finished game. The checks run in this order: the quiz exists, the content is valid,
  * then the id of the game. A game sent a second time is therefore checked like the first one
  * before the stored game is returned.
+ *
+ * A game that started before the species of its quiz changed was played on species the server no
+ * longer knows. It is not compared with the present ones: its correct species only have to be
+ * well-formed ids, and its plants only have to fit the largest possible quiz.
  */
 internal class RecordUserQuizGameUseCase(
     private val findQuizPort: FindQuizPort,
@@ -84,9 +89,10 @@ internal class RecordUserQuizGameUseCase(
                     .also { it.ensureWithinQuestionsPerPlant() }
             }.mapLeft { UseCaseError.DomainError(INVALID_GAME_ERRORS_CODE, it.toErrString()) }.bind()
 
+            val playedOnFormerSpecies = quiz.speciesChangedAt?.let { dto.startedAt < it } ?: false
             val speciesTaxonIds = quiz.species.map { it.taxonId }.toSet()
             gameErrors.forEach { error ->
-                ensure(error.correctTaxonId in speciesTaxonIds) {
+                ensure(playedOnFormerSpecies || error.correctTaxonId in speciesTaxonIds) {
                     UseCaseError.DomainError(
                         UNKNOWN_QUIZ_SPECIES_CODE,
                         "Taxon ${error.correctTaxonId.value} is not part of quiz ${dto.quizId}",
@@ -102,7 +108,7 @@ internal class RecordUserQuizGameUseCase(
                     names = dto.settings.names.toDomain(),
                     timeLimitSeconds = dto.settings.timeLimitSeconds,
                 )
-                settings.ensureFits(quiz.species.size)
+                settings.ensureFits(if (playedOnFormerSpecies) MAX_SPECIES else quiz.species.size)
                 UserQuizGame.of(
                     id = UserQuizGameId.of(dto.id),
                     userId = UserId.of(input.userId),

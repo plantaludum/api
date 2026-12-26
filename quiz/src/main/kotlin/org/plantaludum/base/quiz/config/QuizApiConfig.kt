@@ -1,6 +1,7 @@
 package org.plantaludum.base.quiz.config
 
 import org.plantaludum.base.quiz.application.port.`in`.CreateQuizCommand
+import org.plantaludum.base.quiz.application.port.`in`.DeleteQuizCommand
 import org.plantaludum.base.quiz.application.port.`in`.GetLikedQuizzesQuery
 import org.plantaludum.base.quiz.application.port.`in`.GetUserQuizGameHistoryQuery
 import org.plantaludum.base.quiz.application.port.`in`.GetUserQuizProgressionQuery
@@ -15,6 +16,7 @@ import org.plantaludum.base.quiz.application.port.`in`.UserQuizProgressionApi
 import org.plantaludum.base.quiz.application.port.`in`.RecordUserQuizGameCommand
 import org.plantaludum.base.quiz.application.port.`in`.SearchQuizzesQuery
 import org.plantaludum.base.quiz.application.port.`in`.UnlikeQuizCommand
+import org.plantaludum.base.quiz.application.port.`in`.UpdateQuizCommand
 import org.plantaludum.base.quiz.application.port.out.game.FindUserQuizGamePort
 import org.plantaludum.base.quiz.application.port.out.like.FindUserQuizLikePort
 import org.plantaludum.base.quiz.application.port.out.FindQuizPort
@@ -28,6 +30,7 @@ import org.plantaludum.base.quiz.application.workflows.game.GetPublicUserQuizSta
 import org.plantaludum.base.quiz.application.workflows.game.GetUserQuizStatisticsUseCase
 import org.plantaludum.base.quiz.application.port.out.like.UserQuizLikeEventPort
 import org.plantaludum.base.quiz.application.workflows.CreateQuizUseCase
+import org.plantaludum.base.quiz.application.workflows.DeleteQuizUseCase
 import org.plantaludum.base.quiz.application.workflows.like.GetLikedQuizzesUseCase
 import org.plantaludum.base.quiz.application.workflows.game.GetUserQuizGameHistoryUseCase
 import org.plantaludum.base.quiz.application.workflows.progression.GetUserQuizProgressionUseCase
@@ -37,6 +40,7 @@ import org.plantaludum.base.quiz.application.workflows.GetQuizUseCase
 import org.plantaludum.base.quiz.application.workflows.like.LikeQuizUseCase
 import org.plantaludum.base.quiz.application.workflows.game.RecordUserQuizGameUseCase
 import org.plantaludum.base.quiz.application.workflows.SearchQuizzesUseCase
+import org.plantaludum.base.quiz.application.workflows.UpdateQuizUseCase
 import org.plantaludum.base.quiz.application.workflows.like.UnlikeQuizUseCase
 import org.plantaludum.base.observation.application.port.`in`.ObservationApi
 import org.plantaludum.base.taxon.application.port.`in`.TaxonApi
@@ -61,6 +65,8 @@ class QuizApiConfig {
   ): ModuleApiRegistration<QuizApi> {
     val getQuizUseCase = GetQuizUseCase(findQuizPort, friendshipApi)
     val createQuizUseCase = CreateQuizUseCase(quizEventPort)
+    val updateQuizUseCase = UpdateQuizUseCase(findQuizPort, quizEventPort, friendshipApi)
+    val deleteQuizUseCase = DeleteQuizUseCase(findQuizPort, quizEventPort, friendshipApi)
     val searchQuizzesUseCase = SearchQuizzesUseCase(findQuizPort, friendshipApi, observationApi, taxonApi, userProfileApi)
     val getQuizDetailUseCase = GetQuizDetailUseCase(getQuizUseCase, taxonApi, userProfileApi, observationApi)
     val getQuizGamePhotosUseCase = GetQuizGamePhotosUseCase(getQuizUseCase, observationApi)
@@ -71,6 +77,12 @@ class QuizApiConfig {
 
       override suspend fun createQuiz(command: CreateQuizCommand) =
         createQuizUseCase.execute(command)
+
+      override suspend fun updateQuiz(command: UpdateQuizCommand) =
+        updateQuizUseCase.execute(command)
+
+      override suspend fun deleteQuiz(command: DeleteQuizCommand) =
+        deleteQuizUseCase.execute(command)
 
       override suspend fun searchQuizzes(query: SearchQuizzesQuery) =
         searchQuizzesUseCase.execute(query)

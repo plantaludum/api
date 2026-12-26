@@ -25,7 +25,7 @@ internal class DeliverQuizTaxonsObservationsEnrichmentUseCase(
         val lease = outbox.claim() ?: return false
         try {
             val result = coroutineScope {
-                val delivery = async { receiver.accept(lease.quizId, lease.taxonIds) }
+                val delivery = async { receiver.accept(lease.sourceId, lease.triggerType, lease.taxonIds) }
                 val heartbeat = launch {
                     while (true) {
                         delay(20_000)
@@ -41,7 +41,7 @@ internal class DeliverQuizTaxonsObservationsEnrichmentUseCase(
                     heartbeat.cancel()
                 }
             }
-            if (result is Either.Right && result.value == lease.quizId) {
+            if (result is Either.Right && result.value == lease.sourceId) {
                 outbox.acknowledge(lease)
             } else {
                 val failures = outbox.retry(lease)

@@ -381,3 +381,58 @@ databaseChangeLog:
         - dropColumn:
             tableName: quiz
             columnName: language
+
+  # When the set of species of a quiz last changed. NULL means that it never changed. A game that
+  # started before this time is recorded without a check against the species of the quiz. It is a
+  # TIMESTAMPTZ, unlike updated_at, because it is compared with the start of a game, an instant.
+  # Compatibility: additive. A version of the API that does not know the column neither reads nor
+  # writes it, and its inserts leave it NULL.
+  # Rollback: the column is dropped. A game started before an edit is then checked against the
+  # species the quiz has when the game is sent.
+  - changeSet:
+      id: quiz-12-species-changed-at
+      author: celestin.besson
+      labels: quiz-species-changed-at
+      changes:
+        - addColumn:
+            tableName: quiz
+            columns:
+              - column:
+                  name: species_changed_at
+                  type: TIMESTAMPTZ
+      rollback:
+        - dropColumn:
+            tableName: quiz
+            columnName: species_changed_at
+
+  # One quiz can have several requests waiting: the one of its creation and one per edit that adds
+  # species. source_id is NULL for a creation, whose source is the quiz id.
+  # The index on quiz_id serves the deletion of a quiz, which the former primary key covered.
+  # Compatibility: an insert of (quiz_id, taxon_ids) alone still works through the defaults. A
+  # version of the API that leases by quiz_id would take every row of a quiz at once, so apply
+  # this changeSet together with the API that writes the edit rows.
+  # Rollback: the edit rows are deleted, and the species they hold are not evaluated.
+  # It carries the label of quiz-9 too, because it cannot run without the table of quiz-9.
+  - changeSet:
+      id: quiz-13-enrichment-outbox-per-request
+      author: celestin.besson
+      labels: taxon-observations-enrichment,quiz-edit-enrichment
+      changes:
+        - sql:
+            sql: |
+              ALTER TABLE quiz_taxons_observations_enrichment_outbox
+                DROP CONSTRAINT quiz_taxons_observations_enrichment_outbox_pkey,
+                ADD COLUMN id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+                ADD COLUMN trigger_type VARCHAR(32) NOT NULL DEFAULT 'QUIZ_CREATED',
+                ADD COLUMN source_id VARCHAR(255);
+              CREATE INDEX quiz_taxons_observations_enrichment_outbox_quiz ON quiz_taxons_observations_enrichment_outbox (quiz_id);
+      rollback:
+        - sql:
+            sql: |
+              DELETE FROM quiz_taxons_observations_enrichment_outbox WHERE trigger_type <> 'QUIZ_CREATED';
+              DROP INDEX quiz_taxons_observations_enrichment_outbox_quiz;
+              ALTER TABLE quiz_taxons_observations_enrichment_outbox
+                DROP COLUMN id,
+                DROP COLUMN trigger_type,
+                DROP COLUMN source_id,
+                ADD PRIMARY KEY (quiz_id);

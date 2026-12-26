@@ -8,12 +8,16 @@ import org.plantaludum.common.application.error.ApplicationError
 import org.plantaludum.common.context.ModuleApiRegistry
 
 internal class QuizTaxonsObservationsEnrichmentAdapter : QuizTaxonsObservationsEnrichmentPort {
-    override suspend fun accept(quizId: String, taxonIds: List<String>): Either<ApplicationError, String> {
+    override suspend fun accept(
+        sourceId: String,
+        triggerType: String,
+        taxonIds: List<String>,
+    ): Either<ApplicationError, String> {
         val api = try {
             ModuleApiRegistry.require(TaxonObservationsEnrichmentApi::class)
         } catch (_: IllegalStateException) {
             return Either.Left(ApplicationError.Unexpected(message = "Quiz enrichment receiver is unavailable"))
         }
-        return api.accept(TaxonObservationsEnrichmentCommand(quizId, taxonIds)).map { it.sourceId }
+        return api.accept(TaxonObservationsEnrichmentCommand(sourceId, taxonIds, triggerType)).map { it.sourceId }
     }
 }

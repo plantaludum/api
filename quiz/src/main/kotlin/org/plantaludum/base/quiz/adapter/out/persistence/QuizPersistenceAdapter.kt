@@ -2,11 +2,14 @@ package org.plantaludum.base.quiz.adapter.out.persistence
 
 import arrow.core.Either
 import arrow.core.nonEmptyListOf
+import arrow.core.raise.Raise
 import arrow.core.raise.either
 import arrow.core.raise.ensure
 import arrow.core.raise.ensureNotNull
+import org.plantaludum.base.observation.application.port.`in`.QUIZ_EDITED_TRIGGER
 import org.plantaludum.base.quiz.QuizId
 import org.plantaludum.base.quiz.application.port.`in`.QuizCreatedEvent
+import org.plantaludum.base.quiz.application.port.`in`.QuizDeletedEvent
 import org.plantaludum.base.quiz.application.port.`in`.QuizDtoOut
 import org.plantaludum.base.quiz.application.port.`in`.QuizEvent
 import org.plantaludum.base.quiz.application.port.`in`.QuizDetailRetrievedEvent
@@ -14,9 +17,11 @@ import org.plantaludum.base.quiz.application.port.`in`.QuizGamePhotosDrawnEvent
 import org.plantaludum.base.quiz.application.port.`in`.QuizRetrievedEvent
 import org.plantaludum.base.quiz.application.port.`in`.QuizSortField
 import org.plantaludum.base.quiz.application.port.`in`.QuizType
+import org.plantaludum.base.quiz.application.port.`in`.QuizUpdatedEvent
 import org.plantaludum.base.quiz.application.port.`in`.QuizzesSearchedEvent
 import org.plantaludum.base.quiz.application.port.out.FindQuizPort
 import org.plantaludum.base.quiz.application.port.out.QuizEventPort
+import org.plantaludum.base.quiz.application.port.out.QuizMissing
 import org.plantaludum.base.quiz.application.port.out.QuizSearchCriteria
 import org.plantaludum.base.quiz.adapter.out.persistence.ranking.QuizPopularityMetric
 import org.plantaludum.base.quiz.domain.EditorialQuiz
@@ -48,6 +53,7 @@ import org.springframework.jdbc.support.SqlArrayValue
 import org.springframework.transaction.PlatformTransactionManager
 import org.springframework.transaction.TransactionException
 import org.springframework.transaction.support.TransactionTemplate
+import java.util.UUID
 
 internal class QuizPersistenceAdapter(
     private val quizRepository: QuizRepository,
@@ -375,26 +381,25 @@ internal class QuizPersistenceAdapter(
         either {
             when (event) {
                 is QuizCreatedEvent -> {
-                    // Assigned (non-generated) id: insert() explicitly rather than save().
-                    try {
-                        workflowBoundary {
-                            transaction.executeWithoutResult {
-                                jdbcAggregateOperations.insert(event.quizDto.toEntity())
-                                namedParameterJdbcTemplate.update(
-                                    "INSERT INTO quiz_taxons_observations_enrichment_outbox (quiz_id, taxon_ids) VALUES (:id, :taxa)",
-                                    mapOf(
-                                        "id" to event.quizDto.id,
-                                        "taxa" to SqlArrayValue(
-                                            "varchar",
-                                            *event.quizDto.species.map { it.taxonId }.distinct().toTypedArray(),
-                                        ),
-                                    ),
-                                )
-                            }
-                        }
-                    } catch (failure: TransactionException) {
-                        raise(ServerError(failure.message ?: "Quiz transaction failed"))
+                    inTransaction {
+                        // Assigned (non-generated) id: insert() explicitly rather than save().
+                        jdbcAggregateOperations.insert(event.quizDto.toEntity())
+                        namedParameterJdbcTemplate.update(
+                            "INSERT INTO quiz_taxons_observations_enrichment_outbox (quiz_id, taxon_ids) VALUES (:id, :taxa)",
+                            mapOf(
+                                "id" to event.quizDto.id,
+                                "taxa" to varcharArray(event.quizDto.species.map { it.taxonId }.distinct()),
+                            ),
+                        )
                     }
+                    event
+                }
+                is QuizUpdatedEvent -> {
+                    inTransaction { update(event) }
+                    event
+                }
+                is QuizDeletedEvent -> {
+                    inTransaction { delete(event.quizId) }
                     event
                 }
                 is QuizRetrievedEvent -> raise(ServerError("QuizRetrievedEvent is not a persistable event"))
@@ -405,11 +410,82 @@ internal class QuizPersistenceAdapter(
         }
     }
 
+    /** A failure must leave [block] as an exception: a value returned from it commits. */
+    context(raise: Raise<WorkflowError>)
+    private suspend fun inTransaction(block: () -> Unit) {
+        try {
+            workflowBoundary { transaction.executeWithoutResult { block() } }
+        } catch (missing: QuizMissing) {
+            raise.raise(missing)
+        } catch (failure: TransactionException) {
+            raise.raise(ServerError(failure.message ?: "Quiz transaction failed"))
+        }
+    }
+
+    private fun update(event: QuizUpdatedEvent) {
+        val quizId = event.quizDto.id
+        lockQuiz(quizId)
+        jdbcAggregateOperations.update(event.quizDto.toEntity())
+        if (event.speciesChanged) {
+            namedParameterJdbcTemplate.update(
+                "UPDATE quiz SET species_changed_at = clock_timestamp() WHERE id = :id",
+                mapOf("id" to quizId),
+            )
+        }
+        if (event.addedTaxonIds.isNotEmpty()) {
+            namedParameterJdbcTemplate.update(
+                """
+                INSERT INTO quiz_taxons_observations_enrichment_outbox (quiz_id, taxon_ids, trigger_type, source_id)
+                VALUES (:id, :taxa, :trigger, :source)
+                """.trimIndent(),
+                mapOf(
+                    "id" to quizId,
+                    "taxa" to varcharArray(event.addedTaxonIds),
+                    "trigger" to QUIZ_EDITED_TRIGGER,
+                    // The receiver ignores a pair (trigger, source) it has already accepted, so the
+                    // quiz id alone would make it drop every edit after the first one.
+                    "source" to "$quizId:${UUID.randomUUID()}",
+                ),
+            )
+        }
+    }
+
+    /**
+     * Likes and progressions hold the quiz id without a foreign key, so nothing cascades to them.
+     * The recorded games hold it too and stay on purpose: they belong to the history of the players.
+     */
+    private fun delete(quizId: String) {
+        lockQuiz(quizId)
+        listOf(
+            "DELETE FROM quiz_taxons_observations_enrichment_outbox WHERE quiz_id = :id",
+            "DELETE FROM quiz_like WHERE quiz_id = :id",
+            "DELETE FROM quiz_progression WHERE quiz_id = :id",
+            "DELETE FROM quiz WHERE id = :id",
+        ).forEach { namedParameterJdbcTemplate.update(it, mapOf("id" to quizId)) }
+    }
+
+    /**
+     * Makes the edits and the deletion of one quiz run one after the other. Without the lock, an
+     * edit that commits during a deletion could leave an enrichment request without its quiz.
+     */
+    private fun lockQuiz(quizId: String) {
+        val found = namedParameterJdbcTemplate.queryForList(
+            "SELECT id FROM quiz WHERE id = :id FOR UPDATE",
+            mapOf("id" to quizId),
+            String::class.java,
+        )
+        if (found.isEmpty()) throw QuizMissing(quizId)
+    }
+
+    private fun varcharArray(values: List<String>) = SqlArrayValue("varchar", *values.toTypedArray())
+
     private fun QuizEntity.toRegisteredQuiz(): Either<WorkflowError, Quiz> =
         either<ValidationErrors, Quiz> {
             val quizId = QuizId.of(id)
             val quizName = name.toNonEmptyString()
-            val quizSpecies = species.map { record ->
+            // Rows are read without an order, and an edit can write new rows into the space freed by
+            // the old ones. The generated ids follow the order in which the author gave the species.
+            val quizSpecies = species.sortedBy { it.id }.map { record ->
                 QuizSpecies.of(record.taxonId, record.observations.map { it.observationId })
             }
             val quizLanguage = language?.let { QuizLanguage.of(it) }
@@ -423,6 +499,7 @@ internal class QuizPersistenceAdapter(
                     createdAt = createdAt,
                     updatedAt = updatedAt,
                     language = quizLanguage,
+                    speciesChangedAt = speciesChangedAt,
                 )
                 // EditorialQuiz.of always builds GLOBAL, so a non-GLOBAL stored row is a corruption:
                 // report it as a validation error instead of silently coercing the column. The check
@@ -443,6 +520,7 @@ internal class QuizPersistenceAdapter(
                         createdAt = createdAt,
                         updatedAt = updatedAt,
                         language = quizLanguage,
+                        speciesChangedAt = speciesChangedAt,
                     )
                 }
                 QuizType.SYSTEM_GENERATED -> SystemGeneratedQuiz.of(
@@ -453,6 +531,7 @@ internal class QuizPersistenceAdapter(
                     createdAt = createdAt,
                     updatedAt = updatedAt,
                     language = quizLanguage,
+                    speciesChangedAt = speciesChangedAt,
                 )
             }
         }.mapLeft { WorkflowValidationError(it) }

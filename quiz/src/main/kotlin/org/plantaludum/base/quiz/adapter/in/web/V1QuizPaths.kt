@@ -6,6 +6,8 @@ internal object V1QuizPaths {
 
   const val CREATE_QUIZ = "$V1/quizzes"
   const val GET_QUIZ = "$V1/quizzes/{id}"
+  const val UPDATE_QUIZ = "$V1/quizzes/{id}"
+  const val DELETE_QUIZ = "$V1/quizzes/{id}"
   const val GET_QUIZ_DETAIL = "$V1/quizzes/{id}/detail"
   const val GET_QUIZ_GAME_PHOTOS = "$V1/quizzes/{id}/game-photos"
 

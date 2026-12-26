@@ -4,5 +4,6 @@ import arrow.core.Either
 import org.plantaludum.common.application.error.ApplicationError
 
 internal fun interface QuizTaxonsObservationsEnrichmentPort {
-    suspend fun accept(quizId: String, taxonIds: List<String>): Either<ApplicationError, String>
+    /** Returns the source id of the request accepted. */
+    suspend fun accept(sourceId: String, triggerType: String, taxonIds: List<String>): Either<ApplicationError, String>
 }

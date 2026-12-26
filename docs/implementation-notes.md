@@ -96,6 +96,9 @@ a note when the code it describes changes.
 - The server test configuration turns `observation.enrichment.search.enabled` off so that no test calls the real GBIF. A test that needs the fetches must stub GBIF and turn it on itself.
 - A GBIF download predicate of type `in` takes a `values` array of strings. The Catalogue of Life `checklistKey` must be set both in the `TAXON_KEY` predicate and at the root of the request.
 - The GBIF download client follows no redirect by itself. Only the archive link may redirect, at most 3 times, to a trusted host and without the account credentials.
+- `quiz_taxons_observations_enrichment_outbox` holds one row per request, not per quiz: one for the creation and one for each edit that adds species. Lease, acknowledge and retry by `id`, never by `quiz_id`. An edit row holds the added species only.
+- The source id of an edit is `<quizId>:<UUID>` with the trigger `QUIZ_EDITED`. The quiz id alone cannot be reused: `taxon_observations_enrichment_request` keeps a permanent receipt per `(trigger_type, source_id)`, so the receipt of the first edit would swallow every later one without an error.
+- No code reads `source_id` as a quiz id. Its readers in the `observation` module are `TaxonObservationsEnrichmentRequestStoreAdapter` (receipt), `TaxonObservationsEnrichmentBatchStoreAdapter` (joins on the full key) and `AcceptTaxonObservationsEnrichmentUseCase` (returned as received); the same three are the only ones to use `trigger_type`. The `./enrich` commands read neither. A new reader that needs the quiz takes the part before the colon.
 - Before setting `TAXON_OBSERVATIONS_ENRICHMENT_ENABLED=true`, validate the request, the account history and the archive link against the real GBIF with one species: no such check is recorded.
 
 ## media-licensing
@@ -160,6 +163,9 @@ a note when the code it describes changes.
 - The game, its mistakes and the progression are written in one transaction with plain SQL (`UserQuizGamePersistenceAdapter.record`), not through a Spring Data aggregate: the insert uses `ON CONFLICT (id) DO NOTHING` so that two simultaneous sendings of one game neither fail nor count twice, and the progression is one upsert that increments in the database.
 - The game id comes from the client. A second sending by the same user answers 200 with the game first recorded, whatever the new body holds; the content is still validated first, so an invalid second sending is refused with 400. An id recorded by another user answers 409 `GAME_ID_CONFLICT`.
 - lastPlayedAt is the latest finishedAt of the completed games (`GREATEST`), so a game sent late counts without moving it backward. finishedAt is supplied by the client and is not compared with the server clock.
+- A game whose `startedAt` is before `quiz.species_changed_at` was played on species the server no longer knows. `RecordUserQuizGameUseCase` then skips the check of its mistakes against the species of the quiz and accepts up to `MAX_SPECIES` plants. The column is set only when the set of species changes: `updated_at` also moves on a rename or a new order, which would turn the checks off for no reason, and it is a local time without zone, while `startedAt` is an instant.
+- `species_changed_at` is written by its own statement and is read-only in `QuizEntity`: the quiz DTO does not carry it, so saving the entity would erase it at the next rename.
+- `startedAt` comes from the clock of the device. A device that runs ahead can send a game started before the edit with a later `startedAt`: the game is refused with 400 as if the edit had come first. A client can also back-date it to skip the check, on an edited quiz only.
 - The numbers of a game are supplied by the client and only checked for consistency (counts against the settings and the mistakes, mistakes against the species of the quiz). Add a server check before building any ranking on them.
 - Instants are truncated to microseconds before they are stored, so the answer to the first sending equals the game read back later.
 - `errors` may be omitted from the body: `@JsonSetter(nulls = AS_EMPTY)` on the DTO makes this work, because the HTTP converter does not apply the Kotlin default value.
@@ -192,6 +198,17 @@ a note when the code it describes changes.
 - The language of a quiz is the first code of `LanguagePreference.requested` for the `Accept-Language` header of the creation request, so `nb` gives `nob` and `no` gives `nor`. Without a usable header the quiz has no language: the English fallback of the names is not used, because it would label as English every quiz created without a header. The language is never read from the body and never changes afterwards.
 - The stored language is the language the author reads, not a language detected in the name: an author whose header says English and who writes a French name is ranked as English.
 - In `QuizPersistenceAdapter`, a failure while saving the quiz and its outbox row must leave the transaction block as an exception and become an `Either` outside it. A `Left` returned inside `TransactionTemplate` commits instead of rolling back.
+
+## quiz-management
+
+- `LoadOwnQuizStep` serves the edit and the deletion, and its order matters: an unknown or unreadable quiz answers 404, then a readable quiz of someone else 403, then the body is validated (400). Answering 403 first would reveal that a private quiz exists. An official quiz has no owner, not even its editor.
+- `LoadOwnQuizStep` is generic, and the workflow library finds the input type of a step by reflection: a generic step must receive its `inputClass`, otherwise it compiles and every run answers 500.
+- `PUT` replaces the species as sent: a client that does not send the pinned observations back removes them.
+- There is no version check: when an author edits on two devices, the last save wins and nothing warns.
+- The edit and the deletion lock the quiz row first (`SELECT ... FOR UPDATE`). A quiz deleted between the read and the write throws `QuizMissing` out of the transaction, which rolls it back, and answers 404.
+- An edit deletes and inserts the rows of `quiz_species` again. PostgreSQL may write them in freed space, so a read without an order can shuffle them: `QuizPersistenceAdapter` sorts them by their generated id, which follows the order sent.
+- A deletion is final and has no trace. `quiz_like` and `quiz_progression` hold the quiz id without a foreign key, so the adapter deletes them itself: a new table that refers to a quiz must be added there. The likes of other users disappear without a notice.
+- The games stay in `quiz_game` after a deletion: the history lists them without a name and without a photo, and the statistics still count them. A game played on a deleted quiz but not sent yet answers 404, like any unknown quiz.
 
 ## quiz-play
 

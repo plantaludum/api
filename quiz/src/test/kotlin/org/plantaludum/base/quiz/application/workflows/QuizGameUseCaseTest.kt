@@ -40,6 +40,7 @@ import org.plantaludum.base.quiz.application.port.`in`.RecordUserQuizGameCommand
 import org.plantaludum.base.quiz.application.port.`in`.RecordUserQuizGameDtoIn
 import org.plantaludum.base.quiz.application.port.`in`.UnknownQuizSpeciesError
 import org.plantaludum.base.quiz.application.port.`in`.UserQuizGameErrorDtoIn
+import org.plantaludum.base.quiz.application.port.`in`.UserQuizGameRecordedEvent
 import org.plantaludum.base.quiz.application.port.out.FindQuizPort
 import org.plantaludum.base.quiz.application.port.out.QuizSearchCriteria
 import org.plantaludum.base.quiz.application.port.out.game.FindUserQuizGamePort
@@ -61,6 +62,7 @@ import org.plantaludum.base.quiz.domain.game.UserQuizGame
 import org.plantaludum.base.quiz.domain.game.UserQuizGameId
 import org.plantaludum.base.quiz.domain.progression.UserQuizProgression
 import org.plantaludum.base.user.UserId
+import org.plantaludum.common.application.error.ApplicationError
 import org.plantaludum.common.application.pagination.PageQuery
 import org.plantaludum.common.application.pagination.PagedResult
 import org.plantaludum.common.types.ValidationErrors
@@ -79,11 +81,12 @@ private fun quiz(
     author: String = OTHER_AUTHOR,
     taxa: List<String> = (1..8).map { "T$it" },
     name: String = "Flore des prés",
+    speciesChangedAt: Instant? = null,
 ): Quiz = either<ValidationErrors, Quiz> {
     val now = LocalDateTime.now()
     UserRegisteredQuiz.of(
         QuizId.generate(), name.toNonEmptyString(), visibility, UserId.of(author),
-        taxa.map { QuizSpecies.of(it, emptyList()) }, now, now,
+        taxa.map { QuizSpecies.of(it, emptyList()) }, now, now, speciesChangedAt = speciesChangedAt,
     )
 }.getOrNull()!!
 
@@ -342,6 +345,63 @@ class RecordUserQuizGameUseCaseTest {
             assertThat(rejected(gameDto(played.id.value, durationSeconds = -1))).isInstanceOf(InvalidGameError::class)
             assertThat(rejected(gameDto(played.id.value, finishedAt = START.minusSeconds(1)))).isInstanceOf(InvalidGameError::class)
             assertThat(record(gameDto(played.id.value, durationSeconds = 0, finishedAt = START)).isRight()).isTrue()
+        }
+    }
+
+    private suspend fun recordOnFiveSpecies(
+        speciesChangedAt: Instant?,
+        plantCount: Int = 4,
+        errors: List<UserQuizGameErrorDtoIn> = emptyList(),
+    ): Either<ApplicationError, UserQuizGameRecordedEvent> {
+        val edited = quiz(taxa = (1..5).map { "T$it" }, speciesChangedAt = speciesChangedAt)
+        val dto = gameDto(edited.id.value, plantCount = plantCount, questionCount = plantCount * 2, errors = errors)
+        return record(dto, quizzes = listOf(edited))
+    }
+
+    @Test
+    fun `accepts a mistake on a removed species when the game started before the change`() {
+        runBlocking {
+            val result = recordOnFiveSpecies(START.plusSeconds(1), errors = listOf(wrong("T8", "T1")))
+
+            assertThat((result as Either.Right).value.game.errors.single().correctTaxonId).isEqualTo("T8")
+        }
+    }
+
+    @Test
+    fun `refuses a mistake on a removed species when the game started at or after the change`() {
+        runBlocking {
+            listOf(START, START.minusSeconds(1)).forEach { changedAt ->
+                val result = recordOnFiveSpecies(changedAt, errors = listOf(wrong("T8", "T1")))
+                assertThat((result as Either.Left).value).isInstanceOf(UnknownQuizSpeciesError::class)
+            }
+        }
+    }
+
+    @Test
+    fun `accepts the plants of a quiz shortened during the game, up to the largest quiz`() {
+        runBlocking {
+            assertThat(recordOnFiveSpecies(START.plusSeconds(1), plantCount = 8).isRight()).isTrue()
+            assertThat(recordOnFiveSpecies(START.plusSeconds(1), plantCount = 10).isRight()).isTrue()
+            val tooMany = recordOnFiveSpecies(START.plusSeconds(1), plantCount = 11)
+            assertThat((tooMany as Either.Left).value).isInstanceOf(InvalidGameError::class)
+        }
+    }
+
+    @Test
+    fun `still refuses a malformed correct species on a game started before the change`() {
+        runBlocking {
+            val result = recordOnFiveSpecies(START.plusSeconds(1), errors = listOf(wrong("not a taxon", "T1")))
+            assertThat((result as Either.Left).value).isInstanceOf(InvalidGameErrorsError::class)
+        }
+    }
+
+    @Test
+    fun `keeps both checks on a quiz whose species never changed`() {
+        runBlocking {
+            val mistake = recordOnFiveSpecies(speciesChangedAt = null, errors = listOf(wrong("T8", "T1")))
+            assertThat((mistake as Either.Left).value).isInstanceOf(UnknownQuizSpeciesError::class)
+            val plants = recordOnFiveSpecies(speciesChangedAt = null, plantCount = 8)
+            assertThat((plants as Either.Left).value).isInstanceOf(InvalidGameError::class)
         }
     }
 }

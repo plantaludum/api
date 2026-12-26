@@ -83,4 +83,67 @@ class QuizTaxonsObservationsEnrichmentFlowIntegrationTest : BaseWebTest() {
         assertThat(jdbc.queryForObject("SELECT count(*) FROM quiz WHERE name = ?", Long::class.java, name)).isEqualTo(0L)
         assertThat(jdbc.queryForList(intents, String::class.java)).isEqualTo(before)
     }
+
+    private fun quizBody(name: String, taxa: List<String>) = mapOf(
+        "name" to name,
+        "visibility" to "PRIVATE",
+        "species" to taxa.map { mapOf("taxonId" to it, "observationIds" to emptyList<Long>()) },
+    )
+
+    private fun pending(quizId: String): Long =
+        requireNotNull(jdbc.queryForObject("SELECT count(*) FROM quiz_taxons_observations_enrichment_outbox WHERE quiz_id = ?", Long::class.java, quizId))
+
+    private fun awaitDelivery(quizId: String) {
+        assertThat((1..100).any { if (pending(quizId) == 0L) true else { Thread.sleep(25); false } }).isTrue()
+    }
+
+    /** The species evaluated for the edits of a quiz, one set per request. */
+    private fun evaluatedForEdits(quizId: String): List<Set<String>> =
+        jdbc.queryForList(
+            "SELECT source_id, species_id FROM taxon_observations_enrichment_request_species " +
+                "WHERE trigger_type = 'QUIZ_EDITED' AND source_id LIKE ?",
+            "$quizId:%",
+        ).groupBy({ it["source_id"] }, { it["species_id"] as String }).values.map { it.toSet() }
+
+    @Test
+    fun `an edit has only its added species evaluated, and a rename none`() {
+        val token = tokenFor("quiz-enrichment-edit", roles = listOf("USER"))
+        val taxa = listOf("EDIT-A", "EDIT-B", "EDIT-C", "EDIT-D")
+        // Only a species of the reference is linked to its request.
+        (taxa + listOf("EDIT-E", "EDIT-F")).forEach {
+            jdbc.update(
+                "INSERT INTO taxon (id, scientific_name_full, scientific_name_canonical, rank, status) VALUES (?, ?, ?, 'species', 'accepted')",
+                it, "Fixture $it L.", "Fixture $it",
+            )
+        }
+        val id = post("/api/v1/quizzes", quizBody("Modifié", taxa), token).then().statusCode(201).extract().jsonPath().getString("id")
+        awaitDelivery(id)
+
+        put("/api/v1/quizzes/$id", quizBody("Renommé", taxa), token).then().statusCode(200)
+        assertThat(pending(id)).isEqualTo(0L)
+        assertThat(evaluatedForEdits(id)).isEqualTo(emptyList())
+
+        put("/api/v1/quizzes/$id", quizBody("Renommé", taxa.drop(1) + listOf("EDIT-E", "EDIT-F")), token).then().statusCode(200)
+        awaitDelivery(id)
+        assertThat(evaluatedForEdits(id)).isEqualTo(listOf(setOf("EDIT-E", "EDIT-F")))
+    }
+
+    @Test
+    fun `a quiz deleted before its delivery leaves no request`() {
+        val token = tokenFor("quiz-enrichment-deleted", roles = listOf("USER"))
+        val id = post("/api/v1/quizzes", quizBody("Supprimé", listOf("MISSING-A", "MISSING-B", "MISSING-C", "MISSING-D")), token)
+            .then().statusCode(201).extract().jsonPath().getString("id")
+        awaitDelivery(id)
+        // A row that is not due yet stands for a request whose delivery has not started.
+        jdbc.update(
+            "INSERT INTO quiz_taxons_observations_enrichment_outbox (quiz_id, taxon_ids, trigger_type, source_id, next_attempt_at) " +
+                "VALUES (?, '{MISSING-E}', 'QUIZ_EDITED', ?, now() + interval '1 hour')",
+            id, "$id:not-delivered",
+        )
+
+        delete("/api/v1/quizzes/$id", token).then().statusCode(204)
+
+        assertThat(pending(id)).isEqualTo(0L)
+        assertThat(evaluatedForEdits(id)).isEqualTo(emptyList())
+    }
 }

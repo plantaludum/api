@@ -51,6 +51,27 @@ data class CreateQuizDtoIn(
     val species: List<QuizSpeciesDtoIn>,
 )
 
+@Schema(description = "Request body to replace the name, the visibility and the species of a quiz.")
+data class UpdateQuizDtoIn(
+    @get:Schema(description = "New display name of the quiz.", example = "Wildflowers of the Alps")
+    val name: String,
+    @get:Schema(
+        description = "Who can see the quiz from now on.",
+        allowableValues = ["GLOBAL", "UNLISTED", "FRIEND", "PRIVATE"],
+        example = "GLOBAL",
+    )
+    val visibility: String,
+    @get:ArraySchema(
+        arraySchema = Schema(
+            description = "All the species of the quiz, in author-defined order. The list replaces the " +
+                "stored one, pinned observations included.",
+        ),
+        minItems = MIN_SPECIES_PER_QUIZ,
+        maxItems = MAX_SPECIES_PER_QUIZ,
+    )
+    val species: List<QuizSpeciesDtoIn>,
+)
+
 @Schema(description = "A species entry in a quiz being created.")
 data class QuizSpeciesDtoIn(
     @get:Schema(description = "Catalogue of Life id of the species.", example = "3W7ZK")

@@ -659,3 +659,46 @@ Verified on the dev database (2026-12-25): `mvn -N liquibase:update` → `Run: 1
 `mvn -N liquibase:rollback -Dliquibase.rollbackCount=1` drops the columns; a second update adds
 them again. `DatasetInformationMigrationTest` covers the update, the rollback and the update again
 on a container of its own.
+
+## Quiz edition: `quiz-12-species-changed-at` and `quiz-13-enrichment-outbox-per-request`
+
+Two changeSets in `db.changelog-quiz.yaml`, for the edit of a quiz.
+
+`quiz-12` adds `quiz.species_changed_at TIMESTAMPTZ`, nullable: when the set of species of the quiz
+last changed. There is no backfill: `NULL` means that it never changed.
+
+- **Compatibility with the deployed version**: a version of the API that does not know the column
+  neither reads nor writes it, and its inserts leave it `NULL`. A version that knows it fails on
+  every read of a quiz until the column exists.
+- **Rollback**: drops the column. A game started before an edit is then checked against the species
+  the quiz has when the game is sent, and can be refused.
+- The changeSet has the label `quiz-species-changed-at`. `QuizEditorialMigrationTest` leaves it out
+  because its rollbacks count changeSets from the end of the quiz changelog.
+
+`quiz-13` lets `quiz_taxons_observations_enrichment_outbox` hold several requests per quiz:
+
+| Column | Type | Note |
+|---|---|---|
+| `id` | `bigint` identity | the new primary key, instead of `quiz_id` |
+| `trigger_type` | `varchar(32)` not null, default `QUIZ_CREATED` | `QUIZ_CREATED` or `QUIZ_EDITED` |
+| `source_id` | `varchar(255)` | null for a creation, whose source is the quiz id |
+
+The index `quiz_taxons_observations_enrichment_outbox_quiz` on `quiz_id` replaces the former key
+for the deletion of a quiz.
+
+- **Compatibility with the deployed version**: an insert of `(quiz_id, taxon_ids)` alone still
+  works through the defaults. A version of the API that leases by `quiz_id` takes all the rows of a
+  quiz at once and sends them under the quiz id, which is right only while each quiz has one row.
+  The changeSet is therefore **applied together with the new API**, the only one to write edit rows.
+- **Rollback**: deletes the edit rows, whose species are then not evaluated, and restores the
+  primary key on `quiz_id`. Roll back **after** the previous API is redeployed, so that no edit row
+  is written meanwhile.
+- The changeSet has the labels `taxon-observations-enrichment` and `quiz-edit-enrichment`: the tests
+  that leave the first one out have no outbox table to change.
+
+**Deployment order**: run `mvn -N liquibase:update`, then deploy the API at once.
+
+Verified on the dev database (2026-12-26): `mvn -N liquibase:update` → `Run: 2, Previously run: 47`;
+`mvn -N liquibase:rollback -Dliquibase.rollbackCount=2` reverts both; a second update applies them
+again. `QuizSpeciesChangedAtMigrationTest` and `QuizTaxonsObservationsEnrichmentMigrationTest` cover
+the update, the rollback and the update again on containers of their own.

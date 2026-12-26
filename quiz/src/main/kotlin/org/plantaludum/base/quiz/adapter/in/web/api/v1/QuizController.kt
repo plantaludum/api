@@ -10,6 +10,7 @@ import org.plantaludum.base.quiz.adapter.`in`.web.V1QuizPaths
 import org.plantaludum.base.quiz.application.mappers.toPageDtoOut
 import org.plantaludum.base.quiz.application.port.`in`.CreateQuizCommand
 import org.plantaludum.base.quiz.application.port.`in`.CreateQuizDtoIn
+import org.plantaludum.base.quiz.application.port.`in`.DeleteQuizCommand
 import org.plantaludum.base.quiz.application.port.`in`.GetQuizDetailQuery
 import org.plantaludum.base.quiz.application.port.`in`.GetQuizGamePhotosQuery
 import org.plantaludum.base.quiz.application.port.`in`.QuizGamePhotosDtoIn
@@ -22,6 +23,8 @@ import org.plantaludum.base.quiz.application.port.`in`.QuizSortField
 import org.plantaludum.base.quiz.application.port.`in`.QuizSearchPageDtoOut
 import org.plantaludum.base.quiz.application.port.`in`.QuizType
 import org.plantaludum.base.quiz.application.port.`in`.SearchQuizzesQuery
+import org.plantaludum.base.quiz.application.port.`in`.UpdateQuizCommand
+import org.plantaludum.base.quiz.application.port.`in`.UpdateQuizDtoIn
 import org.plantaludum.base.user.application.port.`in`.AuthenticatedUser
 import org.plantaludum.base.user.application.port.`in`.HasRole
 import org.plantaludum.common.application.error.ApplicationError
@@ -36,16 +39,18 @@ import org.springframework.http.HttpHeaders
 import org.springframework.http.HttpStatus
 import org.springframework.http.ResponseEntity
 import org.springframework.security.access.prepost.PreAuthorize
+import org.springframework.web.bind.annotation.DeleteMapping
 import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.PathVariable
 import org.springframework.web.bind.annotation.PostMapping
+import org.springframework.web.bind.annotation.PutMapping
 import org.springframework.web.bind.annotation.RequestBody
 import org.springframework.web.bind.annotation.RequestHeader
 import org.springframework.web.bind.annotation.RequestParam
 import org.springframework.web.bind.annotation.RestController
 import java.time.LocalDateTime
 
-@Tag(name = "quizzes", description = "Create and read quizzes.")
+@Tag(name = "quizzes", description = "Create, read, edit and delete quizzes.")
 @RestController
 class QuizController(
   private val quizApi: QuizApi,
@@ -88,6 +93,97 @@ class QuizController(
       ),
     )
       .fold({ it.toErrorResponse() }, { ResponseEntity.status(HttpStatus.CREATED).body(it.quizDto) })
+
+  @Operation(
+    operationId = "updateQuiz",
+    summary = "Edit a quiz",
+    description = "Replaces the name, the visibility and the species of a quiz. Only its author, with " +
+      "the USER role, can edit it. The body replaces the whole list of species: a species or a " +
+      "pinned observation left out of the body is removed from the quiz. The id, the author, the " +
+      "type, the language and the creation time never change, and body fields other than the three " +
+      "above are ignored. The rules of the creation apply to the body, after the check of the " +
+      "caller. When two edits overlap, the last one wins. The answer is a single quiz: no " +
+      "pagination and no order apply.",
+  )
+  @ApiResponse(
+    responseCode = "200",
+    description = "The edited quiz, its species in the order of the body.",
+    content = [Content(schema = Schema(implementation = QuizDtoOut::class))],
+  )
+  @ApiResponse(
+    responseCode = "400",
+    description = "Invalid quiz payload. The quiz is unchanged.",
+    content = [Content(schema = Schema(implementation = ApplicationError::class))],
+  )
+  @ApiResponse(
+    responseCode = "401",
+    description = "No valid token.",
+    content = [Content(schema = Schema(implementation = ApplicationError::class))],
+  )
+  @ApiResponse(
+    responseCode = "403",
+    description = "The caller has no USER role, or can read the quiz but is not its author. An official or a " +
+      "system-generated quiz has no author who can change it. The quiz is unchanged.",
+    content = [Content(schema = Schema(implementation = ApplicationError::class))],
+  )
+  @ApiResponse(
+    responseCode = "404",
+    description = "QUIZ_NOT_FOUND: no quiz with this id, or the quiz is not visible to the caller.",
+    content = [Content(schema = Schema(implementation = ApplicationError::class))],
+  )
+  @ApiResponse(
+    responseCode = "500",
+    description = "The visibility of the quiz could not be decided (for example, friends could not be resolved).",
+    content = [Content(schema = Schema(implementation = ApplicationError::class))],
+  )
+  @PutMapping(V1QuizPaths.UPDATE_QUIZ)
+  @PreAuthorize(HasRole.USER)
+  suspend fun update(
+    @CurrentUser user: AuthenticatedUser,
+    @Parameter(description = "Id of the quiz.") @PathVariable id: String,
+    @RequestBody dto: UpdateQuizDtoIn,
+  ): ResponseEntity<*> =
+    quizApi.updateQuiz(UpdateQuizCommand(quizId = id, callerId = user.id, quizDto = dto))
+      .fold({ it.toErrorResponse() }, { ResponseEntity.ok(it.quizDto) })
+
+  @Operation(
+    operationId = "deleteQuiz",
+    summary = "Delete a quiz",
+    description = "Deletes a quiz for good, with its species, the likes of every user on it and the " +
+      "progressions of every player on it. The recorded games are kept, without the name of the " +
+      "quiz. Only the author of the quiz, with the USER role, can delete it. No pagination and no " +
+      "order apply.",
+  )
+  @ApiResponse(responseCode = "204", description = "The quiz is deleted.", content = [Content()])
+  @ApiResponse(
+    responseCode = "401",
+    description = "No valid token.",
+    content = [Content(schema = Schema(implementation = ApplicationError::class))],
+  )
+  @ApiResponse(
+    responseCode = "403",
+    description = "The caller has no USER role, or can read the quiz but is not its author. An official or a " +
+      "system-generated quiz has no author who can change it. The quiz is unchanged.",
+    content = [Content(schema = Schema(implementation = ApplicationError::class))],
+  )
+  @ApiResponse(
+    responseCode = "404",
+    description = "QUIZ_NOT_FOUND: no quiz with this id, or the quiz is not visible to the caller.",
+    content = [Content(schema = Schema(implementation = ApplicationError::class))],
+  )
+  @ApiResponse(
+    responseCode = "500",
+    description = "The visibility of the quiz could not be decided (for example, friends could not be resolved).",
+    content = [Content(schema = Schema(implementation = ApplicationError::class))],
+  )
+  @DeleteMapping(V1QuizPaths.DELETE_QUIZ)
+  @PreAuthorize(HasRole.USER)
+  suspend fun delete(
+    @CurrentUser user: AuthenticatedUser,
+    @Parameter(description = "Id of the quiz.") @PathVariable id: String,
+  ): ResponseEntity<*> =
+    quizApi.deleteQuiz(DeleteQuizCommand(quizId = id, callerId = user.id))
+      .fold({ it.toErrorResponse() }, { ResponseEntity.noContent().build<Unit>() })
 
   @Operation(
     operationId = "getQuiz",

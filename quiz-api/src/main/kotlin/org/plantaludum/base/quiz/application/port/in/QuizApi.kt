@@ -46,6 +46,16 @@ data class CreateQuizCommand(
     val language: String? = null,
 ) : Command
 
+/** Replaces the name, the visibility and the species of a quiz that [callerId] authored. */
+data class UpdateQuizCommand(
+    val quizId: String,
+    val callerId: String,
+    val quizDto: UpdateQuizDtoIn,
+) : Command
+
+/** Deletes for good a quiz that [callerId] authored. */
+data class DeleteQuizCommand(val quizId: String, val callerId: String) : Command
+
 /**
  * Whitelisted sortable fields for quiz search.
  *
@@ -116,6 +126,20 @@ data class QuizCreatedEvent(
     val quizDto: QuizDtoOut,
 ) : AppEvent(), QuizEvent
 
+/**
+ * [addedTaxonIds] are the distinct species of the edited quiz that it did not hold before.
+ * [speciesChanged] tells whether the set of species differs; a new order alone does not count.
+ */
+data class QuizUpdatedEvent(
+    val quizDto: QuizDtoOut,
+    val addedTaxonIds: List<String>,
+    val speciesChanged: Boolean,
+) : AppEvent(), QuizEvent
+
+data class QuizDeletedEvent(
+    val quizId: String,
+) : AppEvent(), QuizEvent
+
 data class QuizRetrievedEvent(
     val quizDto: QuizDtoOut,
 ) : AppEvent(), QuizEvent
@@ -152,6 +176,16 @@ data class InvalidGamePhotosRequestError(
 interface QuizApi {
     suspend fun getQuizWithId(query: GetQuizWithIdQuery): Either<ApplicationError, QuizRetrievedEvent>
     suspend fun createQuiz(command: CreateQuizCommand): Either<ApplicationError, QuizCreatedEvent>
+
+    /**
+     * Edits a quiz of the caller. A quiz the caller cannot read answers as an unknown id, and a
+     * readable quiz of someone else is forbidden; both are decided before the payload is validated.
+     */
+    suspend fun updateQuiz(command: UpdateQuizCommand): Either<ApplicationError, QuizUpdatedEvent>
+
+    /** Deletes a quiz of the caller, with the access rule of [updateQuiz]. The recorded games are kept. */
+    suspend fun deleteQuiz(command: DeleteQuizCommand): Either<ApplicationError, QuizDeletedEvent>
+
     suspend fun searchQuizzes(query: SearchQuizzesQuery): Either<ApplicationError, QuizzesSearchedEvent>
 
     /**

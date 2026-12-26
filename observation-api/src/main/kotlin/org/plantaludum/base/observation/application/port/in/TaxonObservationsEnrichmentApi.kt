@@ -4,6 +4,7 @@ import arrow.core.Either
 import org.plantaludum.common.application.error.ApplicationError
 
 const val QUIZ_CREATED_TRIGGER = "QUIZ_CREATED"
+const val QUIZ_EDITED_TRIGGER = "QUIZ_EDITED"
 
 /** [sourceId] identifies the thing that asked, within its [triggerType]; the pair is the idempotency key. */
 data class TaxonObservationsEnrichmentCommand(

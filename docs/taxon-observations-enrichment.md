@@ -247,16 +247,19 @@ plusieurs. « Permanente » signifie qu'aucune tâche ne supprime les lignes.
 
 #### `quiz_taxons_observations_enrichment_outbox`
 
-La boîte d'envoi du module `quiz` : une ligne par quiz dont la demande n'est pas encore livrée.
+La boîte d'envoi du module `quiz` : une ligne par demande pas encore livrée. Un quiz en a une pour sa
+création et une par modification qui ajoute des espèces.
 
-- **Utilité** : créer un quiz sans dépendre du module `observation` ni de GBIF.
-- **Écrite** à la création du quiz, **lue** par la tâche de livraison.
+- **Utilité** : créer ou modifier un quiz sans dépendre du module `observation` ni de GBIF.
+- **Écrite** à la création du quiz et à l'ajout d'espèces, **lue** par la tâche de livraison, effacée
+  avec le quiz.
 - **Durée de vie** : quelques secondes, ou jusqu'à l'activation des tâches.
 - **Sans elle** : un arrêt juste après la création d'un quiz ferait perdre sa demande.
 
 #### `taxon_observations_enrichment_request`
 
-Le reçu d'une demande, identifiée par `trigger_type` (`QUIZ_CREATED`) et `source_id` (le quiz).
+Le reçu d'une demande, identifiée par `trigger_type` et `source_id` : `QUIZ_CREATED` et l'identifiant
+du quiz, ou `QUIZ_EDITED` et `<quiz_id>:<UUID>`, un par modification.
 Un futur déclencheur utiliserait son propre `trigger_type`, sans nouvelle table.
 
 - **Utilité** : reconnaître une demande livrée deux fois, même longtemps après.
@@ -392,7 +395,7 @@ WHERE quiz_id = '<quiz_id>';
 SELECT r.accepted_at, s.species_id, s.awaiting_batch
 FROM taxon_observations_enrichment_request r
 LEFT JOIN taxon_observations_enrichment_request_species s USING (trigger_type, source_id)
-WHERE r.trigger_type = 'QUIZ_CREATED' AND r.source_id = '<quiz_id>';
+WHERE r.source_id = '<quiz_id>' OR r.source_id LIKE '<quiz_id>:%';
 ```
 
 - Encore dans la boîte d'envoi avec `attempts = 0` : les tâches sont probablement désactivées.
