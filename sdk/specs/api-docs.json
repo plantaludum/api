@@ -24,10 +24,6 @@
       "description": "Whether the API can serve requests."
     },
     {
-      "name": "quizzes",
-      "description": "Create and read quizzes."
-    },
-    {
       "name": "user-profiles",
       "description": "The authenticated user's own profile and the public profile of any user."
     },
@@ -58,6 +54,10 @@
     {
       "name": "users",
       "description": "The authenticated user's own account."
+    },
+    {
+      "name": "quizzes",
+      "description": "Create, read, edit and delete quizzes."
     },
     {
       "name": "blocks",
@@ -137,6 +137,204 @@
           },
           "401": {
             "description": "No valid bearer token."
+          }
+        }
+      }
+    },
+    "/api/v1/quizzes/{id}": {
+      "get": {
+        "tags": [
+          "quizzes"
+        ],
+        "summary": "Get a quiz by id",
+        "description": "Returns a single quiz with its species, if the caller may read it: GLOBAL and official quizzes, the caller's own quizzes, FRIEND quizzes of an accepted friend and system-generated quizzes assigned to the caller. Requires authentication; the public read of a quiz is getQuizDetail.",
+        "operationId": "getQuiz",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Id of the quiz.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The requested quiz.",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/QuizDtoOut"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No quiz with this id, or the quiz is not visible to the caller.",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApplicationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "quizzes"
+        ],
+        "summary": "Edit a quiz",
+        "description": "Replaces the name, the visibility and the species of a quiz. Only its author, with the USER role, can edit it. The body replaces the whole list of species: a species or a pinned observation left out of the body is removed from the quiz. The id, the author, the type, the language and the creation time never change, and body fields other than the three above are ignored. The rules of the creation apply to the body, after the check of the caller. When two edits overlap, the last one wins. The answer is a single quiz: no pagination and no order apply.",
+        "operationId": "updateQuiz",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Id of the quiz.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateQuizDtoIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The edited quiz, its species in the order of the body.",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/QuizDtoOut"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid quiz payload. The quiz is unchanged.",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApplicationError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid token.",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApplicationError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller has no USER role, or can read the quiz but is not its author. An official or a system-generated quiz has no author who can change it. The quiz is unchanged.",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApplicationError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "QUIZ_NOT_FOUND: no quiz with this id, or the quiz is not visible to the caller.",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApplicationError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The visibility of the quiz could not be decided (for example, friends could not be resolved).",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApplicationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "quizzes"
+        ],
+        "summary": "Delete a quiz",
+        "description": "Deletes a quiz for good, with its species, the likes of every user on it and the progressions of every player on it. The recorded games are kept, without the name of the quiz. Only the author of the quiz, with the USER role, can delete it. No pagination and no order apply.",
+        "operationId": "deleteQuiz",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Id of the quiz.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The quiz is deleted."
+          },
+          "401": {
+            "description": "No valid token.",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApplicationError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller has no USER role, or can read the quiz but is not its author. An official or a system-generated quiz has no author who can change it. The quiz is unchanged.",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApplicationError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "QUIZ_NOT_FOUND: no quiz with this id, or the quiz is not visible to the caller.",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApplicationError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The visibility of the quiz could not be decided (for example, friends could not be resolved).",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApplicationError"
+                }
+              }
+            }
           }
         }
       }
@@ -1149,49 +1347,6 @@
           },
           "503": {
             "description": "The database does not answer (SERVICE_UNAVAILABLE).",
-            "content": {
-              "*/*": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApplicationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/quizzes/{id}": {
-      "get": {
-        "tags": [
-          "quizzes"
-        ],
-        "summary": "Get a quiz by id",
-        "description": "Returns a single quiz with its species, if the caller may read it: GLOBAL and official quizzes, the caller's own quizzes, FRIEND quizzes of an accepted friend and system-generated quizzes assigned to the caller. Requires authentication; the public read of a quiz is getQuizDetail.",
-        "operationId": "getQuiz",
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "description": "Id of the quiz.",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "The requested quiz.",
-            "content": {
-              "*/*": {
-                "schema": {
-                  "$ref": "#/components/schemas/QuizDtoOut"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "No quiz with this id, or the quiz is not visible to the caller.",
             "content": {
               "*/*": {
                 "schema": {
@@ -2308,151 +2463,6 @@
           "metadata"
         ]
       },
-      "ClassificationDtoIn": {
-        "type": "object",
-        "description": "The Linnaean classification of a taxon to register; each rank is null when unknown.",
-        "properties": {
-          "kingdom": {
-            "type": "string",
-            "example": "Plantae"
-          },
-          "phylum": {
-            "type": "string"
-          },
-          "clazz": {
-            "type": "string",
-            "description": "The taxonomic class"
-          },
-          "order": {
-            "type": "string"
-          },
-          "family": {
-            "type": "string",
-            "example": "Asteraceae"
-          },
-          "genus": {
-            "type": "string",
-            "example": "Bellis"
-          }
-        }
-      },
-      "ScientificNameDtoIn": {
-        "type": "object",
-        "description": "A taxon's scientific name in its various forms.",
-        "properties": {
-          "full": {
-            "type": "string",
-            "description": "Full scientific name including authorship.",
-            "example": "Bellis perennis L."
-          },
-          "canonical": {
-            "type": "string",
-            "description": "Canonical name without authorship.",
-            "example": "Bellis perennis"
-          },
-          "authorship": {
-            "type": "string",
-            "description": "Naming authorship, when known.",
-            "example": "L."
-          }
-        },
-        "required": [
-          "canonical",
-          "full"
-        ]
-      },
-      "TaxonDtoIn": {
-        "type": "object",
-        "description": "Request body to register a taxon of the Catalogue of Life.",
-        "properties": {
-          "id": {
-            "type": "string",
-            "description": "Catalogue of Life id of the taxon.",
-            "example": "3W7ZK"
-          },
-          "scientificName": {
-            "$ref": "#/components/schemas/ScientificNameDtoIn"
-          },
-          "rank": {
-            "type": "string",
-            "description": "Catalogue of Life rank. Stored in lowercase; the taxon search only returns species.",
-            "example": "species"
-          },
-          "parentId": {
-            "type": "string",
-            "description": "Catalogue of Life id of the closest accepted parent, when registered.",
-            "example": "3W7Z4"
-          },
-          "classification": {
-            "$ref": "#/components/schemas/ClassificationDtoIn",
-            "description": "Linnaean classification names; a rank of the six is completed with the taxon's own name."
-          },
-          "vernacularName": {
-            "type": "string",
-            "description": "French vernacular name, stored as the taxon's preferred French name. Registration never looks a name up.",
-            "example": "Coquelicot"
-          }
-        },
-        "required": [
-          "id",
-          "rank",
-          "scientificName"
-        ]
-      },
-      "RegisterTaxonResponse": {
-        "type": "object",
-        "description": "Result of registering a taxon.",
-        "properties": {
-          "id": {
-            "type": "string",
-            "description": "Catalogue of Life id of the registered taxon.",
-            "example": "3W7ZK"
-          },
-          "taxonDto": {
-            "$ref": "#/components/schemas/TaxonDtoIn"
-          }
-        },
-        "required": [
-          "id",
-          "taxonDto"
-        ]
-      },
-      "CreateQuizDtoIn": {
-        "type": "object",
-        "description": "Request body to create a user-registered quiz.",
-        "properties": {
-          "name": {
-            "type": "string",
-            "description": "Display name of the quiz.",
-            "example": "Wildflowers of the Alps"
-          },
-          "visibility": {
-            "type": "string",
-            "description": "Who can see the quiz.",
-            "enum": [
-              "GLOBAL",
-              "UNLISTED",
-              "FRIEND",
-              "PRIVATE"
-            ],
-            "example": "GLOBAL"
-          },
-          "species": {
-            "type": "array",
-            "description": "Species that make up the quiz, in author-defined order.",
-            "items": {
-              "$ref": "#/components/schemas/QuizSpeciesDtoIn"
-            },
-            "maxItems": 10,
-            "minItems": 4
-          }
-        },
-        "required": [
-          "name",
-          "species",
-          "visibility"
-        ]
-      },
       "QuizSpeciesDtoIn": {
         "type": "object",
         "description": "A species entry in a quiz being created.",
@@ -2474,6 +2484,42 @@
         "required": [
           "observationIds",
           "taxonId"
+        ]
+      },
+      "UpdateQuizDtoIn": {
+        "type": "object",
+        "description": "Request body to replace the name, the visibility and the species of a quiz.",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "New display name of the quiz.",
+            "example": "Wildflowers of the Alps"
+          },
+          "visibility": {
+            "type": "string",
+            "description": "Who can see the quiz from now on.",
+            "enum": [
+              "GLOBAL",
+              "UNLISTED",
+              "FRIEND",
+              "PRIVATE"
+            ],
+            "example": "GLOBAL"
+          },
+          "species": {
+            "type": "array",
+            "description": "All the species of the quiz, in author-defined order. The list replaces the stored one, pinned observations included.",
+            "items": {
+              "$ref": "#/components/schemas/QuizSpeciesDtoIn"
+            },
+            "maxItems": 10,
+            "minItems": 4
+          }
+        },
+        "required": [
+          "name",
+          "species",
+          "visibility"
         ]
       },
       "ClassificationDtoOut": {
@@ -2679,6 +2725,151 @@
           "classification",
           "id",
           "scientificName"
+        ]
+      },
+      "ClassificationDtoIn": {
+        "type": "object",
+        "description": "The Linnaean classification of a taxon to register; each rank is null when unknown.",
+        "properties": {
+          "kingdom": {
+            "type": "string",
+            "example": "Plantae"
+          },
+          "phylum": {
+            "type": "string"
+          },
+          "clazz": {
+            "type": "string",
+            "description": "The taxonomic class"
+          },
+          "order": {
+            "type": "string"
+          },
+          "family": {
+            "type": "string",
+            "example": "Asteraceae"
+          },
+          "genus": {
+            "type": "string",
+            "example": "Bellis"
+          }
+        }
+      },
+      "ScientificNameDtoIn": {
+        "type": "object",
+        "description": "A taxon's scientific name in its various forms.",
+        "properties": {
+          "full": {
+            "type": "string",
+            "description": "Full scientific name including authorship.",
+            "example": "Bellis perennis L."
+          },
+          "canonical": {
+            "type": "string",
+            "description": "Canonical name without authorship.",
+            "example": "Bellis perennis"
+          },
+          "authorship": {
+            "type": "string",
+            "description": "Naming authorship, when known.",
+            "example": "L."
+          }
+        },
+        "required": [
+          "canonical",
+          "full"
+        ]
+      },
+      "TaxonDtoIn": {
+        "type": "object",
+        "description": "Request body to register a taxon of the Catalogue of Life.",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Catalogue of Life id of the taxon.",
+            "example": "3W7ZK"
+          },
+          "scientificName": {
+            "$ref": "#/components/schemas/ScientificNameDtoIn"
+          },
+          "rank": {
+            "type": "string",
+            "description": "Catalogue of Life rank. Stored in lowercase; the taxon search only returns species.",
+            "example": "species"
+          },
+          "parentId": {
+            "type": "string",
+            "description": "Catalogue of Life id of the closest accepted parent, when registered.",
+            "example": "3W7Z4"
+          },
+          "classification": {
+            "$ref": "#/components/schemas/ClassificationDtoIn",
+            "description": "Linnaean classification names; a rank of the six is completed with the taxon's own name."
+          },
+          "vernacularName": {
+            "type": "string",
+            "description": "French vernacular name, stored as the taxon's preferred French name. Registration never looks a name up.",
+            "example": "Coquelicot"
+          }
+        },
+        "required": [
+          "id",
+          "rank",
+          "scientificName"
+        ]
+      },
+      "RegisterTaxonResponse": {
+        "type": "object",
+        "description": "Result of registering a taxon.",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Catalogue of Life id of the registered taxon.",
+            "example": "3W7ZK"
+          },
+          "taxonDto": {
+            "$ref": "#/components/schemas/TaxonDtoIn"
+          }
+        },
+        "required": [
+          "id",
+          "taxonDto"
+        ]
+      },
+      "CreateQuizDtoIn": {
+        "type": "object",
+        "description": "Request body to create a user-registered quiz.",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "Display name of the quiz.",
+            "example": "Wildflowers of the Alps"
+          },
+          "visibility": {
+            "type": "string",
+            "description": "Who can see the quiz.",
+            "enum": [
+              "GLOBAL",
+              "UNLISTED",
+              "FRIEND",
+              "PRIVATE"
+            ],
+            "example": "GLOBAL"
+          },
+          "species": {
+            "type": "array",
+            "description": "Species that make up the quiz, in author-defined order.",
+            "items": {
+              "$ref": "#/components/schemas/QuizSpeciesDtoIn"
+            },
+            "maxItems": 10,
+            "minItems": 4
+          }
+        },
+        "required": [
+          "name",
+          "species",
+          "visibility"
         ]
       },
       "QuizGamePhotosDtoIn": {

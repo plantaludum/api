@@ -30,6 +30,7 @@ import org.plantaludum.api.sdk.model.QuizDtoOut
 import org.plantaludum.api.sdk.model.QuizGamePhotosDtoIn
 import org.plantaludum.api.sdk.model.QuizGamePhotosDtoOut
 import org.plantaludum.api.sdk.model.QuizSearchPageDtoOut
+import org.plantaludum.api.sdk.model.UpdateQuizDtoIn
 
 import org.plantaludum.api.sdk.infrastructure.*
 import io.ktor.client.HttpClient
@@ -93,6 +94,38 @@ open class QuizzesApi : ApiClient {
         ).wrap()
     }
 
+
+
+    /**
+     * Delete a quiz
+     * Deletes a quiz for good, with its species, the likes of every user on it and the progressions of every player on it. The recorded games are kept, without the name of the quiz. Only the author of the quiz, with the USER role, can delete it. No pagination and no order apply.
+     * @param id Id of the quiz.
+     * @return void
+     */
+    open suspend fun deleteQuiz(id: kotlin.String): HttpResponse<Unit> {
+
+        val localVariableAuthNames = listOf<String>()
+
+        val localVariableBody = 
+            io.ktor.client.utils.EmptyContent
+
+        val localVariableQuery = mutableMapOf<String, List<String>>()
+        val localVariableHeaders = mutableMapOf<String, String>()
+
+        val localVariableConfig = RequestConfig<kotlin.Any?>(
+            RequestMethod.DELETE,
+            "/api/v1/quizzes/{id}".replace("{" + "id" + "}", "$id"),
+            query = localVariableQuery,
+            headers = localVariableHeaders,
+            requiresAuthentication = false,
+        )
+
+        return request(
+            localVariableConfig,
+            localVariableBody,
+            localVariableAuthNames
+        ).wrap()
+    }
 
 
     /**
@@ -316,6 +349,40 @@ open class QuizzesApi : ApiClient {
             localVariableAuthNames
         ).wrap()
     }
+
+
+    /**
+     * Edit a quiz
+     * Replaces the name, the visibility and the species of a quiz. Only its author, with the USER role, can edit it. The body replaces the whole list of species: a species or a pinned observation left out of the body is removed from the quiz. The id, the author, the type, the language and the creation time never change, and body fields other than the three above are ignored. The rules of the creation apply to the body, after the check of the caller. When two edits overlap, the last one wins. The answer is a single quiz: no pagination and no order apply.
+     * @param id Id of the quiz.
+     * @param updateQuizDtoIn 
+     * @return QuizDtoOut
+     */
+    @Suppress("UNCHECKED_CAST")
+    open suspend fun updateQuiz(id: kotlin.String, updateQuizDtoIn: UpdateQuizDtoIn): HttpResponse<QuizDtoOut> {
+
+        val localVariableAuthNames = listOf<String>()
+
+        val localVariableBody = updateQuizDtoIn
+
+        val localVariableQuery = mutableMapOf<String, List<String>>()
+        val localVariableHeaders = mutableMapOf<String, String>()
+
+        val localVariableConfig = RequestConfig<kotlin.Any?>(
+            RequestMethod.PUT,
+            "/api/v1/quizzes/{id}".replace("{" + "id" + "}", "$id"),
+            query = localVariableQuery,
+            headers = localVariableHeaders,
+            requiresAuthentication = false,
+        )
+
+        return jsonRequest(
+            localVariableConfig,
+            localVariableBody,
+            localVariableAuthNames
+        ).wrap()
+    }
+
 
 
 }

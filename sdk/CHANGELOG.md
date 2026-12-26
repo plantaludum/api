@@ -2,6 +2,26 @@
 
 Changes of the Plantaludum API Kotlin SDK, the latest version first.
 
+## Version 0.21.0 — edit and delete a quiz
+
+0.21.0 is **additive**: a 0.20.0 client keeps working against the 0.21.0 API.
+
+- New `QuizzesApi.updateQuiz(id, updateQuizDtoIn)` (`PUT /api/v1/quizzes/{id}`), which answers
+  `200` with the edited `QuizDtoOut`. The new `UpdateQuizDtoIn` has the fields of `CreateQuizDtoIn`
+  and the same rules: `400` for an empty name, an unknown visibility, or fewer than 4 or more than
+  10 species.
+- The body replaces the whole list of species. Send the `observationIds` of the species that stay,
+  otherwise their pinned observations are removed.
+- The id, the author, the type, the language and the creation time never change.
+- New `QuizzesApi.deleteQuiz(id)` (`DELETE /api/v1/quizzes/{id}`), which answers `204` without a
+  body. The deletion is final. It removes the likes and the progressions on the quiz and keeps the
+  recorded games, which are then listed without the name of the quiz.
+- Both need the `USER` role: `401` without a token, `403 FORBIDDEN` on a readable quiz of someone
+  else, an official quiz included, and `404 QUIZ_NOT_FOUND` on an unknown quiz or one the caller
+  cannot read. `500` when the friends of the caller cannot be resolved.
+- A game that started before the species of its quiz changed is accepted by `recordQuizGame` even
+  if a mistake is about a species removed since.
+
 ## Version 0.20.0 — photo sources
 
 0.20.0 is **additive**: a 0.19.0 client keeps working against the 0.20.0 API.
