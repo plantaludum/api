@@ -1,6 +1,5 @@
 package org.plantaludum.common.ext
 
-//import com.mongodb.MongoException
 //import org.plantaludum.common.security.acl.AccessDenied
 //import org.plantaludum.common.security.acl.DenialContext
 //import org.plantaludum.common.security.acl.Permission
@@ -44,17 +43,6 @@ class UsefulExtensionsTest {
 //    val error = (result as Either.Left).value
 //    assertInstanceOf(ServerError::class.java, error)
 //    assertEquals("Server Error: db down", error.message)
-//  }
-//
-//  @Test
-//  fun `workflowBoundary maps mongo exceptions to ServerError`() = runBlocking {
-//    val result = either<WorkflowError, Unit> {
-//      workflowBoundary { throw MongoException(1, "mongo down") }
-//    }
-//
-//    val error = (result as Either.Left).value
-//    assertInstanceOf(ServerError::class.java, error)
-//    assertEquals("Server Error: mongo down", error.message)
 //  }
 //
 //  @Test

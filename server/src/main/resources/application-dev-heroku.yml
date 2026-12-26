@@ -1,8 +1,0 @@
-common:
-  mode: dev
-
-spring:
-
-  mongodb:
-    database: modulith-heroku
-    uri: mongodb+srv://${MONGO_USERNAME}:${MONGO_PASSWORD}@modulith-heroku.y6njois.mongodb.net/?retryWrites=true&w=majority

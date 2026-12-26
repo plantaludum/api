@@ -1,0 +1,119 @@
+name: CI
+
+# Documented in docs/deployment/continuous-integration.md.
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+
+permissions:
+  contents: read
+  packages: read
+
+# On main, the commit is part of the group, so a later push never cancels the result of an earlier one.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ github.ref == 'refs/heads/main' && github.sha || 'latest' }}
+  cancel-in-progress: true
+
+jobs:
+  commits:
+    # The push event already verified the commits of a pull request opened from this repository.
+    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Lint the commit check
+        run: shellcheck scripts/check-commits.sh scripts/check-commits-test.sh
+
+      - name: Test the commit check
+        run: scripts/check-commits-test.sh
+
+      - name: Determine the new commits
+        id: new-commits
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            range="$BASE..$HEAD"
+          elif git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
+            range="$BEFORE..$GITHUB_SHA"
+          elif [ "$GITHUB_REF" = refs/heads/main ]; then
+            # origin/main is already the pushed commit, so the fallback below would check nothing.
+            echo "::error::The commit that main pointed to before this push is unreachable: the new commits cannot be determined."
+            exit 1
+          else
+            range="origin/main..$GITHUB_SHA"
+          fi
+          echo "$range"
+          echo "range=$range" >> "$GITHUB_OUTPUT"
+
+      - name: Check the commit messages
+        env:
+          RANGE: ${{ steps.new-commits.outputs.range }}
+        run: scripts/check-commits.sh "$RANGE"
+
+  build:
+    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      # The rust-version of avatar-generator/Cargo.toml, so that the declared minimum stays true.
+      RUSTUP_TOOLCHAIN: "1.88"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Rust
+        run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --no-self-update
+
+      - name: Cache Cargo
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            avatar-generator/target
+          key: cargo-${{ runner.os }}-${{ env.RUSTUP_TOOLCHAIN }}-${{ hashFiles('avatar-generator/Cargo.lock') }}
+
+      - name: Test the avatar generator
+        working-directory: avatar-generator
+        run: cargo test --locked
+
+      - name: Build the avatar generator
+        run: |
+          binary=$(./avatar-generator/build.sh)
+          echo "AVATAR_GENERATOR_PATH=$binary" >> "$GITHUB_ENV"
+
+      # The API tests that need the binary skip themselves without it, which would leave the check green.
+      - name: Require the avatar generator
+        run: |
+          if [ ! -f "$AVATAR_GENERATOR_PATH" ] || [ ! -x "$AVATAR_GENERATOR_PATH" ]; then
+            echo "::error::The avatar generator is missing or not executable: '$AVATAR_GENERATOR_PATH'"
+            exit 1
+          fi
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+          server-id: github-plantaludum
+          server-username-env-var: GITHUB_ACTOR
+          server-password-env-var: GITHUB_TOKEN
+
+      - name: Build and test the API
+        run: mvn -B test
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

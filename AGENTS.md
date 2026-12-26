@@ -149,6 +149,8 @@ These constraints are not aspirational only; the repository already enforces key
 
 Tests use JUnit 5, Kotest assertions, AssertK, ArchUnit and Testcontainers. Run `mvn test` before merging a change that spans several modules.
 
+Run `scripts/check-commits.sh` before pushing: it checks the messages of the commits that `origin/main` does not hold. The rule and the checks that run on each push are described in [docs/deployment/continuous-integration.md](docs/deployment/continuous-integration.md).
+
 Useful commands:
 
 - `mvn test`

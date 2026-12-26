@@ -76,6 +76,7 @@ When changing an endpoint, update the [Kotlin client](sdk/) and
 
 ## Operations
 
+- [Delivery and deployment](docs/deployment/README.md): automated checks and commit rule
 - [Schema migrations and rollback](docs/liquibase-notes.md)
 - [Keycloak profile synchronization](docs/keycloak-profile-sync.md) and [avatar generation](docs/avatar-generator.md)
 - [Taxon and occurrence imports](docs/ingestion.md)
