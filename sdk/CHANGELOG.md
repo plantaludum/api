@@ -1,5 +1,8 @@
 # Changelog
 
+This file stops at 0.21.0. From 0.22.0 on, the SDK and the API share one version, and their
+changes are in the [changelog of the repository](../CHANGELOG.md).
+
 Changes of the Plantaludum API Kotlin SDK, the latest version first.
 
 ## Version 0.21.0 — edit and delete a quiz

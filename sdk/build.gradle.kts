@@ -5,8 +5,11 @@ plugins {
 }
 
 group = "org.plantaludum"
-// Overridable from CI with `-PreleaseVersion=1.2.3` (e.g. from a release tag).
-version = (providers.gradleProperty("releaseVersion").orNull ?: "0.5.0")
+// A release publishes with `-PreleaseVersion=X.Y.Z`. Any other build gets the last released
+// version, read from ../VERSION, followed by `-SNAPSHOT`, so that it is never mistaken for a
+// release.
+version = providers.gradleProperty("releaseVersion").orNull
+    ?: (providers.fileContents(layout.projectDirectory.file("../VERSION")).asText.get().trim() + "-SNAPSHOT")
 
 repositories {
     mavenCentral()

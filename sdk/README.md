@@ -15,9 +15,9 @@ the API's [OpenAPI specification](http://localhost:8080/v3/api-docs) with
 - **Bearer auth built in** — supply a token provider and the client attaches the
   Keycloak-issued `Authorization` header automatically.
 
-Coordinates: `org.plantaludum:plantaludum-api-kotlin-sdk:0.5.0`
+Coordinates: `org.plantaludum:plantaludum-api-kotlin-sdk:<version>`
 (published to the [`plantaludum/api`](https://github.com/plantaludum/api) GitHub
-Packages registry).
+Packages registry). The SDK has the version of the API release it was published with.
 
 Everything related to the SDK lives in this `sdk/` directory — it is a standalone
 Gradle build nested inside the (Maven-based) `api` repository and does not interact
@@ -25,7 +25,9 @@ with the application's `pom.xml`.
 
 ## Changelog
 
-The changes of each version are in [CHANGELOG.md](CHANGELOG.md).
+From 0.22.0 on, the SDK and the API share one version, and the changes of each version are in
+the [changelog of the repository](../CHANGELOG.md). The versions up to 0.21.0 are in
+[CHANGELOG.md](CHANGELOG.md), which is not updated any more.
 
 ## Consuming the SDK
 
@@ -144,8 +146,12 @@ Good for an occasional local snapshot.
 ./gradlew publishToMavenLocal
 ```
 
+A build without `-PreleaseVersion` has the last released version, read from the
+`VERSION` file of the repository, followed by `-SNAPSHOT`: `0.21.0-SNAPSHOT` after
+the release 0.21.0. It can never be mistaken for a release.
+
 **2. Add `mavenLocal()` to the consumer**, *above* the GitHub Packages repository
-so it wins, and depend on the version currently in `sdk/build.gradle.kts`:
+so it wins, and depend on that `-SNAPSHOT` version:
 
 ```kotlin
 // settings.gradle.kts (consumer)
@@ -159,10 +165,10 @@ dependencyResolutionManagement {
 }
 ```
 
-> Tip: to make local builds unmistakable and avoid clashing with a real release,
-> override the version when publishing — `./gradlew publishToMavenLocal -PreleaseVersion=0.5.0-LOCAL`
-> — and point the consumer at `0.5.0-LOCAL`. Re-run after each regeneration; the
-> consumer picks up the new jar on its next build.
+> Tip: to name a local build yourself, override the version when publishing —
+> `./gradlew publishToMavenLocal -PreleaseVersion=0.21.0-LOCAL` — and point the
+> consumer at `0.21.0-LOCAL`. Re-run after each regeneration; the consumer picks up
+> the new jar on its next build.
 
 ### Option B — Gradle composite build (`includeBuild`) — recommended while iterating
 
@@ -203,8 +209,8 @@ cd ../../mobile && ./gradlew assemble
 ```
 
 Remove the `includeBuild` line (or comment it out) to go back to the published
-artifact. Only run `./scripts/release.sh` once the new routes are stable and you
-want them available to everyone via GitHub Packages.
+artifact. The new routes reach GitHub Packages with the next
+[release](#releasing) of the API.
 
 ## Usage
 
@@ -302,18 +308,17 @@ for this; it is a reviewed, documented step.
 
 ### Releasing
 
-`scripts/release.sh` bumps the version in `build.gradle.kts`, commits, tags
-`sdk-vX.Y.Z`, pushes, and creates a GitHub Release — which triggers the
-`.github/workflows/sdk-publish.yml` workflow to publish to GitHub Packages:
+The SDK is not released on its own. It is published with each release of the API,
+under the version of that release, when the release commit is promoted to `main`:
+see [Releases](../docs/deployment/releases.md). The version is computed from the
+commit messages, so there is no version to bump here.
 
-```bash
-./scripts/release.sh patch   # 0.3.0 -> 0.1.1
-./scripts/release.sh minor   # 0.3.0 -> 0.2.0
-./scripts/release.sh major   # 0.3.0 -> 1.0.0
-```
+A published SDK therefore never calls an API that is not in production. Until the
+release, use one of the two ways of
+[Local development without publishing](#local-development-without-publishing).
 
-The `sdk-v` tag prefix keeps SDK releases distinct from any application tags in
-the same repository.
+To publish again the SDK of a release whose publication failed, see
+[Run the publication again](../docs/deployment/releases.md#run-the-publication-again).
 
 ## Writing controllers for a great SDK
 
