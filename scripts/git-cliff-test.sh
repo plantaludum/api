@@ -45,9 +45,11 @@ failures=0
 status=0
 output=''
 
+# The standard error is kept apart: on a machine that does not have the image yet, Docker
+# writes the progress of its download there.
 run_wrapper() {
   status=0
-  output=$(sh "$script" "$@" 2>&1) || status=$?
+  output=$(sh "$script" "$@" 2>"$workspace/stderr") || status=$?
 }
 
 begin() {
@@ -65,6 +67,7 @@ end() {
   if [ "$case_failed" -eq 1 ]; then
     failures=$((failures + 1))
     printf '%s\n' "$output" | sed 's/^/      | /'
+    sed 's/^/      ! /' "$workspace/stderr"
   fi
 }
 
@@ -80,6 +83,13 @@ assert_output() {
   case $output in
     *"$1"*) ;;
     *) fail "the output does not hold: $1" ;;
+  esac
+}
+
+assert_error() {
+  case $(cat "$workspace/stderr") in
+    *"$1"*) ;;
+    *) fail "the standard error does not hold: $1" ;;
   esac
 }
 
@@ -145,7 +155,7 @@ PATH="$workspace/bin"
 run_wrapper --version
 PATH=$real_path
 assert_status 2
-assert_output 'Docker is not available'
+assert_error 'Docker is not available'
 end
 
 begin 'exits 2 outside a repository'
@@ -155,7 +165,7 @@ GIT_CEILING_DIRECTORIES=$workspace
 export GIT_CEILING_DIRECTORIES
 run_wrapper --version
 assert_status 2
-assert_output 'not in the working tree of a git repository'
+assert_error 'not in the working tree of a git repository'
 end
 
 if [ "$failures" -gt 0 ]; then
