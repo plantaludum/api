@@ -3,6 +3,7 @@ package org.plantaludum.base.server
 import org.plantaludum.base.server.config.ServerConfig
 import org.plantaludum.base.server.enrich.EnrichCommand
 import org.plantaludum.base.server.ingest.IngestCommand
+import org.plantaludum.base.server.migrate.runMigrateCli
 import org.plantaludum.base.server.seeder.SeedCommand
 import org.plantaludum.base.server.seeder.SeedShell
 import org.springframework.boot.Banner
@@ -29,6 +30,9 @@ fun main(args: Array<String>) {
   }
   if (args.firstOrNull() == "ingest") {
     exitProcess(runIngestCli(args.copyOfRange(1, args.size)))
+  }
+  if (args.firstOrNull() == "migrate") {
+    exitProcess(runMigrateCli(args.copyOfRange(1, args.size)))
   }
 
   val parent = SpringApplicationBuilder()

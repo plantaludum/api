@@ -3,6 +3,21 @@ spring:
     error:
       include-message: never
 
+# The API runs behind a reverse proxy that sets X-Forwarded-For and X-Forwarded-Proto. With this
+# strategy the address of a request is the address of the client, which the rate limits count.
+# The port of the API must then be reachable by the proxy only: a caller that reached it
+# directly could send the header itself and choose its own address.
+server:
+  forward-headers-strategy: native
+
+# Level of the org.plantaludum loggers. Set through this property and not through
+# logging.level, so that the quiet mode of the command line tools still wins (application.yml).
+plantaludum:
+  logging:
+    level: INFO
+
+# Feeds the deployment.environment.name attribute of the telemetry. The export itself has no
+# value here: OBSERVABILITY_EXPORT_ENABLED of the environment turns it on, and the command line
+# profile still turns it off.
 common:
   mode: prod
-

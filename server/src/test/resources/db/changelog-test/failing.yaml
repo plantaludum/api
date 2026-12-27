@@ -1,0 +1,13 @@
+databaseChangeLog:
+  - changeSet:
+      id: migrate-test-1-valid
+      author: test
+      changes:
+        - sql:
+            sql: create table migrate_test_valid (id int primary key)
+  - changeSet:
+      id: migrate-test-2-failing
+      author: test
+      changes:
+        - sql:
+            sql: alter table migrate_test_missing add column label text

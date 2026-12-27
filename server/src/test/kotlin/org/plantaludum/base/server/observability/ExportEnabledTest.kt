@@ -50,6 +50,8 @@ import org.springframework.context.annotation.Bean
     "plantaludum.observability.export.collector-url=http://127.0.0.1:1",
     "management.otlp.metrics.export.step=2s",
     "plantaludum.observability.export.error-log-interval-seconds=5",
+    "plantaludum.build.version=1.4.2-test",
+    "plantaludum.build.commit=0123456789abcdef0123456789abcdef01234567",
     // The test classpath has a logback-test.xml, which would hide the shipped configuration.
     "logging.config=classpath:logback-spring.xml",
   ],
@@ -73,7 +75,7 @@ class ExportEnabledTest : BaseWebTest() {
   }
 
   @Test
-  fun `an exported record carries its fields, its context, its trace and the service`() {
+  fun `an exported record carries its fields, its context, its trace, the service and its build`() {
     get(PROBE_PATH, tokenFor("export-token", subject = "user-42")).then().statusCode(200)
 
     val record = awaitRecord { it.isProbe("persistence") && it.attribute(LogFields.USER_ID) == "user-42" }
@@ -85,6 +87,8 @@ class ExportEnabledTest : BaseWebTest() {
     record.spanContext.isValid shouldBe true
     record.resource.attribute("service.name") shouldBe "plantaludum-api"
     record.resource.attribute("deployment.environment.name") shouldBe "dev"
+    record.resource.attribute("service.version") shouldBe "1.4.2-test"
+    record.resource.attribute("vcs.ref.head.revision") shouldBe "0123456789abcdef0123456789abcdef01234567"
   }
 
   @Test

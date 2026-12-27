@@ -2,7 +2,10 @@
 logging:
   level:
     org.springframework: INFO
-    org.plantaludum: DEBUG
+    # A profile changes this level through plantaludum.logging.level. The quiet mode of the
+    # command line tools sets logging.level itself, so it wins over that profile whatever the
+    # order of the active profiles.
+    org.plantaludum: ${plantaludum.logging.level:DEBUG}
 
 server:
   port: ${SERVER_PORT:8080}
@@ -97,6 +100,11 @@ observation:
 # secret disables the catch-up (startup WARN, JWT path only). The secret comes from the
 # environment or the git-ignored .env, never from a committed file.
 plantaludum:
+  # Version and commit of the running build, returned by `GET /actuator/info` and sent with the
+  # telemetry. The image of the API sets both variables; a build from the sources has none.
+  build:
+    version: ${PLANTALUDUM_BUILD_VERSION:unknown}
+    commit: ${PLANTALUDUM_BUILD_COMMIT:unknown}
   # Per client address and per server instance. Behind a reverse proxy, set
   # server.forward-headers-strategy, or every client shares the address of the proxy.
   rate-limit:
@@ -160,6 +168,15 @@ plantaludum:
       max-concurrent: 4
 
 management:
+  # `info` returns the version and the commit of the build, and nothing else: the route is
+  # public, so no default contributor (environment, Java, operating system) may add to it.
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  info:
+    defaults:
+      enabled: false
   otlp:
     metrics:
       export:
@@ -177,6 +194,8 @@ management:
           endpoint: ${plantaludum.observability.export.collector-url}/v1/logs
     resource-attributes:
       "[service.name]": plantaludum-api
+      "[service.version]": ${plantaludum.build.version}
+      "[vcs.ref.head.revision]": ${plantaludum.build.commit}
       "[deployment.environment.name]": ${common.mode}
   tracing:
     # A trace exists only to correlate the log records of one request or job pass. No span is

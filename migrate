@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+# Thin wrapper around the migration CLI: `./migrate` applies the pending schema migrations,
+# `./migrate status` lists them. Prerequisite: the target Postgres is up. It is the database of
+# the Spring configuration (.env or SPRING_DATASOURCE_*), not the one of liquibase.properties.
+set -euo pipefail
+
+jar() { ls server/target/server-*.jar 2>/dev/null | grep -v -- '-sources' | head -n1; }
+
+JAR="$(jar || true)"
+if [[ -z "${JAR}" ]]; then
+  echo "Building server jar..." >&2
+  mvn -q -pl server -am package -DskipTests
+  JAR="$(jar)"
+fi
+
+exec java -jar "${JAR}" migrate "$@"

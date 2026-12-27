@@ -37,8 +37,12 @@ observation:
 
 # No test exports telemetry: a test that checks the export turns it on itself and points it at
 # its own receiver. This file replaces the shipped application.yml on the test classpath, so the
-# mapping of the switch to the Spring Boot properties is repeated here.
+# mapping of the switch to the Spring Boot properties is repeated here, with the build values and
+# the exposure of the `info` endpoint.
 plantaludum:
+  build:
+    version: ${PLANTALUDUM_BUILD_VERSION:unknown}
+    commit: ${PLANTALUDUM_BUILD_COMMIT:unknown}
   observability:
     export:
       enabled: false
@@ -69,6 +73,13 @@ plantaludum:
         other: ""
 
 management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  info:
+    defaults:
+      enabled: false
   otlp:
     metrics:
       export:
@@ -85,6 +96,8 @@ management:
           endpoint: ${plantaludum.observability.export.collector-url}/v1/logs
     resource-attributes:
       "[service.name]": plantaludum-api
+      "[service.version]": ${plantaludum.build.version}
+      "[vcs.ref.head.revision]": ${plantaludum.build.commit}
       "[deployment.environment.name]": ${common.mode}
   tracing:
     sampling:

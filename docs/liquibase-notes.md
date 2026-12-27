@@ -15,9 +15,10 @@ local `.m2` repo — zero hits for "liquibase"). This is a real, confirmed
 behavior change from Spring Boot 3.x, not a misconfiguration in this repo.
 
 Practical effect: `spring.liquibase.change-log` in `application.yml` is
-**inert**. Setting it does nothing — no bean reads it, no migration runs, and
-you get no error or warning either. The app just boots against whatever
-schema already happens to exist.
+**inert for the server**. Setting it does nothing at startup — no bean reads it, no
+migration runs, and you get no error or warning either. The app just boots against
+whatever schema already happens to exist. Only the `migrate` command below reads it,
+as the classpath location of the changelog it applies.
 
 Confirmed by symptom, not just by reading jars: a Spring context with
 `liquibase-core` on the classpath, `spring.liquibase.change-log` set, and a
@@ -29,12 +30,43 @@ autoconfiguration for it simply isn't a candidate).
 
 ## How schema management actually works here
 
-Production/dev schema is applied by the **`liquibase-maven-plugin`** (a
-build-time Maven goal), configured via the root `liquibase.properties`
-(`url`, `username`, `password`, `driver`, `changeLogFile` — the classic
-Liquibase CLI/plugin property format, not a Spring property). This runs
-*outside* the application process entirely. See `AGENTS.md` / `docs/modulith.md`
-for the `mvn liquibase:update`-style workflow.
+The server never migrates when it starts. The schema is applied by one of two tools,
+which run the same master changelog:
+
+- **The `migrate` command of the server jar**, for a deployment and for any machine that
+  has the jar or the image but neither Maven nor the sources.
+- **The `liquibase-maven-plugin`** (`mvn -N liquibase:update`), a build-time Maven goal
+  for development, configured via the root `liquibase.properties` (`url`, `username`,
+  `password`, `driver`, `changeLogFile` — the classic Liquibase CLI/plugin property
+  format, not a Spring property). See `AGENTS.md` / `docs/modulith.md`.
+
+### The `migrate` command
+
+```bash
+./migrate            # apply the pending change sets
+./migrate status     # list the pending change sets, apply nothing
+./migrate -v         # same, with the startup logs
+```
+
+`./migrate` is a wrapper around `java -jar server.jar migrate`, like `./seed`. The image
+of the API runs the same command (`docker run <image> migrate`), and the production stack
+runs it before each start of the API (`docs/deployment/architecture.md`).
+
+- **Database**: the datasource of the Spring configuration (`spring.datasource.*`, so
+  `SPRING_DATASOURCE_URL`, `SPRING_DATASOURCE_USERNAME` and `SPRING_DATASOURCE_PASSWORD`
+  in the environment, or the defaults of `application.yml`). It does not read
+  `liquibase.properties`.
+- **Changelog**: `db/changelog/db.changelog-master.yaml` on the classpath of the jar, so
+  the migrations always match the code of the jar.
+- **Context**: it starts the datasource only, not the modules, because their beans expect
+  tables that do not exist before the first migration. It runs under the `cli` profile
+  and exports no telemetry.
+- **Output**: one `applied` or `pending` line per change set, then `applied_count` or
+  `pending_count`.
+- **Exit code**: `0` on success, also when nothing was pending. A failing change set
+  ends with a status other than zero and a `FAILED` line on the error output that names
+  the change set and its file. The change sets before it stay applied; a second run
+  starts again at the failing one.
 
 `server/src/main/resources/db/changelog/db.changelog-master.yaml` is the
 root changelog; each bounded-context module contributes its own changelog
