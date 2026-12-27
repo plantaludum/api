@@ -15,6 +15,7 @@ The primary architectural rule is strict isolation:
 Specs and changes live in the `plantaludum` OpenSpec store, the `specs` repository cloned next to this one. `openspec/config.yaml` points to it, so `openspec` commands run from here use it.
 
 - Start a feature from its Linear issue with the `openspec-propose` skill. It creates the feature branch in the store and in each affected repository.
+- Finished work lands on `staging`, the integration branch: a feature branch starts from `origin/staging` and is pushed there. Never push to `main`: it is the production branch, it moves only by promotion of a commit of `staging`, and a push to it deploys. See [docs/deployment/branching.md](docs/deployment/branching.md).
 - Specs describe the current behavior. When the code and a spec disagree, reconcile them explicitly.
 - Read the section of `docs/implementation-notes.md` for each capability you change. Keep it up to date.
 - Load the `writing-code-comments` skill before you add or edit a code comment.
@@ -149,7 +150,7 @@ These constraints are not aspirational only; the repository already enforces key
 
 Tests use JUnit 5, Kotest assertions, AssertK, ArchUnit and Testcontainers. Run `mvn test` before merging a change that spans several modules.
 
-Run `scripts/check-commits.sh` before pushing: it checks the messages of the commits that `origin/main` does not hold. The rule and the checks that run on each push are described in [docs/deployment/continuous-integration.md](docs/deployment/continuous-integration.md).
+Run `scripts/check-commits.sh` before pushing: it checks the messages of the commits that `origin/staging` does not hold. The rule and the checks that run on each push are described in [docs/deployment/continuous-integration.md](docs/deployment/continuous-integration.md).
 
 Useful commands:
 
@@ -163,7 +164,7 @@ Useful commands:
 - `mvn -pl server test`
 - `docker compose -f dev/docker-compose.yaml up -d`: Postgres on port 5455 and Keycloak on port 8095
 - `mvn -N liquibase:update`: apply the migrations (development, reads `liquibase.properties`)
-- `./migrate`, `./migrate status`: apply or list the migrations with the server jar, as a deployment does (reads the Spring datasource)
+- `./migrate`, `./migrate status`, `./migrate rollback --count <n>`: apply, list or roll back the migrations with the server jar, as a deployment does (reads the Spring datasource)
 - `deploy/check.sh`: validate the files of the production stack in `deploy/` (needs Docker only). The stack is described in [docs/deployment/](docs/deployment/README.md), and `deploy/local/` runs it on a developer machine
 - `./seed status`, `./seed up`: demo data
 - `./ingest`, `./enrich`: see `docs/ingestion.md` and `docs/enrichment.md`

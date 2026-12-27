@@ -43,8 +43,8 @@ Generate each password with `openssl rand -hex 32`.
 | `AUTH_HOSTNAME` | Yes | `proxy`, `keycloak`, `api` | Public name of Keycloak. It is also the issuer of the tokens the API accepts |
 | `GRAFANA_HOSTNAME` | Yes | `proxy`, `grafana` | Public name of Grafana |
 | `ACME_EMAIL` | Yes | `proxy` | Address the certificate authority writes to |
-| `API_IMAGE` | Yes | `api`, `migrate`, `tools` | Image of the API, `ghcr.io/plantaludum/api:<commit>` |
-| `KEYCLOAK_IMAGE` | Yes | `keycloak` | Image of Keycloak, `ghcr.io/plantaludum/keycloak:<commit>` |
+| `API_IMAGE` | Yes | `api`, `migrate`, `tools` | Image of the API, `ghcr.io/plantaludum/api:<commit>`. A deployment writes the tag |
+| `KEYCLOAK_IMAGE` | Yes | `keycloak` | Image of Keycloak, `ghcr.io/plantaludum/keycloak:<commit>`. A deployment writes the tag |
 | `DATA_DIR` | Yes | `tools` | Folder of the machine with the files to import, seen at `/data` |
 | `MAIL_HOSTNAME` | Yes | `mail` | Name the mail service announces ([Outgoing mail](mail.md)) |
 | `MAIL_DOMAIN` | No, `plantaludum.org` | `mail`, `grafana` | Domain of the sender `no-reply@<domain>` |
@@ -124,6 +124,103 @@ The settings of the realm are not in a file: they live in the database of Keyclo
 
 See [Backups](backups.md).
 
+## Automatic deployments
+
+A push to `main` deploys from a runner of GitHub, over SSH
+([Deploy and roll back](deploy-and-rollback.md)). This needs an account and a key on the
+machine, and a few values on GitHub. Nothing of it is in `/etc/plantaludum`.
+
+### On the machine
+
+| What | Where | Role |
+| --- | --- | --- |
+| The `deploy` account | A system user without a password | The only account the key signs in to. It owns no file of the stack and cannot read `/etc/plantaludum` |
+| The public key | `/home/deploy/.ssh/authorized_keys` | One line, as [`authorized_keys.example`](../../deploy/remote/authorized_keys.example). `restrict` refuses a terminal and every forwarding. `command=` replaces anything the holder of the key asks for, a shell or a file transfer included, by the entry script |
+| The sudo rule | `/etc/sudoers.d/plantaludum-deploy` | A copy of [`sudoers.example`](../../deploy/remote/sudoers.example). `deploy` may run the entry script as `root`, without an argument, and nothing else |
+| The entry script | `/usr/local/sbin/plantaludum-deploy` | A copy of [`entry.sh`](../../deploy/remote/entry.sh), owned by `root`. It accepts `deploy <commit>` and `rollback <commit> <count> <order>` for a commit of `main`, and refuses the rest without executing it |
+| The deployments log | `/var/log/plantaludum-deployments.log` | One line per deployment ([the deployments log](deploy-and-rollback.md#the-deployments-log)) |
+
+So a leaked key can deploy or roll back a commit that is already on `main`, and nothing more:
+it opens no shell, reads no file, and forwards no port.
+
+Create the key on your computer. It has no passphrase, because a workflow uses it:
+
+```sh
+ssh-keygen -t ed25519 -N "" -C plantaludum-deploy -f plantaludum-deploy
+```
+
+On the machine, as `root`, from `/opt/plantaludum/api` on a commit that holds `deploy/remote`:
+
+```sh
+apt install -y sudo
+adduser --disabled-password --gecos "" deploy
+install -d -m 700 -o deploy -g deploy /home/deploy/.ssh
+install -m 600 -o deploy -g deploy /dev/null /home/deploy/.ssh/authorized_keys
+visudo -cf deploy/remote/sudoers.example
+install -m 440 -o root -g root deploy/remote/sudoers.example /etc/sudoers.d/plantaludum-deploy
+install -m 755 -o root -g root deploy/remote/entry.sh /usr/local/sbin/plantaludum-deploy
+install -m 640 -o root -g root /dev/null /var/log/plantaludum-deployments.log
+```
+
+Then write the one line of `/home/deploy/.ssh/authorized_keys`, with the content of
+`plantaludum-deploy.pub` after the options:
+
+```
+restrict,command="sudo -n /usr/local/sbin/plantaludum-deploy" ssh-ed25519 AAAA… plantaludum-deploy
+```
+
+Check from your computer that the key runs nothing else. Each command must answer `Refused:`
+and end with the status 2:
+
+```sh
+ssh -i plantaludum-deploy deploy@<machine>
+ssh -i plantaludum-deploy deploy@<machine> sh
+ssh -i plantaludum-deploy deploy@<machine> 'deploy $(id)'
+```
+
+### On GitHub
+
+In the settings of the repository, *Environments* → *New environment* → `production`. Under
+*Deployment branches and tags*, choose *Selected branches and tags* and add `main` only: a run
+of another branch, or of a pull request, then never receives the values below, whatever its
+workflow file says.
+
+| Name | Kind | Content |
+| --- | --- | --- |
+| `DEPLOY_SSH_KEY` | Secret | The private key, the whole file `plantaludum-deploy` |
+| `DEPLOY_KNOWN_HOSTS` | Secret | The host key of the machine, as a `known_hosts` line. The workflows refuse a machine that presents another key |
+| `DEPLOY_HOST` | Variable | The name or the address of the machine, as written in `DEPLOY_KNOWN_HOSTS` |
+| `DEPLOY_USER` | Variable | `deploy` |
+| `API_URL` | Variable | The public address of the API, `https://api.plantaludum.org`. The workflows read `/actuator/info` there at the end |
+
+[`deploy.yml`](../../.github/workflows/deploy.yml) and
+[`rollback.yml`](../../.github/workflows/rollback.yml) are the only workflows that name the
+environment.
+
+Get the `known_hosts` line from your computer, and compare its fingerprint with the one the
+machine prints, so that the pinned key is the one of the machine:
+
+```sh
+ssh-keyscan -t ed25519 <machine> > plantaludum-known-hosts
+ssh-keygen -lf plantaludum-known-hosts
+ssh root@<machine> ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub
+```
+
+Then delete the private key from your computer: GitHub holds the only copy that is used.
+
+### Renew the key
+
+Renew it when it may have leaked, and when a person who could read it leaves.
+
+1. Create a new key pair, as above.
+2. On the machine, replace the line of `/home/deploy/.ssh/authorized_keys` by the new public
+   key with the same options. The old key stops working at once.
+3. On GitHub, replace the secret `DEPLOY_SSH_KEY`.
+4. Run the last *Deploy* run again: it deploys the commit that is already in service, and
+   proves the new key.
+
+If the machine was reinstalled, its host key changed: replace `DEPLOY_KNOWN_HOSTS` too.
+
 ## Keep a copy
 
 A backup holds the databases only. Keep outside the machine, in a password manager:
@@ -142,7 +239,19 @@ Edit the file, then run:
 deploy/stack.sh up -d
 ```
 
-Compose recreates only the services whose configuration changed. To deploy another version,
-change `API_IMAGE` or `KEYCLOAK_IMAGE` in `stack.env` and run the same command. To go back, set
-the previous tag. A schema migration is rolled back as its entry in
-[Schema migrations](../liquibase-notes.md) describes.
+Compose recreates only the services whose configuration changed.
+
+Another version is not deployed this way: a [promotion](branching.md#promote) deploys it, and
+the [rollback workflow](deploy-and-rollback.md#roll-back) goes back to a previous one. Both
+write `API_IMAGE` and `KEYCLOAK_IMAGE` in `stack.env` themselves.
+
+The manual way remains for a commit that predates the deployment script, and for a machine
+without automatic deployments:
+
+1. set both image tags to the commit in `stack.env`;
+2. put the clone of the machine on that commit, so that the Compose file matches the images:
+   `git fetch && git checkout <commit>`;
+3. run `deploy/stack.sh up -d`.
+
+A schema migration is rolled back as its entry in [Schema migrations](../liquibase-notes.md)
+describes, with [`migrate rollback`](deploy-and-rollback.md#roll-back-by-hand).

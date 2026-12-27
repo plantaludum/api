@@ -4,13 +4,27 @@ The workflow [`.github/workflows/ci.yml`](../../.github/workflows/ci.yml) verifi
 pushed to a branch of the repository, and every pull request opened from a fork. A pull request
 opened from a branch of the repository shows the checks of the push of its last commit.
 
-It reports after the push: it does not prevent a commit from reaching a branch.
+It reports after the push: it does not prevent a commit from reaching `staging` or a feature
+branch. `main` is different: it accepts only a commit whose checks are green
+([Branches and promotion](branching.md)).
+
+A push to `main` runs no check. It is a promotion of a commit of `staging`, which keeps the
+result of its push to `staging`, and it starts the
+[deployment](deploy-and-rollback.md) instead.
+
+| Workflow | Started by | What it can reach |
+| --- | --- | --- |
+| [`ci.yml`](../../.github/workflows/ci.yml) | A push to any branch but `main`, a pull request from a fork | Reads the repository and the packages |
+| [`images.yml`](../../.github/workflows/images.yml) | A push to `staging`, or by hand | Writes the two images |
+| [`deploy.yml`](../../.github/workflows/deploy.yml) | A push to `main` | The production machine, with the deployment key |
+| [`rollback.yml`](../../.github/workflows/rollback.yml) | By hand, from `main` | The production machine, with the deployment key |
+| [`sdk-publish.yml`](../../.github/workflows/sdk-publish.yml) | By hand, or an `sdk-v*` tag | Writes the Kotlin SDK package |
 
 ## The three checks
 
 | Check | What it verifies |
 | --- | --- |
-| `commits` | The messages of the new commits follow the [commit rule](#the-commit-rule). It first runs `shellcheck` on the scripts of the rule, and their tests |
+| `commits` | The messages of the new commits follow the [commit rule](#the-commit-rule). It first runs `shellcheck` on the scripts of the rule and of the [promotion](branching.md#promote), and their tests |
 | `build` | The avatar generator builds and passes its tests, then the whole API compiles and passes every test with `mvn test`, [Testcontainers](../testcontainers.md) tests included |
 | `deployment` | The history holds no secret, the files of the [production stack](architecture.md) are valid, and the API image builds and runs a command. Nothing is pushed |
 
@@ -20,10 +34,10 @@ It reports after the push: it does not prevent a commit from reaching a branch.
 | --- | --- |
 | Pull request from a fork | Those of the pull request |
 | Push to an existing branch | Those added since the previous push |
-| First push of a branch, or push that rewrites its history | Those that `main` does not hold |
+| First push of a branch, or push that rewrites its history | Those that `staging` does not hold |
 
-A push that rewrites the history of `main` can leave no way to know which commits are new. The
-check then fails instead of passing without examining anything.
+A push that rewrites the history of `staging` can leave no way to know which commits are new.
+The check then fails instead of passing without examining anything.
 
 `build` compiles the avatar generator before the API, because the tests that need this program
 skip themselves when it is missing. The job fails if the program is not there, so a green check
@@ -34,15 +48,15 @@ means that these tests ran.
 | Step | What it verifies |
 | --- | --- |
 | Scan the history for secrets | [gitleaks](https://github.com/gitleaks/gitleaks) reports nothing on any commit. The images are public and built from this history |
-| Validate the files of the production stack | [`deploy/check.sh`](../../deploy/check.sh): `shellcheck` on the scripts of `deploy/`, `docker compose config` on the Compose file with the example files filled in (and its refusal of the examples left empty), `caddy validate` on the Caddyfile, `promtool check config` on the Prometheus configuration, and the configuration of Loki and of the collector |
+| Validate the files of the production stack | [`deploy/check.sh`](../../deploy/check.sh): `shellcheck` on the scripts of `deploy/`, the tests of the [entry script](deploy-and-rollback.md#the-entry-script) of the deployment key, `docker compose config` on the Compose file with the example files filled in (and its refusal of the examples left empty), `caddy validate` on the Caddyfile, `promtool check config` on the Prometheus configuration, and the configuration of Loki and of the collector |
 | Build the API image | The `Dockerfile` builds. The image is not pushed |
 | Run a command of the image | The image starts: `migrate --help` |
 
 A broken Dockerfile or Compose file is therefore caught on the push that breaks it, not on the day
 of a deployment.
 
-On a branch other than `main`, a new push cancels the run of the previous one. On `main`, every
-push keeps its own result.
+On a branch other than `staging`, a new push cancels the run of the previous one. On `staging`,
+every push keeps its own result, because a commit is promoted on its own checks.
 
 ## Read a failure
 
@@ -69,10 +83,10 @@ the defect.
 You need the tools listed in the [README](../../README.md#run-locally), with Docker running. Run
 these commands from the root of the repository.
 
-The commit check, on the commits that `origin/main` does not hold:
+The commit check, on the commits that `origin/staging` does not hold:
 
 ```sh
-git fetch origin main
+git fetch origin staging
 scripts/check-commits.sh
 ```
 
@@ -130,6 +144,13 @@ message that the rule judges wrongly:
 scripts/check-commits-test.sh
 ```
 
+After a change to `scripts/promote.sh` or to `deploy/remote/entry.sh`, run theirs:
+
+```sh
+scripts/promote-test.sh
+deploy/remote/entry-test.sh
+```
+
 ## The commit rule
 
 A commit message follows the
@@ -169,7 +190,7 @@ A commit message follows the
 
 Merge commits are not examined.
 
-Twelve commits of `main` predate the rule and break it, the initial commit included. They stay as
+Twelve commits of the history predate the rule and break it, the initial commit included. They stay as
 they are: the check examines new commits only.
 
 ## Fix a rejected commit
@@ -184,14 +205,15 @@ An older commit of your branch: mark it `reword` in the list that opens, or `fix
 `fixup!` commit into the one above it.
 
 ```sh
-git rebase -i origin/main
+git rebase -i origin/staging
 ```
 
 Run `scripts/check-commits.sh` again, then push. If the branch was already pushed, use
 `git push --force-with-lease`.
 
-Do not rewrite a commit that is already on `main`. Its check stays red, and the next push is judged
-on its own commits.
+Do not rewrite a commit that is already on `staging` or on `main`: both refuse a rewritten
+history. Its check stays red, and the next push is judged on its own commits. The commit itself
+cannot be promoted: promote a later one.
 
 ### Check before each push
 
@@ -232,22 +254,28 @@ image and the Keycloak image of one commit and pushes them to the public registr
 | `ghcr.io/plantaludum/keycloak:<commit>` | [`deploy/keycloak/Dockerfile`](../../deploy/keycloak/Dockerfile) |
 
 `<commit>` is the full hash of the commit. There is no `latest` tag: a deployment names the commit
-it runs, and going back is naming the previous one
-([Configuration](configuration.md#apply-a-change)). The images are built for `linux/amd64`.
+it runs, and going back is naming a previous one
+([Deploy and roll back](deploy-and-rollback.md)). The images are built for `linux/amd64`.
 
-It starts by hand only:
+It starts in two ways:
 
-1. on GitHub, *Actions* → *Images* → *Run workflow*, and choose the branch or the tag whose last
-   commit must be published. With the command line: `gh workflow run images.yml --ref <branch>`;
-2. the run scans the history for secrets first, and publishes nothing if it finds one;
-3. its summary gives the two image names to write in `stack.env`.
+- **Each push to `staging`** publishes the images of its last commit. Its job, `publish`, is one
+  of the checks that `main` requires, so a promoted commit always has its two images, and a
+  deployment builds nothing.
+- **By hand**, for the last commit of another branch: on GitHub, *Actions* → *Images* → *Run
+  workflow*, and choose the branch or the tag. With the command line:
+  `gh workflow run images.yml --ref <branch>`.
 
-Publish a commit whose `CI` checks are green.
+The run scans the history for secrets first, and publishes nothing if it finds one. Its summary
+gives the two image names.
 
-No push and no pull request starts this workflow, so the code of a contributor never runs with
-the right to write a package. It is the only workflow that can write the two images.
-`sdk-publish.yml`, which publishes the Kotlin SDK by hand or on an `sdk-v*` tag, is the other
-workflow with the right to write packages.
+The publication does not wait for the other checks. An image of a commit whose tests fail is
+harmless: that commit cannot reach `main`, so nothing deploys it.
+
+No pull request starts this workflow, and only a maintainer pushes to `staging`, so the code of
+a contributor never runs with the right to write a package. It is the only workflow that can
+write the two images. `sdk-publish.yml`, which publishes the Kotlin SDK by hand or on an
+`sdk-v*` tag, is the other workflow with the right to write packages.
 
 One setting on GitHub completes it, once, after the first run: in the settings of each of the two
 packages of the organization, set the visibility to **public**, so that a machine pulls the
@@ -274,6 +302,9 @@ that way:
 
 - Never use the `pull_request_target` event. It gives the secrets of the repository and a token that
   can write to a run that a fork triggers.
+- Never start `images.yml`, `deploy.yml` or `rollback.yml` from a pull request event. The
+  deployment key belongs to the `production` environment, which gives it to runs of `main` only
+  ([Configuration](configuration.md#automatic-deployments)).
 - Reference no secret other than `GITHUB_TOKEN` in this workflow. The `deployment` job passes it
   to the image build as a secret mount, so it is in no layer of the image.
 - Pass the values of the event to a script through `env:`, never with `${{ }}` inside `run:`. A

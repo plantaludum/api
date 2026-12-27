@@ -13,7 +13,7 @@ it says what replaces each step.
 
 - A Hetzner account, and the right to edit the DNS zone of `plantaludum.org`.
 - A mailbox for the alerts and for the certificate authority.
-- The two images published for the commit to deploy (step 5).
+- The two images of the commit to deploy (step 5).
 - The files to import: a Catalogue of Life archive and a GBIF download
   ([Imports](../ingestion.md)).
 - A password manager, for the copies of step 4.
@@ -116,9 +116,15 @@ the backup, and the passwords you generated.
 
 ## 5. The images
 
-The images are published by hand for one commit, by the workflow *Images* of the repository
-([Continuous integration](continuous-integration.md#publish-the-images)). Run it on the commit
-to deploy, then:
+The images of a commit are published when it is pushed to `staging`
+([Continuous integration](continuous-integration.md#publish-the-images)). Deploy the commit of
+`main`: it is a commit of `staging` that was promoted, so its images exist.
+
+```sh
+git ls-remote https://github.com/plantaludum/api.git refs/heads/main
+```
+
+Then:
 
 1. set both tags in `/etc/plantaludum/stack.env`:
 
@@ -315,11 +321,29 @@ stale" alert recovers within a few minutes. Details in [Backups](backups.md).
 The service is ready for a client: the API is at `https://api.plantaludum.org` and the issuer of
 its tokens is `https://auth.plantaludum.org/realms/plantaludum`.
 
+## 12. Automatic deployments
+
+From here on, a version is deployed by a promotion, not by hand. Prepare it once:
+
+1. on the machine, create the `deploy` account, its key, the sudo rule, the entry script and the
+   deployments log: [Configuration, on the machine](configuration.md#on-the-machine);
+2. on GitHub, create the `production` environment with its two secrets and three variables:
+   [Configuration, on GitHub](configuration.md#on-github);
+3. on GitHub, create the two rulesets and set the default branch:
+   [Branches and promotion, settings on GitHub](branching.md#settings-on-github);
+4. run the *Rollback* workflow with the commit in service and the count `0`. It deploys the
+   version that already runs, and proves the key, the entry script and the final check without
+   changing anything ([Deploy and roll back](deploy-and-rollback.md#roll-back)).
+
+The next [promotion](branching.md#promote) deploys by itself.
+
 ## Afterwards
 
 | To | See |
 | --- | --- |
-| Deploy another version, or go back | [Configuration, apply a change](configuration.md#apply-a-change) |
+| Deploy another version | [Branches and promotion](branching.md#promote) |
+| Follow a deployment, or go back to a previous version | [Deploy and roll back](deploy-and-rollback.md) |
+| Change a value of `/etc/plantaludum` | [Configuration, apply a change](configuration.md#apply-a-change) |
 | React to an alert | [Observability, what to do](observability.md#what-to-do) |
 | Restore | [Backups, restore](backups.md#restore) |
 | Refresh the imported data | [Imports](../ingestion.md) and [enrichment](../enrichment.md), through `deploy/stack.sh run --rm tools …` |

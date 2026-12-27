@@ -6,8 +6,10 @@ Each step of the delivery gets its own page here.
 | Page | Content |
 | --- | --- |
 | [Continuous integration](continuous-integration.md) | The checks that run on each push and pull request, the commit message rule, how to reproduce a failure locally, and how the images are published |
+| [Branches and promotion](branching.md) | What `staging` and `main` are for, how to promote `staging` to production, which commits can be promoted, and the rules of both branches on GitHub |
+| [Deploy and roll back](deploy-and-rollback.md) | What a deployment does, where to follow it, what to do when a step fails, and how to go back to a previous version with its schema |
 | [Architecture](architecture.md) | The services of the production stack, its networks, volumes and names, and what the Internet can reach |
-| [Configuration](configuration.md) | Every variable and secret of `/etc/plantaludum`, which service reads it, and how to apply a change or another version |
+| [Configuration](configuration.md) | Every variable and secret of `/etc/plantaludum`, which service reads it, how to apply a change, and the deployment key with its GitHub secrets |
 | [First deployment](first-deployment.md) | From a new machine to a running service, step by step |
 | [Outgoing mail](mail.md) | The mail service, its DNS records, the mail port, and how to check a delivery |
 | [Backups](backups.md) | What is saved, where, the daily run, the restore test and the restore |

@@ -80,7 +80,8 @@ flowchart TB
 
 Every image is pinned to a version in the Compose file. The API and Keycloak images are named in
 `stack.env` by the commit they were built from
-([Continuous integration](continuous-integration.md#publish-the-images)).
+([Continuous integration](continuous-integration.md#publish-the-images)). A
+[deployment](deploy-and-rollback.md) writes those two names and starts the stack again.
 
 The services that run all the time have limits of 6.8 GB together. The machine needs 8 GB of
 memory.
@@ -181,6 +182,10 @@ the operator ([Configuration](configuration.md#keep-a-copy)).
 an empty machine PostgreSQL first creates the roles and the two empty databases, and Keycloak
 imports the realm. A failed migration leaves the API stopped, and `deploy/stack.sh logs migrate`
 shows why.
+
+A [deployment](deploy-and-rollback.md) runs `migrate` as a step of its own before this start,
+so that a failing migration is reported while the previous API still runs. The `migrate` of the
+start then finds nothing to apply.
 
 The local variant in [`deploy/local`](../../deploy/local/README.md) runs the same file on a
 developer machine.
