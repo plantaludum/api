@@ -1,0 +1,64 @@
+name: Deploy
+
+# Deploys the commit pushed to main to the production machine, with the images published when
+# that commit was pushed to staging. Documented in docs/deployment/deploy-and-rollback.md.
+#
+# Started by a push to main only, which is a promotion (docs/deployment/branching.md). No pull
+# request event starts it. The key and the address of the machine belong to the `production`
+# environment, which gives them to runs of main only.
+on:
+  push:
+    branches: [main]
+
+# The job talks to the machine and to the public API only: it needs no GitHub token.
+permissions: {}
+
+# Shared with the Rollback workflow: one deployment or rollback at a time, never cancelled once
+# it runs.
+concurrency:
+  group: production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: production
+    env:
+      DEPLOY_HOST: ${{ vars.DEPLOY_HOST }}
+      DEPLOY_USER: ${{ vars.DEPLOY_USER }}
+      API_URL: ${{ vars.API_URL }}
+    # No checkout: no file of the repository runs on the runner that holds the key.
+    steps:
+      - name: Write the deployment key
+        env:
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          umask 077
+          mkdir -p ~/.ssh
+          printf '%s\n' "$DEPLOY_SSH_KEY" > ~/.ssh/deploy_key
+          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > ~/.ssh/known_hosts
+
+      # The machine accepts this key for the deployment script only. Its output is the log of
+      # this step, and its exit status is the result of the job.
+      - name: Deploy on the machine
+        run: |
+          ssh -i ~/.ssh/deploy_key -o IdentitiesOnly=yes -o BatchMode=yes \
+            -o StrictHostKeyChecking=yes -o ServerAliveInterval=30 \
+            "$DEPLOY_USER@$DEPLOY_HOST" "deploy $GITHUB_SHA"
+
+      # Read from outside, through DNS and the proxy: what a client of the API gets.
+      - name: Check the commit the API announces
+        run: |
+          for attempt in 1 2 3 4 5 6; do
+            if information="$(curl --fail --silent --show-error --max-time 10 "$API_URL/actuator/info")" &&
+              printf '%s' "$information" | grep -Fq "\"$GITHUB_SHA\""; then
+              echo "$API_URL announces $GITHUB_SHA"
+              exit 0
+            fi
+            echo "Attempt $attempt: $API_URL/actuator/info does not announce $GITHUB_SHA yet: ${information:-no answer}"
+            sleep 10
+          done
+          echo "::error::$API_URL does not announce the deployed commit $GITHUB_SHA."
+          exit 1

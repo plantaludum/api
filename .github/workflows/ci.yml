@@ -3,16 +3,19 @@ name: CI
 # Documented in docs/deployment/continuous-integration.md.
 on:
   push:
-    branches: ["**"]
+    # A commit reaches main by promotion only, with the checks of its push to staging: running
+    # them again could turn a deployed commit red on a flaky test.
+    branches-ignore: [main]
   pull_request:
 
 permissions:
   contents: read
   packages: read
 
-# On main, the commit is part of the group, so a later push never cancels the result of an earlier one.
+# On staging, the commit is part of the group, so a later push never cancels the result of an
+# earlier one: a commit is promoted on its own checks.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}-${{ github.ref == 'refs/heads/main' && github.sha || 'latest' }}
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ github.ref == 'refs/heads/staging' && github.sha || 'latest' }}
   cancel-in-progress: true
 
 jobs:
@@ -28,11 +31,16 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Lint the commit check
-        run: shellcheck scripts/check-commits.sh scripts/check-commits-test.sh
+      - name: Lint the scripts
+        run: |
+          shellcheck scripts/check-commits.sh scripts/check-commits-test.sh \
+            scripts/promote.sh scripts/promote-test.sh
 
       - name: Test the commit check
         run: scripts/check-commits-test.sh
+
+      - name: Test the promotion script
+        run: scripts/promote-test.sh
 
       - name: Determine the new commits
         id: new-commits
@@ -45,12 +53,12 @@ jobs:
             range="$BASE..$HEAD"
           elif git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
             range="$BEFORE..$GITHUB_SHA"
-          elif [ "$GITHUB_REF" = refs/heads/main ]; then
-            # origin/main is already the pushed commit, so the fallback below would check nothing.
-            echo "::error::The commit that main pointed to before this push is unreachable: the new commits cannot be determined."
+          elif [ "$GITHUB_REF" = refs/heads/staging ]; then
+            # origin/staging is already the pushed commit, so the fallback below would check nothing.
+            echo "::error::The commit that staging pointed to before this push is unreachable: the new commits cannot be determined."
             exit 1
           else
-            range="origin/main..$GITHUB_SHA"
+            range="origin/staging..$GITHUB_SHA"
           fi
           echo "$range"
           echo "range=$range" >> "$GITHUB_OUTPUT"

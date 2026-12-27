@@ -1,7 +1,7 @@
 #!/usr/bin/env sh
 # Checks that commit messages follow the rule of docs/deployment/continuous-integration.md.
 #
-#   scripts/check-commits.sh [<from>..<to>]    default: origin/main..HEAD
+#   scripts/check-commits.sh [<from>..<to>]    default: origin/staging..HEAD
 #
 # Exit codes: 0 every commit conforms, 1 at least one commit is rejected, 2 the check could not run.
 set -eu
@@ -79,7 +79,7 @@ examine() {
 }
 
 [ "$#" -le 1 ] || cannot_run 'expected at most one range'
-range=${1-origin/main..HEAD}
+range=${1-origin/staging..HEAD}
 case $range in
   -*) cannot_run "unknown option '$range'" ;;
   # git reads a missing side as HEAD, which would turn an unset variable into an empty range.

@@ -1,0 +1,107 @@
+name: Rollback
+
+# Puts a previous commit of main back into service on the production machine, with the schema
+# rollback asked for. Documented in docs/deployment/deploy-and-rollback.md.
+#
+# Started by hand only, from main: the `production` environment gives its key to runs of main
+# only. It does not move main.
+on:
+  workflow_dispatch:
+    inputs:
+      commit:
+        description: Full hash of the commit of main to put back into service
+        required: true
+        type: string
+      schema_rollback_count:
+        description: Number of schema change sets to roll back, as docs/liquibase-notes.md gives it
+        required: true
+        default: "0"
+        type: string
+      schema_order:
+        description: Roll the schema back before or after the previous API is put back
+        required: true
+        default: after-api
+        type: choice
+        options:
+          - after-api
+          - before-api
+
+# The job talks to the machine and to the public API only: it needs no GitHub token.
+permissions: {}
+
+# Shared with the Deploy workflow: one deployment or rollback at a time, never cancelled once
+# it runs.
+concurrency:
+  group: production
+  cancel-in-progress: false
+
+jobs:
+  rollback:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: production
+    env:
+      DEPLOY_HOST: ${{ vars.DEPLOY_HOST }}
+      DEPLOY_USER: ${{ vars.DEPLOY_USER }}
+      API_URL: ${{ vars.API_URL }}
+      # The inputs are text typed by a person. They reach the shell as variables only, never
+      # written into a script.
+      COMMIT: ${{ inputs.commit }}
+      SCHEMA_ROLLBACK_COUNT: ${{ inputs.schema_rollback_count }}
+      SCHEMA_ORDER: ${{ inputs.schema_order }}
+    # No checkout: no file of the repository runs on the runner that holds the key.
+    steps:
+      # The machine refuses the same mistakes. Checking here gives the reason before any
+      # connection.
+      - name: Check the inputs
+        run: |
+          valid=yes
+          if ! printf '%s' "$COMMIT" | grep -Eqx '[0-9a-f]{40}'; then
+            echo "::error::commit must be a full commit hash: 40 lowercase hexadecimal characters."
+            valid=no
+          fi
+          if ! printf '%s' "$SCHEMA_ROLLBACK_COUNT" | grep -Eqx '[0-9]{1,2}'; then
+            echo "::error::schema_rollback_count must be a number from 0 to 99."
+            valid=no
+          fi
+          case "$SCHEMA_ORDER" in
+            before-api | after-api) ;;
+            *)
+              echo "::error::schema_order must be before-api or after-api."
+              valid=no
+              ;;
+          esac
+          [ "$valid" = yes ]
+
+      - name: Write the deployment key
+        env:
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          umask 077
+          mkdir -p ~/.ssh
+          printf '%s\n' "$DEPLOY_SSH_KEY" > ~/.ssh/deploy_key
+          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > ~/.ssh/known_hosts
+
+      # The machine accepts this key for the deployment script only. Its output is the log of
+      # this step, and its exit status is the result of the job.
+      - name: Roll back on the machine
+        run: |
+          ssh -i ~/.ssh/deploy_key -o IdentitiesOnly=yes -o BatchMode=yes \
+            -o StrictHostKeyChecking=yes -o ServerAliveInterval=30 \
+            "$DEPLOY_USER@$DEPLOY_HOST" "rollback $COMMIT $SCHEMA_ROLLBACK_COUNT $SCHEMA_ORDER"
+
+      # Read from outside, through DNS and the proxy: what a client of the API gets.
+      - name: Check the commit the API announces
+        run: |
+          for attempt in 1 2 3 4 5 6; do
+            if information="$(curl --fail --silent --show-error --max-time 10 "$API_URL/actuator/info")" &&
+              printf '%s' "$information" | grep -Fq "\"$COMMIT\""; then
+              echo "$API_URL announces $COMMIT"
+              exit 0
+            fi
+            echo "Attempt $attempt: $API_URL/actuator/info does not announce $COMMIT yet: ${information:-no answer}"
+            sleep 10
+          done
+          echo "::error::$API_URL does not announce the commit $COMMIT."
+          exit 1

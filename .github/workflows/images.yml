@@ -3,9 +3,14 @@ name: Images
 # Publishes the API image and the Keycloak image of one commit to the public registry.
 # Documented in docs/deployment/continuous-integration.md.
 #
-# Started by hand only: no push and no pull request starts it, so the code of a contributor
-# never runs with the right to write packages.
+# Started by each push to staging, and by hand for a commit of another branch. The ruleset of
+# main requires the `publish` check below, so a promoted commit always has its images.
+#
+# No pull request starts it, and only a maintainer pushes to staging, so the code of a
+# contributor never runs with the right to write packages.
 on:
+  push:
+    branches: [staging]
   workflow_dispatch:
 
 permissions:
@@ -16,6 +21,7 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # The ruleset of main requires this job by its name (docs/deployment/branching.md).
   publish:
     runs-on: ubuntu-latest
     timeout-minutes: 60
@@ -75,5 +81,5 @@ jobs:
             echo "- \`$API_IMAGE:$GITHUB_SHA\`"
             echo "- \`$KEYCLOAK_IMAGE:$GITHUB_SHA\`"
             echo
-            echo "Set both in \`/etc/plantaludum/stack.env\` (docs/deployment/first-deployment.md)."
+            echo "A promotion of this commit to \`main\` deploys them (docs/deployment/branching.md)."
           } >> "$GITHUB_STEP_SUMMARY"

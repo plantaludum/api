@@ -219,8 +219,8 @@ assert_status 0
 assert_output '2 commits checked'
 end
 
-begin 'checks origin/main..HEAD by default'
-git update-ref refs/remotes/origin/main "$fourth"
+begin 'checks origin/staging..HEAD by default'
+git update-ref refs/remotes/origin/staging "$fourth"
 git update-ref --no-deref HEAD "$fifth"
 run_check
 assert_status 0
@@ -245,8 +245,8 @@ cannot_run 'an empty argument' 'is not a range' ''
 cannot_run 'an unknown option' "unknown option '--all'" --all
 cannot_run 'two arguments' 'at most one range' "$base..$first" "$first..$fifth"
 
-git update-ref -d refs/remotes/origin/main
-cannot_run 'a missing origin/main' "cannot resolve 'origin/main'"
+git update-ref -d refs/remotes/origin/staging
+cannot_run 'a missing origin/staging' "cannot resolve 'origin/staging'"
 
 git update-ref refs/heads/shallow "$fifth"
 git clone -q --depth 2 --branch shallow "file://$workspace/repository" "$workspace/shallow"
