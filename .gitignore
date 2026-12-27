@@ -145,3 +145,9 @@ mvn-settings.xml
 
 ### Local agent / IDE tooling state ###
 .openidea/
+### Deployment configuration ###
+# The real files live in /etc/plantaludum on the machine. Only the *.env.example files are
+# committed. deploy/local/env is the generated configuration of the local variant.
+deploy/env/*.env
+deploy/local/env/
+deploy/local/data/

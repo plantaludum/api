@@ -1,0 +1,52 @@
+# Reverse proxy of the production stack: the only service that listens on a public interface.
+# Caddy obtains and renews the certificates of the three names and redirects HTTP to HTTPS by
+# itself. See docs/deployment/architecture.md.
+{
+	email {$ACME_EMAIL}
+	# Empty in production. The local variant sets `local_certs` here, so that Caddy signs the
+	# certificates with its own authority instead of asking a public one.
+	{$CADDY_GLOBAL_OPTIONS}
+}
+
+(security_headers) {
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		-Server
+	}
+}
+
+{$API_HOSTNAME} {
+	import security_headers
+
+	# The business routes and the information route. The OpenAPI document and every other
+	# actuator route stay inside the stack.
+	@public path /api/* /actuator/info
+	handle @public {
+		reverse_proxy api:8080
+	}
+	handle {
+		respond 404
+	}
+}
+
+{$AUTH_HOSTNAME} {
+	import security_headers
+
+	# The pages and the token endpoints of the realms, and their static files. The
+	# administration console and the administration interface (/admin/*) are never forwarded:
+	# an operator reaches them through the loopback port of the machine.
+	@public path /realms/* /resources/*
+	handle @public {
+		reverse_proxy keycloak:8080
+	}
+	handle {
+		respond 404
+	}
+}
+
+{$GRAFANA_HOSTNAME} {
+	import security_headers
+
+	reverse_proxy grafana:3000
+}

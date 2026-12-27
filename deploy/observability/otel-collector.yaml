@@ -1,0 +1,45 @@
+# The API pushes its logs and metrics here over OTLP HTTP. The collector batches them and forwards
+# metrics to Prometheus and logs to Loki. Same pipeline as dev/observability/otel-collector.yaml:
+# keep both files in step. See docs/deployment/observability.md.
+#
+# Batching is done by the queue of each exporter: the collector deprecates the batch processor.
+receivers:
+  otlp:
+    protocols:
+      http:
+        endpoint: 0.0.0.0:4318
+
+processors:
+  # First in every pipeline, so that a burst is refused before it is buffered.
+  memory_limiter:
+    check_interval: 1s
+    limit_mib: 256
+    spike_limit_mib: 64
+
+exporters:
+  otlp_http/prometheus:
+    endpoint: http://prometheus:9090/api/v1/otlp
+    sending_queue:
+      batch:
+        flush_timeout: 1s
+  otlp_http/loki:
+    endpoint: http://loki:3100/otlp
+    sending_queue:
+      batch:
+        flush_timeout: 1s
+
+extensions:
+  health_check:
+    endpoint: 0.0.0.0:13133
+
+service:
+  extensions: [health_check]
+  pipelines:
+    metrics:
+      receivers: [otlp]
+      processors: [memory_limiter]
+      exporters: [otlp_http/prometheus]
+    logs:
+      receivers: [otlp]
+      processors: [memory_limiter]
+      exporters: [otlp_http/loki]

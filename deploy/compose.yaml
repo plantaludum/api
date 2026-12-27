@@ -1,0 +1,404 @@
+# Production stack of Plantaludum, for one machine. Start it through deploy/stack.sh, which gives
+# Compose the files of /etc/plantaludum. See docs/deployment/architecture.md for the services,
+# and docs/deployment/configuration.md for every variable.
+#
+# Rule of the whole file: only the proxy publishes ports. Docker publishes a port past the
+# firewall of the host, so a service that must stay private declares no `ports` at all.
+
+name: plantaludum-prod
+
+x-api-environment: &api-environment
+  SPRING_PROFILES_ACTIVE: prod
+  SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/plantaludum
+  SPRING_DATASOURCE_USERNAME: plantaludum
+  SPRING_DATASOURCE_PASSWORD: ${API_DB_PASSWORD:?set API_DB_PASSWORD in postgres.env}
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: 10m
+    max-file: "5"
+
+services:
+  postgres:
+    image: postgres:17
+    restart: unless-stopped
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in postgres.env}
+      # Read once by postgres/init, on an empty data volume.
+      API_DB_PASSWORD: ${API_DB_PASSWORD:?set API_DB_PASSWORD in postgres.env}
+      KEYCLOAK_DB_PASSWORD: ${KEYCLOAK_DB_PASSWORD:?set KEYCLOAK_DB_PASSWORD in postgres.env}
+      MONITORING_DB_PASSWORD: ${MONITORING_DB_PASSWORD:?set MONITORING_DB_PASSWORD in postgres.env}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./postgres/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      # Over TCP: the temporary server of the first start listens on the socket only, and must
+      # not count as ready before the init script is done.
+      test: ["CMD", "pg_isready", "--host=127.0.0.1", "--username=postgres"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+    shm_size: 256m
+    mem_limit: 1536m
+    logging: *logging
+    networks: [data]
+
+  # Applies the pending schema migrations, then exits. The API starts only when it succeeded,
+  # at each `up`.
+  migrate:
+    image: ${API_IMAGE:?set API_IMAGE in stack.env}
+    command: ["migrate"]
+    restart: "no"
+    environment: *api-environment
+    depends_on:
+      postgres:
+        condition: service_healthy
+    mem_limit: 512m
+    logging: *logging
+    networks: [data]
+
+  api:
+    image: ${API_IMAGE:?set API_IMAGE in stack.env}
+    restart: unless-stopped
+    env_file:
+      - path: ${PLANTALUDUM_ENV_DIR:-/etc/plantaludum}/api.env
+        required: true
+    environment:
+      <<: *api-environment
+      # The issuer is the public address, which a token carries. The keys and the
+      # administration interface are read on the internal address, so the API starts without
+      # depending on DNS, on the certificate or on the proxy.
+      SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_ISSUER_URI: https://${AUTH_HOSTNAME:?set AUTH_HOSTNAME in stack.env}/realms/plantaludum
+      SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_JWK_SET_URI: http://keycloak:8080/realms/plantaludum/protocol/openid-connect/certs
+      KEYCLOAK_BASE_URL: http://keycloak:8080
+      OBSERVABILITY_EXPORT_ENABLED: "true"
+      OTEL_COLLECTOR_URL: http://otel-collector:4318
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "--silent", "--output", "/dev/null", "http://127.0.0.1:8080/api/v1/status"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 60s
+    mem_limit: 1280m
+    logging: *logging
+    networks: [edge, data, observability]
+
+  # Maintenance commands of the API image: seed, ingest, enrich. Started on request only:
+  #   deploy/stack.sh run --rm tools ingest coldp --path /data/<folder>
+  tools:
+    image: ${API_IMAGE:?set API_IMAGE in stack.env}
+    profiles: [tools]
+    restart: "no"
+    env_file:
+      - path: ${PLANTALUDUM_ENV_DIR:-/etc/plantaludum}/api.env
+        required: true
+    environment: *api-environment
+    volumes:
+      - ${DATA_DIR:?set DATA_DIR in stack.env}:/data:ro
+    mem_limit: 1536m
+    logging: *logging
+    networks: [data]
+
+  keycloak:
+    image: ${KEYCLOAK_IMAGE:?set KEYCLOAK_IMAGE in stack.env}
+    restart: unless-stopped
+    environment:
+      KC_DB_URL: jdbc:postgresql://postgres:5432/keycloak
+      KC_DB_USERNAME: keycloak
+      KC_DB_PASSWORD: ${KEYCLOAK_DB_PASSWORD:?set KEYCLOAK_DB_PASSWORD in postgres.env}
+      KC_HOSTNAME: https://${AUTH_HOSTNAME:?set AUTH_HOSTNAME in stack.env}
+      # The console is served on the loopback port below only, through an SSH tunnel.
+      KC_HOSTNAME_ADMIN: http://localhost:${KEYCLOAK_CONSOLE_PORT:-8090}
+      # TLS ends at the proxy. Keycloak speaks HTTP on the networks of the stack only.
+      KC_HTTP_ENABLED: "true"
+      KC_PROXY_HEADERS: xforwarded
+      # Used only while no administrator exists, to create the first one.
+      KC_BOOTSTRAP_ADMIN_USERNAME: ${KEYCLOAK_ADMIN_USERNAME:?set KEYCLOAK_ADMIN_USERNAME in keycloak.env}
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:?set KEYCLOAK_ADMIN_PASSWORD in keycloak.env}
+      JAVA_OPTS_KC_HEAP: -XX:MaxRAMPercentage=65
+    volumes:
+      - ../dev/keycloak/plantaludum-realm.json:/opt/keycloak/data/import/plantaludum-realm.json:ro
+    ports:
+      - "127.0.0.1:${KEYCLOAK_CONSOLE_PORT:-8090}:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      # The image has no HTTP client. The health route is on the management port.
+      test:
+        - CMD-SHELL
+        - >-
+          exec 3<>/dev/tcp/127.0.0.1/9000
+          && printf 'GET /health/ready HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n' >&3
+          && grep -q '"status": "UP"' <&3
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 60s
+    mem_limit: 1024m
+    logging: *logging
+    networks: [edge, data, observability, mail]
+
+  proxy:
+    image: caddy:2.11.9-alpine
+    restart: unless-stopped
+    environment:
+      API_HOSTNAME: ${API_HOSTNAME:?set API_HOSTNAME in stack.env}
+      AUTH_HOSTNAME: ${AUTH_HOSTNAME:?set AUTH_HOSTNAME in stack.env}
+      GRAFANA_HOSTNAME: ${GRAFANA_HOSTNAME:?set GRAFANA_HOSTNAME in stack.env}
+      ACME_EMAIL: ${ACME_EMAIL:?set ACME_EMAIL in stack.env}
+      CADDY_GLOBAL_OPTIONS: ${CADDY_GLOBAL_OPTIONS:-}
+    volumes:
+      - ./proxy/Caddyfile:/etc/caddy/Caddyfile:ro
+      # The certificates and their private keys: without this volume, each restart asks for
+      # new certificates and meets the rate limits of the authority.
+      - proxy_data:/data
+      - proxy_config:/config
+    ports:
+      - "${HTTP_PORT:-80}:80"
+      - "${HTTPS_PORT:-443}:443"
+    mem_limit: 128m
+    logging: *logging
+    networks: [edge]
+
+  otel-collector:
+    image: otel/opentelemetry-collector:0.167.0
+    restart: unless-stopped
+    command: ["--config=/etc/otelcol/config.yaml"]
+    volumes:
+      - ./observability/otel-collector.yaml:/etc/otelcol/config.yaml:ro
+    depends_on:
+      prometheus:
+        condition: service_healthy
+      loki:
+        condition: service_healthy
+    mem_limit: 384m
+    logging: *logging
+    networks: [observability]
+
+  prometheus:
+    image: prom/prometheus:v3.17.0
+    restart: unless-stopped
+    command:
+      - --config.file=/etc/prometheus/prometheus.yaml
+      - --storage.tsdb.path=/prometheus
+      - --web.enable-otlp-receiver
+      # The first limit reached deletes the oldest data.
+      - --storage.tsdb.retention.time=30d
+      - --storage.tsdb.retention.size=8GB
+    volumes:
+      - ./observability/prometheus.yaml:/etc/prometheus/prometheus.yaml:ro
+      - prometheus_data:/prometheus
+    healthcheck:
+      test: ["CMD", "wget", "--quiet", "--spider", "http://localhost:9090/-/ready"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    mem_limit: 640m
+    logging: *logging
+    networks: [observability]
+
+  loki:
+    image: grafana/loki:3.6.24
+    restart: unless-stopped
+    command: ["-config.file=/etc/loki/loki.yaml"]
+    volumes:
+      - ./observability/loki.yaml:/etc/loki/loki.yaml:ro
+      - loki_data:/loki
+    healthcheck:
+      test: ["CMD", "/usr/bin/loki", "-health"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+    mem_limit: 512m
+    logging: *logging
+    networks: [observability]
+
+  grafana:
+    image: grafana/grafana:13.4.1
+    restart: unless-stopped
+    environment:
+      GF_SERVER_ROOT_URL: https://${GRAFANA_HOSTNAME:?set GRAFANA_HOSTNAME in stack.env}
+      # Sets the password of the administrator when Grafana creates its database, on an empty
+      # volume. Afterwards the password is changed in Grafana.
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?set GRAFANA_ADMIN_PASSWORD in grafana.env}
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+      GF_AUTH_DISABLE_LOGIN_FORM: "false"
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_USERS_ALLOW_ORG_CREATE: "false"
+      GF_SECURITY_COOKIE_SECURE: "true"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /etc/grafana/dashboards/api-overview.json
+      # Alert notifications leave through the mail service of the stack, which asks for no
+      # account and offers no TLS on the internal network.
+      GF_SMTP_ENABLED: "true"
+      GF_SMTP_HOST: mail:587
+      GF_SMTP_FROM_ADDRESS: no-reply@${MAIL_DOMAIN:-plantaludum.org}
+      GF_SMTP_FROM_NAME: Plantaludum monitoring
+      GF_SMTP_STARTTLS_POLICY: NoStartTLS
+      # Read by the provisioned contact point.
+      ALERT_EMAIL: ${ALERT_EMAIL:?set ALERT_EMAIL in grafana.env}
+    volumes:
+      - ./observability/grafana/provisioning:/etc/grafana/provisioning:ro
+      # One copy of the API dashboard: the file of the local stack. The dashboards are mounted
+      # outside /var/lib/grafana, so that they never land in the data volume below.
+      - ../dev/observability/grafana/dashboards/api-overview.json:/etc/grafana/dashboards/api-overview.json:ro
+      - ./observability/grafana/dashboards/infrastructure.json:/etc/grafana/dashboards/infrastructure.json:ro
+      # Accounts and the state of the alerts. Dashboards and data sources come from files.
+      - grafana_data:/var/lib/grafana
+    healthcheck:
+      test: ["CMD", "wget", "--quiet", "--spider", "http://localhost:3000/api/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+    depends_on:
+      prometheus:
+        condition: service_healthy
+      loki:
+        condition: service_healthy
+    mem_limit: 768m
+    logging: *logging
+    networks: [edge, observability, mail]
+
+  # Metrics of the host. It also exposes the files of backup_metrics, where the backup writes
+  # the time of its last success.
+  node-exporter:
+    image: prom/node-exporter:v1.13.1
+    restart: unless-stopped
+    command:
+      - --path.rootfs=/host
+      - --collector.textfile.directory=/textfile
+      - --collector.filesystem.mount-points-exclude=^/(dev|proc|sys|run|var/lib/docker/.+)($$|/)
+    pid: host
+    volumes:
+      - /:/host:ro,rslave
+      - backup_metrics:/textfile:ro
+    mem_limit: 96m
+    logging: *logging
+    networks: [observability]
+
+  # Metrics of each container, and of the network interfaces of the host. It needs to read the
+  # host widely, so every mount is read-only and no port is published.
+  cadvisor:
+    image: ghcr.io/google/cadvisor:v0.62.0
+    restart: unless-stopped
+    command:
+      - --docker_only=true
+      - --housekeeping_interval=30s
+      - --store_container_labels=false
+      - --whitelisted_container_labels=com.docker.compose.service,com.docker.compose.project
+      - --disable_metrics=percpu,sched,tcp,udp,process,hugetlb,referenced_memory,cpu_topology,resctrl,advtcp,memory_numa
+    privileged: true
+    devices:
+      - /dev/kmsg
+    volumes:
+      - /:/rootfs:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - /sys:/sys:ro
+      - /var/lib/docker/:/var/lib/docker:ro
+      - /dev/disk/:/dev/disk:ro
+    mem_limit: 256m
+    logging: *logging
+    networks: [observability]
+
+  postgres-exporter:
+    image: prometheuscommunity/postgres-exporter:v0.21.1
+    restart: unless-stopped
+    environment:
+      DATA_SOURCE_URI: postgres:5432/postgres?sslmode=disable
+      DATA_SOURCE_USER: monitoring
+      DATA_SOURCE_PASS: ${MONITORING_DB_PASSWORD:?set MONITORING_DB_PASSWORD in postgres.env}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    mem_limit: 96m
+    logging: *logging
+    networks: [data, observability]
+
+  # Send-only mail server: it relays the mail of Keycloak and of Grafana, signs it, and accepts
+  # nothing from outside the mail network. See docs/deployment/mail.md.
+  mail:
+    image: boky/postfix:v5.2.1-alpine
+    restart: unless-stopped
+    env_file:
+      # Optional relay host and its account.
+      - path: ${PLANTALUDUM_ENV_DIR:-/etc/plantaludum}/mail.env
+        required: true
+    environment:
+      ALLOWED_SENDER_DOMAINS: ${MAIL_DOMAIN:-plantaludum.org}
+      POSTFIX_myhostname: ${MAIL_HOSTNAME:?set MAIL_HOSTNAME in stack.env}
+      # Postfix relays for these addresses without an account: itself and the mail network.
+      POSTFIX_mynetworks: 127.0.0.0/8,${MAIL_SUBNET:-10.231.25.0/24}
+      # OpenDKIM signs: it keeps its keys in the folder mounted below and needs far less memory
+      # than rspamd, the default of the image.
+      DKIM_BACKEND: opendkim
+      DKIM_SELECTOR: ${DKIM_SELECTOR:-plantaludum}
+      # Creates the key of the domain when the keys folder has none, and keeps an existing one.
+      DKIM_AUTOGENERATE: "true"
+    volumes:
+      # A message the receiving server did not accept yet waits here, also across a restart.
+      - mail_queue:/var/spool/postfix
+      - ${PLANTALUDUM_ENV_DIR:-/etc/plantaludum}/dkim:/etc/opendkim/keys
+    mem_limit: 128m
+    logging: *logging
+    networks: [mail]
+
+  # Dumps both databases to the restic repository of backup.env, then exits. A systemd timer of
+  # the host starts it once a day. See docs/deployment/backups.md.
+  backup:
+    image: plantaludum-backup:local
+    build:
+      context: ./backup
+    profiles: [backup]
+    restart: "no"
+    env_file:
+      - path: ${PLANTALUDUM_ENV_DIR:-/etc/plantaludum}/backup.env
+        required: true
+    environment:
+      PGHOST: postgres
+      PGUSER: postgres
+      PGPASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in postgres.env}
+    volumes:
+      - backup_metrics:/textfile
+      - backup_work:/work
+      # Key and known hosts of an SFTP repository. Empty for another kind of repository.
+      - ${PLANTALUDUM_ENV_DIR:-/etc/plantaludum}/backup-ssh:/root/.ssh:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+    mem_limit: 512m
+    logging: *logging
+    networks: [data]
+
+volumes:
+  postgres_data:
+  proxy_data:
+  proxy_config:
+  prometheus_data:
+  loki_data:
+  grafana_data:
+  mail_queue:
+  backup_metrics:
+  backup_work:
+
+networks:
+  # The proxy and the three services it forwards to.
+  edge:
+  # PostgreSQL and its clients.
+  data:
+  # Telemetry. No service here needs the Internet.
+  observability:
+    internal: true
+  # The mail server and the two services that send mail. The subnet is fixed because Postfix
+  # relays by source address. It is outside the ranges Docker gives to the other networks, so
+  # that none of them can take it first.
+  mail:
+    ipam:
+      config:
+        - subnet: ${MAIL_SUBNET:-10.231.25.0/24}

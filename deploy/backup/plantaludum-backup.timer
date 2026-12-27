@@ -1,0 +1,12 @@
+# Starts plantaludum-backup.service once a day.
+[Unit]
+Description=Daily Plantaludum database backup
+
+[Timer]
+OnCalendar=*-*-* 03:30:00
+RandomizedDelaySec=15min
+# A run missed while the machine was off starts at the next boot.
+Persistent=true
+
+[Install]
+WantedBy=timers.target

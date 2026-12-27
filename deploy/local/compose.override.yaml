@@ -1,0 +1,42 @@
+# Local variant of the production stack, to check it on a developer machine: the same services,
+# under *.localhost names, with certificates signed by the authority of Caddy and an SMTP catcher
+# in place of the Internet. Use it through deploy/local/stack.sh. See deploy/local/README.md.
+name: plantaludum-local
+
+services:
+  api:
+    build:
+      context: ..
+      secrets:
+        - github_token
+      args:
+        VERSION: ${LOCAL_VERSION:-local}
+        COMMIT: ${LOCAL_COMMIT:-local}
+
+  keycloak:
+    build:
+      context: ./keycloak
+
+  # Catches every message the mail service relays. Its page, on the loopback interface, shows
+  # them: http://localhost:8025
+  mailpit:
+    image: axllent/mailpit:v1.35.1
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${MAILPIT_PORT:-8025}:8025"
+    mem_limit: 128m
+    networks: [mail]
+
+  # Docker Desktop refuses the `rslave` option of the production file on its root mount.
+  node-exporter:
+    volumes:
+      - /:/host:ro
+
+  # A folder of this machine stands for the storage outside the machine.
+  backup:
+    volumes:
+      - ./local/env/backup-repository:/repository
+
+secrets:
+  github_token:
+    environment: GITHUB_TOKEN

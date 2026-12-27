@@ -1,0 +1,22 @@
+# One contact point: an e-mail to the operator, sent through the mail service of the stack.
+# ALERT_EMAIL comes from grafana.env. A resolved alert is notified too (disableResolveMessage).
+apiVersion: 1
+
+contactPoints:
+  - orgId: 1
+    name: operator-email
+    receivers:
+      - uid: operator-email
+        type: email
+        settings:
+          addresses: ${ALERT_EMAIL}
+          singleEmail: true
+        disableResolveMessage: false
+
+policies:
+  - orgId: 1
+    receiver: operator-email
+    group_by: [alertname]
+    group_wait: 30s
+    group_interval: 5m
+    repeat_interval: 12h

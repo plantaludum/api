@@ -1,0 +1,15 @@
+# Daily backup of the Plantaludum databases. Install with plantaludum-backup.timer in
+# /etc/systemd/system (docs/deployment/backups.md). The path is the checkout of the api
+# repository on the machine.
+[Unit]
+Description=Plantaludum database backup
+Documentation=https://github.com/plantaludum/api/blob/main/docs/deployment/backups.md
+Requires=docker.service
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/opt/plantaludum/api/deploy/stack.sh run --rm backup
+# A first backup of the whole reference data is long. Past this time the run counts as failed.
+TimeoutStartSec=6h

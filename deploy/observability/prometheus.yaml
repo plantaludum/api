@@ -1,0 +1,37 @@
+# Prometheus of the production stack. It stores what the collector pushes to its OTLP receiver
+# (the metrics of the API) and scrapes the exporters of the machine. The retention is set on the
+# command line, in compose.yaml. See docs/deployment/observability.md.
+global:
+  scrape_interval: 30s
+  scrape_timeout: 10s
+
+otlp:
+  # Only these resource attributes become labels of every series. The service name is also the
+  # `job` label. Every other resource attribute, the version of the build included, stays in
+  # `target_info`: as a label it would start new series at each deployment.
+  promote_resource_attributes:
+    - service.name
+    - deployment.environment.name
+
+storage:
+  tsdb:
+    # The API pushes on its own clock, so a sample may arrive after a newer one.
+    out_of_order_time_window: 10m
+
+scrape_configs:
+  - job_name: node
+    static_configs:
+      - targets: ["node-exporter:9100"]
+
+  - job_name: cadvisor
+    static_configs:
+      - targets: ["cadvisor:8080"]
+
+  - job_name: postgres
+    static_configs:
+      - targets: ["postgres-exporter:9187"]
+
+  - job_name: keycloak
+    # The management port of Keycloak, which serves its health and its metrics.
+    static_configs:
+      - targets: ["keycloak:9000"]
