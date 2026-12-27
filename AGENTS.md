@@ -162,7 +162,9 @@ Useful commands:
 - `mvn -pl feedback -am test`
 - `mvn -pl server test`
 - `docker compose -f dev/docker-compose.yaml up -d`: Postgres on port 5455 and Keycloak on port 8095
-- `mvn -N liquibase:update`: apply the migrations
+- `mvn -N liquibase:update`: apply the migrations (development, reads `liquibase.properties`)
+- `./migrate`, `./migrate status`: apply or list the migrations with the server jar, as a deployment does (reads the Spring datasource)
+- `deploy/check.sh`: validate the files of the production stack in `deploy/` (needs Docker only). The stack is described in [docs/deployment/](docs/deployment/README.md), and `deploy/local/` runs it on a developer machine
 - `./seed status`, `./seed up`: demo data
 - `./ingest`, `./enrich`: see `docs/ingestion.md` and `docs/enrichment.md`
 

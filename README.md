@@ -76,12 +76,16 @@ When changing an endpoint, update the [Kotlin client](sdk/) and
 
 ## Operations
 
-- [Delivery and deployment](docs/deployment/README.md): automated checks and commit rule
+- [Delivery and deployment](docs/deployment/README.md): automated checks and commit rule, and the
+  production stack: [architecture](docs/deployment/architecture.md),
+  [configuration](docs/deployment/configuration.md),
+  [first deployment](docs/deployment/first-deployment.md), [mail](docs/deployment/mail.md),
+  [backups](docs/deployment/backups.md) and [observability](docs/deployment/observability.md)
 - [Schema migrations and rollback](docs/liquibase-notes.md)
 - [Keycloak profile synchronization](docs/keycloak-profile-sync.md) and [avatar generation](docs/avatar-generator.md)
 - [Taxon and occurrence imports](docs/ingestion.md)
 - [How quiz plants get photos](docs/taxon-observations-enrichment.md) and [how to run enrichment](docs/enrichment.md)
-- [Local monitoring and logs](docs/observability.md) with the optional `observability` Compose profile
+- [Monitoring and logs](docs/observability.md): the signals of the API, and the local stack of the optional `observability` Compose profile
 
 ## Feedback
 

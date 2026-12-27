@@ -92,8 +92,11 @@ modifie jamais Keycloak.
    quand il est lancé depuis `api/` : `mvn -pl server spring-boot:run`, `java -jar
    server/target/server-*.jar`, `./seed`. Aucune variable à exporter. Une vraie variable
    d'environnement reste prioritaire sur le fichier ; sans fichier, le serveur démarre quand même.
-3. **En production** : définir `KEYCLOAK_SYNC_CLIENT_SECRET` et `KEYCLOAK_BASE_URL` dans la
-   configuration de la plateforme d'hébergement (variables d'environnement), pas de `.env`.
+3. **En production** : écrire `KEYCLOAK_SYNC_CLIENT_SECRET` dans `/etc/plantaludum/api.env` sur la
+   machine, puis lancer `deploy/stack.sh up -d`. `KEYCLOAK_BASE_URL` est déjà fixé par
+   `deploy/compose.yaml` (`http://keycloak:8080`). Voir
+   [First deployment](deployment/first-deployment.md#7-realm-settings) et
+   [Configuration](deployment/configuration.md#apienv).
 4. Redémarrer l'API.
 
 Les autres réglages ont des valeurs par défaut (`server/src/main/resources/application.yml`, préfixe

@@ -1,7 +1,9 @@
 # Observability
 
-How to see what the API does: its logs and its metrics, on a developer machine. Nothing here is
-deployed anywhere: the stack is local, and the API exports nothing unless a switch is turned on.
+How to see what the API does: its logs and its metrics. This page describes the signals and the
+stack of a developer machine, where the API exports nothing unless a switch is turned on. The
+production stack receives the same signals, with authentication, retention and alerts:
+[Observability in production](deployment/observability.md) lists the differences.
 
 ## What runs where
 
@@ -252,7 +254,9 @@ implementation modules (not of the `*-api` contract modules):
 
 ## Known limits
 
-- **Local only.** No authentication, no retention policy, no alert. Do not expose these ports.
+- **The local stack is for a developer machine only.** No authentication, no retention policy, no
+  alert. Do not expose these ports. The production stack has all three
+  ([Observability in production](deployment/observability.md)).
 - **Not every statement is migrated.** The GBIF enrichment flows and the profile
   synchronisation log constant messages with fields. The other statements of `observation`,
   `quiz`, `taxon`, `feed`, `user` and `server` still write values into their message, and some
