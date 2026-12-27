@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Validates the files of the production stack without starting it: the scripts, the Compose
-# file, the configuration of the proxy and of the observability services. The continuous
+# Validates the files of the production stack without starting it: the scripts, the entry
+# script of the deployment key, the Compose file, the configuration of the proxy and of the
+# observability services. The continuous
 # integration runs it on each push (docs/deployment/continuous-integration.md).
 #
 #   deploy/check.sh
@@ -37,12 +38,15 @@ collector_image="$(image_of otel/opentelemetry-collector:)"
 
 scripts=(
   deploy/stack.sh deploy/check.sh deploy/api/entrypoint.sh
+  deploy/deploy.sh deploy/remote/entry.sh deploy/remote/entry-test.sh
   deploy/postgres/init/01-roles-and-databases.sh
   deploy/backup/backup.sh deploy/backup/restore.sh deploy/backup/restore-test.sh
   deploy/local/stack.sh deploy/local/init-env.sh deploy/local/smoke-test.sh
 )
 step "shellcheck on the scripts" \
   docker run --rm --volume "$root:/mnt:ro" koalaman/shellcheck:v0.11.0 "${scripts[@]}"
+
+step "the deployment entry script accepts and refuses what it must" "$here/remote/entry-test.sh"
 
 # The example files with a value in each empty key: what an operator has after filling them.
 mkdir "$work/env"

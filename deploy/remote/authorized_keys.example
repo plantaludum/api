@@ -1,0 +1,5 @@
+# /home/deploy/.ssh/authorized_keys: one line, the public key of the deployment with its
+# restrictions. `restrict` refuses a terminal, every forwarding and the user rc file.
+# `command` replaces whatever the holder of the key asks for, a file transfer included, by the
+# entry script. See docs/deployment/configuration.md.
+restrict,command="sudo -n /usr/local/sbin/plantaludum-deploy" ssh-ed25519 <public key> plantaludum-deploy

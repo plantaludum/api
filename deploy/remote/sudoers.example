@@ -1,0 +1,9 @@
+# /etc/sudoers.d/plantaludum-deploy: lets the `deploy` account start the deployment entry
+# script as root, and nothing else. Install it with `visudo -cf` first: sudo ignores every rule
+# of a file that does not parse. See docs/deployment/configuration.md.
+
+# sudo drops the environment. The entry script reads what the key asked for in this variable.
+Defaults:deploy env_keep += "SSH_ORIGINAL_COMMAND"
+
+# The empty string refuses any argument: the request reaches the script through the variable only.
+deploy ALL=(root) NOPASSWD: /usr/local/sbin/plantaludum-deploy ""

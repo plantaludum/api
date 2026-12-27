@@ -89,6 +89,59 @@ Where the page says `deploy/stack.sh`, type `deploy/local/stack.sh`.
 To check an alert: `deploy/local/stack.sh stop api`, wait eight minutes for the e-mail
 `[FIRING:1] API not reporting` at <http://localhost:8025>, then `deploy/local/stack.sh up -d`.
 
+## Rehearse a deployment
+
+[`deploy/deploy.sh`](../deploy.sh) is the script a promotion runs on the production machine
+([Deploy and roll back](../../docs/deployment/deploy-and-rollback.md)). It pulls its images, so
+the rehearsal needs a registry on your computer, and images named by a commit.
+
+1. Start a registry, and name the images of `stack.env` after it. The script keeps the name of
+   each image and replaces its tag by the commit it deploys:
+
+   ```sh
+   docker run -d --name plantaludum-registry -p 127.0.0.1:5001:5000 registry:2
+   sed -i.bak -e 's|^API_IMAGE=.*|API_IMAGE=localhost:5001/plantaludum/api:none|' \
+     -e 's|^KEYCLOAK_IMAGE=.*|KEYCLOAK_IMAGE=localhost:5001/plantaludum/keycloak:none|' \
+     deploy/local/env/stack.env
+   ```
+
+2. Build and push the two images of the commit to deploy:
+
+   ```sh
+   commit=$(git rev-parse HEAD)
+   docker build --secret id=github_token,env=GITHUB_TOKEN \
+     --build-arg VERSION="${commit::7}" --build-arg COMMIT="$commit" \
+     --tag "localhost:5001/plantaludum/api:$commit" .
+   docker build --tag "localhost:5001/plantaludum/keycloak:$commit" deploy/keycloak
+   docker push "localhost:5001/plantaludum/api:$commit"
+   docker push "localhost:5001/plantaludum/keycloak:$commit"
+   ```
+
+3. Deploy it, with the configuration of the local variant and a log file of your own:
+
+   ```sh
+   export PLANTALUDUM_ENV_DIR="$PWD/deploy/local/env"
+   export PLANTALUDUM_COMPOSE_FILES="$PWD/deploy/local/compose.override.yaml"
+   export PLANTALUDUM_DEPLOY_LOG="$PWD/deploy/local/env/deployments.log"
+   deploy/deploy.sh deploy "$commit"
+   ```
+
+   It ends with `Done: <commit> is in service.` and the status 0.
+
+The script only compares the commit with the tag of the images and with what the API announces,
+so any 40 hexadecimal characters stand for a commit here. To rehearse the other cases, build
+other images under other tags:
+
+| Case | How | Expected |
+| --- | --- | --- |
+| Go back | `deploy/deploy.sh rollback <previous commit> 0 after-api` | Status 0, the API announces the previous commit |
+| Go back with the schema | Deploy an image whose changelog has one more change set, then `rollback <previous commit> 1 after-api`, and again with `before-api` | A `rolled_back` line for the change set, in the order asked for |
+| Missing image | `deploy/deploy.sh deploy` with a commit that was never pushed | Status 1 at "pull the images". `stack.env` and the containers are unchanged |
+| Failing migration | Deploy an image whose changelog has a change set that fails | Status 1 at "apply the pending schema migrations". The API container is the same as before |
+| API that does not reach the state | Push the image of one commit under the tag of another, and deploy that tag with `PLANTALUDUM_DEPLOY_TIMEOUT=40` | Status 1 at "wait for the API", with the state of the services and the log of the API |
+
+Remove the registry at the end: `docker rm -f plantaludum-registry`.
+
 ## Stop and remove
 
 ```sh
