@@ -22,29 +22,40 @@ git init -q --bare "$origin"
 git init -q "$workspace/clone"
 cd "$workspace/clone"
 git remote add origin "$origin"
-tree=$(git write-tree)
 
+# Prints a commit whose VERSION file holds <version>. Without a version, the commit has no
+# VERSION file.
 commit() {
-  message=$1
-  shift
+  if [ -n "$1" ]; then
+    blob=$(printf '%s\n' "$1" | git hash-object -w --stdin)
+    tree=$(printf '100644 blob %s\tVERSION\n' "$blob" | git mktree)
+  else
+    tree=$(git mktree </dev/null)
+  fi
+  message=$2
+  shift 2
   printf '%s' "$message" | git commit-tree "$tree" "$@"
 }
 
+# Every commit is a release commit, except where a case says otherwise.
+#
 # main ── first ── second          staging
 #   └──── side                     a branch that never reached staging
-base=$(commit 'chore: base')
-first=$(commit 'feat: first' -p "$base")
-second=$(commit 'feat: second' -p "$first")
-side=$(commit 'feat: side' -p "$base")
-old_base=$(commit 'chore: another history')
+base=$(commit 1.0.0 'chore(release): v1.0.0')
+first=$(commit 1.1.0 'chore(release): v1.1.0' -p "$base")
+second=$(commit 1.2.0 'chore(release): v1.2.0' -p "$first")
+side=$(commit 1.1.1 'chore(release): v1.1.1' -p "$base")
+old_base=$(commit 0.9.0 'chore(release): v0.9.0')
 
 total=0
 failures=0
 status=0
 output=''
 
-# Puts origin in a known state: main at <main>, staging at <staging>.
+# Puts origin in a known state: main at <main>, staging at <staging>, and no tag, here or there.
 origin_at() {
+  for tag in $(git tag --list); do git tag -d "$tag" >/dev/null; done
+  for tag in $(git --git-dir="$origin" tag --list); do git --git-dir="$origin" tag -d "$tag" >/dev/null; done
   git push -q --force origin "$1:refs/heads/main" "$2:refs/heads/staging"
 }
 
@@ -95,8 +106,9 @@ origin_at "$base" "$second"
 run_promote
 assert_status 0
 assert_main "$second"
-assert_output 'feat: first'
-assert_output 'feat: second'
+assert_output 'Promoting the version 1.2.0'
+assert_output 'chore(release): v1.1.0'
+assert_output 'chore(release): v1.2.0'
 end
 
 begin 'promotes a named commit of staging'
@@ -147,6 +159,105 @@ assert_output 'does not descend from origin/main'
 assert_main "$old_base"
 end
 
+begin 'refuses a commit that is not a release commit and names the release command'
+feature=$(commit 1.2.0 'feat(quiz): rename a quiz' -p "$second")
+origin_at "$base" "$feature"
+run_promote
+assert_status 1
+assert_output 'is not a release commit'
+assert_output 'scripts/release.sh'
+assert_main "$base"
+end
+
+begin 'refuses a release subject whose version is not the one of the VERSION file'
+mismatch=$(commit 1.2.0 'chore(release): v1.3.0' -p "$second")
+origin_at "$base" "$mismatch"
+run_promote
+assert_status 1
+assert_output 'is not a release commit'
+assert_main "$base"
+end
+
+begin 'refuses a commit without a VERSION file'
+plain=$(commit '' 'feat: before the first release' -p "$base")
+origin_at "$base" "$plain"
+run_promote
+assert_status 1
+assert_output 'is not a release commit'
+assert_main "$base"
+end
+
+begin 'promotes a release commit that is not the latest commit of staging'
+origin_at "$base" "$feature"
+run_promote "$second"
+assert_status 0
+assert_main "$second"
+end
+
+begin 'promotes an urgent fix once its release is prepared'
+fix=$(commit 1.0.0 'fix(feed): keep the order of the feed' -p "$base")
+fix_release=$(commit 1.0.1 'chore(release): v1.0.1' -p "$fix")
+origin_at "$base" "$fix"
+run_promote
+assert_status 1
+assert_output 'is not a release commit'
+assert_main "$base"
+origin_at "$base" "$fix_release"
+run_promote
+assert_status 0
+assert_output 'Promoting the version 1.0.1'
+assert_output 'fix(feed): keep the order of the feed'
+assert_main "$fix_release"
+end
+
+begin 'refuses a release whose version is tagged on another commit'
+origin_at "$base" "$second"
+git tag v1.2.0 "$first"
+run_promote
+assert_status 1
+assert_output 'the version 1.2.0 is already released'
+assert_output 'scripts/release.sh'
+assert_main "$base"
+end
+
+begin 'reads the version tags of origin'
+origin_at "$base" "$second"
+git --git-dir="$origin" tag v1.2.0 "$first"
+run_promote
+assert_status 1
+assert_output 'the version 1.2.0 is already released'
+assert_main "$base"
+end
+
+begin 'promotes a release whose tag is already on its commit, and ignores the other tags'
+origin_at "$base" "$second"
+git --git-dir="$origin" tag v1.2.0 "$second"
+git --git-dir="$origin" tag v1.1.0 "$first"
+git --git-dir="$origin" tag sdk-v1.2.0 "$first"
+run_promote
+assert_status 0
+assert_main "$second"
+end
+
+begin 'exits 2 on a local version tag that differs from the one of origin'
+origin_at "$base" "$second"
+git --git-dir="$origin" tag v1.1.0 "$first"
+git tag v1.1.0 "$base"
+run_promote
+assert_status 2
+assert_output 'cannot fetch staging, main and the version tags'
+assert_main "$base"
+end
+
+begin 'exits 2 on a malformed VERSION file'
+malformed=$(commit 1.2 'chore(release): v1.2' -p "$second")
+origin_at "$base" "$malformed"
+run_promote
+assert_status 2
+assert_output 'does not hold a version X.Y.Z'
+assert_main "$base"
+end
+
 begin 'exits 2 on an unknown commit'
 origin_at "$base" "$second"
 run_promote missing
@@ -172,7 +283,7 @@ begin 'exits 2 when origin has no staging branch'
 git --git-dir="$origin" update-ref -d refs/heads/staging
 run_promote
 assert_status 2
-assert_output 'cannot fetch staging and main'
+assert_output 'cannot fetch staging, main and the version tags'
 assert_main "$base"
 end
 
