@@ -4,7 +4,7 @@
 # (seed, ingest, enrich, migrate). See docs/deployment/architecture.md.
 #
 #   docker build --secret id=github_token,env=GITHUB_TOKEN \
-#     --build-arg VERSION=$(git rev-parse --short HEAD) --build-arg COMMIT=$(git rev-parse HEAD) .
+#     --build-arg VERSION=$(scripts/version.sh) --build-arg COMMIT=$(git rev-parse HEAD) .
 
 # The runtime stage must have a glibc at least as recent as this stage (bookworm 2.36, noble 2.39).
 FROM rust:1.88-bookworm AS avatar-generator

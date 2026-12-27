@@ -1,0 +1,102 @@
+# Configuration of git-cliff, which generates CHANGELOG.md and computes the next version from the
+# conventional commits (docs/deployment/releases.md). Run it through scripts/git-cliff.sh.
+#
+# CHANGELOG.md is the output of this file for the history: scripts/check-changelog.sh compares
+# them at each release commit. A change of the templates below therefore changes the sections of
+# the versions already released.
+
+[changelog]
+header = """
+# Changelog
+
+Changes of the Plantaludum API and of its Kotlin SDK, which share one version, the latest
+version first. This file is generated from the commit messages by `scripts/release.sh`: never
+edit it by hand (docs/deployment/releases.md).
+"""
+# A commit is listed once: a breaking change under "Breaking Changes" only, whatever its type.
+#
+# The date is the committer date, in UTC, of the newest commit of the release. git-cliff would
+# print the time of the generation for a release without a tag and the time of the tag
+# afterwards, so the same release would change date between its preparation and a later
+# generation.
+#
+# v0.21.0 is the starting point, put on the commit SDK 0.21.0 was published from. Its release
+# holds the whole history before it and is not printed. It is hidden here and not with
+# `skip_tags`, because git-cliff computes the next version from the releases it keeps.
+body = """
+{%- macro entry(commit) -%}
+- {% if commit.scope %}**{{ commit.scope }}:** {% endif %}{{ commit.message | trim }}
+{%- endmacro entry -%}
+{%- if version and version == "v0.21.0" -%}
+{%- else -%}
+{%- set breaking = commits | filter(attribute="breaking", value=true) -%}
+{%- set listed = commits | filter(attribute="breaking", value=false) -%}
+{%- set_global empty = true -%}
+{% if version -%}
+## [{{ version | trim_start_matches(pat="v") }}]
+{%- if commits %} - {% set newest = commits | sort(attribute="committer.timestamp") | last -%}
+{{ newest.committer.timestamp | date(format="%Y-%m-%d", timezone="UTC") }}{% endif %}
+{%- else -%}
+## [Unreleased]
+{%- endif %}
+{% if breaking %}{% set_global empty = false %}
+### Breaking Changes
+{% for commit in breaking %}
+{{ self::entry(commit=commit) }}
+{%- if commit.breaking_description and commit.breaking_description != commit.message %}
+
+  {{ commit.breaking_description | trim | replace(from="\n", to="\n  ") }}
+{% endif -%}
+{% endfor %}
+{% endif -%}
+{% for group in ["Features", "Bug Fixes", "Performance Improvements", "Reverts"] -%}
+{% set entries = listed | filter(attribute="group", value=group) -%}
+{% if entries %}{% set_global empty = false %}
+### {{ group }}
+{% for commit in entries %}
+{{ self::entry(commit=commit) }}
+{%- endfor %}
+{% endif -%}
+{% endfor -%}
+{% if empty %}
+Maintenance release: no feature, fix or breaking change.
+{% endif %}
+{% endif -%}
+"""
+# The footer starts with a heading of the level of the versions, so that the section of the
+# oldest version ends before it (scripts/release-notes.sh).
+footer = """
+## Earlier versions
+
+The versions of the SDK up to 0.21.0 are in [sdk/CHANGELOG.md](sdk/CHANGELOG.md).\
+"""
+trim = false
+# The templates leave more than one empty line between two parts in some cases.
+postprocessors = [
+  { pattern = "\\n{3,}", replace = "\n\n" },
+]
+
+[git]
+conventional_commits = true
+filter_unconventional = true
+split_commits = false
+# The first parser that matches a commit decides. Every type that the changelog does not list is
+# kept, in a group that the template does not print: its breaking changes are listed, and its
+# date counts for the date of the release.
+commit_parsers = [
+  { message = "^chore\\(release\\)", skip = true },
+  { message = "^feat", group = "Features" },
+  { message = "^fix", group = "Bug Fixes" },
+  { message = "^perf", group = "Performance Improvements" },
+  { message = "^revert", group = "Reverts" },
+  { message = ".*", group = "Hidden" },
+]
+filter_commits = false
+# Only vX.Y.Z is a version: the sdk-v* tags of the SDK releases up to 0.21.0 are ignored.
+tag_pattern = "^v[0-9]+\\.[0-9]+\\.[0-9]+$"
+topo_order = false
+sort_commits = "oldest"
+
+[bump]
+features_always_bump_minor = true
+breaking_always_bump_major = true
