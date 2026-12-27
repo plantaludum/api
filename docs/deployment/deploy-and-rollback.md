@@ -13,7 +13,7 @@ runner of GitHub. It holds one job, in the `production` environment:
 | --- | --- |
 | Write the deployment key | Writes the key and the host key of the machine, from the secrets of the environment |
 | Deploy on the machine | Opens an SSH connection and asks for `deploy <commit>`. The log of the step is the output of the machine |
-| Check the commit the API announces | Reads `/actuator/info` on the public address until it returns the commit, for one minute at most |
+| Check the commit the API announces | Reads `/actuator/info` on the public address until it returns the commit, for one minute at most, then prints the answer, which holds the version |
 
 The job checks out nothing: no file of the repository runs on the runner that holds the key.
 
@@ -60,6 +60,10 @@ From any computer, the version in service:
 curl -s https://api.plantaludum.org/actuator/info
 ```
 
+The answer holds the version and the commit. After the promotion of a
+[release](releases.md), the version is the one of the release, such as `0.22.0`. A version
+that ends with `+` and a commit, such as `0.22.0+4f2a91c`, is a commit that is not a release.
+
 On the machine, the [deployments log](#the-deployments-log) and the state of the services:
 
 ```sh
@@ -103,13 +107,30 @@ gh workflow run rollback.yml --ref main \
 
 | Input | Value |
 | --- | --- |
-| `commit` | The full hash of the commit to return to. The deployments log and the history of the *Deploy* workflow give the previous one |
+| `commit` | The full hash of the commit to return to. The deployments log and the history of the *Deploy* workflow give the previous one. For a released version, see [The commit of a version](#the-commit-of-a-version) |
 | `schema_rollback_count` | The number of schema change sets to roll back. `0`, the default, leaves the schema as it is |
 | `schema_order` | `after-api` (default): the previous API is put back first, then the schema is rolled back. `before-api`: the schema is rolled back first |
 
 The workflow ends in success only when the API is healthy and announces `commit`. It refuses a
 commit that `main` does not hold, and a commit whose images were never published: production is
 then unchanged.
+
+### The commit of a version
+
+Each release has a tag `vX.Y.Z` on the commit that was promoted
+([Releases](releases.md#what-the-publication-does)). To go back to a version, give the commit
+of its tag, `0.22.0` here:
+
+```sh
+git fetch origin --tags
+git rev-parse 'v0.22.0^{commit}'
+```
+
+The versions and what each one changed are in the [changelog](../../CHANGELOG.md) and in the
+releases of the repository on GitHub: `gh release list`.
+
+A rollback moves neither `main` nor a tag, and it publishes nothing: the version that is put
+back is announced again on `/actuator/info`.
 
 ### The count and the order
 
@@ -157,7 +178,8 @@ next promotion deploys the newer code again. So fix forward through `staging`:
 
 1. on `staging`, revert the faulty commits or fix them. A revert follows the
    [commit rule](continuous-integration.md#the-commit-rule): `revert: <subject of the commit>`;
-2. wait for the checks, then [promote](branching.md#promote).
+2. [prepare a release](releases.md#prepare-a-release), wait for its checks, then
+   [promote](branching.md#promote) it.
 
 Until then, do not promote.
 

@@ -330,7 +330,9 @@ From here on, a version is deployed by a promotion, not by hand. Prepare it once
 2. on GitHub, create the `production` environment with its two secrets and three variables:
    [Configuration, on GitHub](configuration.md#on-github);
 3. on GitHub, create the two rulesets and set the default branch:
-   [Branches and promotion, settings on GitHub](branching.md#settings-on-github);
+   [Branches and promotion, settings on GitHub](branching.md#settings-on-github). Push the
+   starting tag of the versions and create the ruleset of the version tags:
+   [Releases, settings on GitHub](releases.md#settings-on-github);
 4. run the *Rollback* workflow with the commit in service and the count `0`. It deploys the
    version that already runs, and proves the key, the entry script and the final check without
    changing anything ([Deploy and roll back](deploy-and-rollback.md#roll-back)).

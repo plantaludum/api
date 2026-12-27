@@ -11,8 +11,19 @@ a note when the code it describes changes.
 - List endpoints use the shared `PageQuery` and `PagedResult`, never the Spring `Page`. Each declares a concrete, named page DTO, because Springdoc cannot resolve a generic type through `ResponseEntity<*>` and the SDK would lose the item type.
 - Each list endpoint whitelists its sort fields with its own enum and always adds the id as last sort key, so that pages stay stable.
 - SDK generation copies the URL of the running API into `servers[0].url` of `sdk/specs/api-docs.json` and into `ApiClient.BASE_URL`. When generating from another port than 8080, restore both to `http://localhost:8080`.
-- `sdk/scripts/release.sh` blocks on `git tag` when `tag.gpgsign` is true, because git opens an editor without a terminal. Create the tag with `-m`, or with `git -c tag.gpgsign=false`.
 - `gbif-api-kotlin-sdk`: add the occurrence fields missing from the published GBIF description in `scripts/fix_specs.py`, never in `specs/occurrence.json`, so that a refresh does not lose them.
+
+## api-releases
+
+- git-cliff computes the next version from the releases it keeps. `skip_tags` on the starting tag `v0.21.0` therefore makes it answer `0.1.0`. The starting release is hidden by a condition in the body template of `cliff.toml` instead.
+- git-cliff adds one line break after the header, after each rendered body and after the footer, and applies the `postprocessors` to each of these parts on its own, never across two of them. The empty lines between two sections come from the end of the body template. `scripts/changelog-test.sh` compares whole files, so a template change that moves a line break fails there.
+- git-cliff dates a release without a tag with the clock, and a tagged release with its tag. The template prints the committer date of the newest commit instead, so `--tag vX.Y.Z` before the tag exists and a later generation give the same bytes. `scripts/check-changelog.sh` depends on it.
+- The entry point of the git-cliff image is a shell script that splits the arguments on spaces and changes user according to the owner of the working directory. `scripts/git-cliff.sh` starts `git-cliff` directly, as the calling user.
+- In a linked worktree, `.git` is a file that names a directory of the main clone. A container that mounts the worktree alone sees no history: mount the common git directory at the same path too.
+- `git commit-tree` gives the same commit for the same tree, message, parent and second. In the script tests, two fixture commits meant to differ need a different message or tree.
+- A tag or a release created with the token of a workflow run starts no other workflow. `release.yml` calls `sdk-publish.yml` itself for that reason.
+- GitHub drops a waiting run of a concurrency group when a later run of the same group arrives, even with `cancel-in-progress: false`. The group of `release.yml` holds the commit, so the publication of a release is never dropped.
+- `docker buildx imagetools create --tag <new> <existing>` with one source keeps the digest: the version tag and the commit tag name the same image.
 
 ## api-observability
 

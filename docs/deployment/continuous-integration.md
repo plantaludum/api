@@ -10,25 +10,26 @@ branch. `main` is different: it accepts only a commit whose checks are green
 
 A push to `main` runs no check. It is a promotion of a commit of `staging`, which keeps the
 result of its push to `staging`, and it starts the
-[deployment](deploy-and-rollback.md) instead.
+[deployment](deploy-and-rollback.md) and the [publication of the version](releases.md) instead.
 
 | Workflow | Started by | What it can reach |
 | --- | --- | --- |
 | [`ci.yml`](../../.github/workflows/ci.yml) | A push to any branch but `main`, a pull request from a fork | Reads the repository and the packages |
 | [`images.yml`](../../.github/workflows/images.yml) | A push to `staging`, or by hand | Writes the two images |
-| [`deploy.yml`](../../.github/workflows/deploy.yml) | A push to `main` | The production machine, with the deployment key |
+| [`deploy.yml`](../../.github/workflows/deploy.yml) | A push to `main` | The production machine, with the deployment key. No GitHub token |
+| [`release.yml`](../../.github/workflows/release.yml) | A push to `main` | Writes the contents of the repository (the tag and the GitHub Release of a version) and the version tag of the API image. No deployment key |
+| [`sdk-publish.yml`](../../.github/workflows/sdk-publish.yml) | `release.yml`, or by hand for the tag of a release | Writes the Kotlin SDK package |
 | [`rollback.yml`](../../.github/workflows/rollback.yml) | By hand, from `main` | The production machine, with the deployment key |
-| [`sdk-publish.yml`](../../.github/workflows/sdk-publish.yml) | By hand, or an `sdk-v*` tag | Writes the Kotlin SDK package |
 
 ## The three checks
 
 | Check | What it verifies |
 | --- | --- |
-| `commits` | The messages of the new commits follow the [commit rule](#the-commit-rule). It first runs `shellcheck` on the scripts of the rule and of the [promotion](branching.md#promote), and their tests |
+| `commits` | The messages of the new commits follow the [commit rule](#the-commit-rule), and the changelog and the version are the generated ones ([changelog check](#the-changelog-check)). It first runs `shellcheck` on the scripts of `scripts/`, which hold the rule, the [release](releases.md) and the [promotion](branching.md#promote), and their tests |
 | `build` | The avatar generator builds and passes its tests, then the whole API compiles and passes every test with `mvn test`, [Testcontainers](../testcontainers.md) tests included |
 | `deployment` | The history holds no secret, the files of the [production stack](architecture.md) are valid, and the API image builds and runs a command. Nothing is pushed |
 
-`commits` examines only what the push adds:
+`commits` examines only what the push adds, for the commit rule and for the changelog check:
 
 | Event | Commits examined |
 | --- | --- |
@@ -43,13 +44,14 @@ The check then fails instead of passing without examining anything.
 skip themselves when it is missing. The job fails if the program is not there, so a green check
 means that these tests ran.
 
-`deployment` runs four steps:
+`deployment` runs five steps:
 
 | Step | What it verifies |
 | --- | --- |
 | Scan the history for secrets | [gitleaks](https://github.com/gitleaks/gitleaks) reports nothing on any commit. The images are public and built from this history |
 | Validate the files of the production stack | [`deploy/check.sh`](../../deploy/check.sh): `shellcheck` on the scripts of `deploy/`, the tests of the [entry script](deploy-and-rollback.md#the-entry-script) of the deployment key, `docker compose config` on the Compose file with the example files filled in (and its refusal of the examples left empty), `caddy validate` on the Caddyfile, `promtool check config` on the Prometheus configuration, and the configuration of Loki and of the collector |
 | Build the API image | The `Dockerfile` builds. The image is not pushed |
+| Check the version the image announces | The image carries the version that `scripts/version.sh` gives for the commit |
 | Run a command of the image | The image starts: `migrate --help` |
 
 A broken Dockerfile or Compose file is therefore caught on the push that breaks it, not on the day
@@ -64,6 +66,8 @@ Open the failing check from the commit or the pull request on GitHub, then the s
 
 - **Check the commit messages**: the log lists each rejected commit with the reason. See
   [Fix a rejected commit](#fix-a-rejected-commit).
+- **Check the changelog and the version**: the log lists each rejected commit with the reason.
+  See [The changelog check](#the-changelog-check).
 - **Build and test the API**: start from the end of the log. Maven names each failing test there,
   under `Failures:` or `Errors:`, or the file that does not compile. Do not search for `ERROR`: the
   tests of failure cases log errors in a green run too. See
@@ -93,6 +97,12 @@ scripts/check-commits.sh
 It also accepts a range, such as `scripts/check-commits.sh HEAD~3..HEAD`. It exits with 0 when
 every commit conforms, 1 when it rejects at least one, and 2 when it could not run.
 
+The changelog check, on the same commits, with the same range and the same exit codes:
+
+```sh
+scripts/check-changelog.sh
+```
+
 The avatar generator, then the whole API, in the order of the workflow:
 
 ```sh
@@ -119,9 +129,17 @@ The API image, as the workflow builds it. The token is the one of your `~/.m2/se
 ```sh
 export GITHUB_TOKEN=<token that reads packages>
 docker build --secret id=github_token,env=GITHUB_TOKEN \
-  --build-arg VERSION="$(git rev-parse --short HEAD)" --build-arg COMMIT="$(git rev-parse HEAD)" \
+  --build-arg VERSION="$(scripts/version.sh)" --build-arg COMMIT="$(git rev-parse HEAD)" \
   --tag plantaludum-api:ci .
 docker run --rm plantaludum-api:ci migrate --help
+```
+
+`scripts/version.sh` prints the [version that the commit announces](releases.md#how-the-version-is-computed).
+The workflow fails when the label `org.opencontainers.image.version` of the image is not that
+value:
+
+```sh
+docker inspect --format '{{ index .Config.Labels "org.opencontainers.image.version" }}' plantaludum-api:ci
 ```
 
 The secret scan of the history:
@@ -150,6 +168,39 @@ After a change to `scripts/promote.sh` or to `deploy/remote/entry.sh`, run their
 scripts/promote-test.sh
 deploy/remote/entry-test.sh
 ```
+
+The release scripts have their tests too, listed in
+[Releases](releases.md#change-the-release-scripts).
+
+## The changelog check
+
+[`CHANGELOG.md`](../../CHANGELOG.md) and `VERSION` are generated: only
+[`scripts/release.sh`](releases.md#prepare-a-release) writes them, in a release commit.
+`scripts/check-changelog.sh` examines the new commits and rejects:
+
+- a commit that changes `CHANGELOG.md` or `VERSION` and is not a release commit. The log says
+  that the changelog differs from the generated one, or that the version was changed by hand;
+- a release commit whose `CHANGELOG.md` is not, byte for byte, the changelog that
+  [git-cliff](releases.md#the-changelog) generates for that commit. The log shows the lines
+  that differ.
+
+A commit that creates one of the two files is accepted.
+
+To fix a rejected commit that is not pushed, take the two files back from `staging` and amend
+the commit:
+
+```sh
+git checkout origin/staging -- CHANGELOG.md VERSION
+git commit --amend --no-edit
+```
+
+A rejected commit that is already on `staging` cannot be rewritten, and a commit that restores
+the two files by hand would be rejected too. Run `scripts/release.sh`, which regenerates both
+in a new release commit. The rejected commit keeps
+its red check and cannot be promoted, and the new release commit can.
+
+To change what the changelog says, change the commit messages before they reach `staging`, or
+[`cliff.toml`](../../cliff.toml) for its layout.
 
 ## The commit rule
 
@@ -213,7 +264,8 @@ Run `scripts/check-commits.sh` again, then push. If the branch was already pushe
 
 Do not rewrite a commit that is already on `staging` or on `main`: both refuse a rewritten
 history. Its check stays red, and the next push is judged on its own commits. The commit itself
-cannot be promoted: promote a later one.
+cannot be promoted: [prepare a release](releases.md#prepare-a-release) on a later commit and
+promote it.
 
 ### Check before each push
 
@@ -257,6 +309,12 @@ image and the Keycloak image of one commit and pushes them to the public registr
 it runs, and going back is naming a previous one
 ([Deploy and roll back](deploy-and-rollback.md)). The images are built for `linux/amd64`.
 
+The API image announces a version, which `scripts/version.sh` gives for its commit: `X.Y.Z` for
+a release commit, `X.Y.Z+<commit>` for any other one. When a release is promoted, the
+[*Release* workflow](releases.md#what-the-publication-does) adds the name
+`ghcr.io/plantaludum/api:X.Y.Z` to the image of its commit, without building anything. The
+Keycloak image has no version tag.
+
 It starts in two ways:
 
 - **Each push to `staging`** publishes the images of its last commit. Its job, `publish`, is one
@@ -273,9 +331,15 @@ The publication does not wait for the other checks. An image of a commit whose t
 harmless: that commit cannot reach `main`, so nothing deploys it.
 
 No pull request starts this workflow, and only a maintainer pushes to `staging`, so the code of
-a contributor never runs with the right to write a package. It is the only workflow that can
-write the two images. `sdk-publish.yml`, which publishes the Kotlin SDK by hand or on an
-`sdk-v*` tag, is the other workflow with the right to write packages.
+a contributor never runs with the right to write a package. It is the only workflow that builds
+and pushes the two images.
+
+Two other workflows can write packages, and no pull request starts them either:
+
+- `release.yml`, on a push to `main`, adds the version tag to the API image. It is also the
+  only workflow that can write the contents of the repository: it creates the tag and the
+  GitHub Release of a version.
+- `sdk-publish.yml`, called by `release.yml` or started by hand, publishes the Kotlin SDK.
 
 One setting on GitHub completes it, once, after the first run: in the settings of each of the two
 packages of the organization, set the visibility to **public**, so that a machine pulls the
@@ -302,9 +366,12 @@ that way:
 
 - Never use the `pull_request_target` event. It gives the secrets of the repository and a token that
   can write to a run that a fork triggers.
-- Never start `images.yml`, `deploy.yml` or `rollback.yml` from a pull request event. The
-  deployment key belongs to the `production` environment, which gives it to runs of `main` only
-  ([Configuration](configuration.md#automatic-deployments)).
+- Never start `images.yml`, `release.yml`, `sdk-publish.yml`, `deploy.yml` or `rollback.yml`
+  from a pull request event. The first three can write packages or the contents of the
+  repository. The deployment key belongs to the `production` environment, which gives it to
+  runs of `main` only ([Configuration](configuration.md#automatic-deployments)).
+- Keep the deployment key and the GitHub token apart: `deploy.yml` and `rollback.yml` hold the
+  key and no token, `release.yml` and `sdk-publish.yml` hold a token and never the key.
 - Reference no secret other than `GITHUB_TOKEN` in this workflow. The `deployment` job passes it
   to the image build as a secret mount, so it is in no layer of the image.
 - Pass the values of the event to a script through `env:`, never with `${{ }}` inside `run:`. A

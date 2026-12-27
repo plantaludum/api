@@ -78,6 +78,7 @@ When changing an endpoint, update the [Kotlin client](sdk/) and
 
 - [Delivery and deployment](docs/deployment/README.md): automated checks and commit rule,
   [branches and promotion](docs/deployment/branching.md),
+  [releases and changelog](docs/deployment/releases.md),
   [deployment and rollback](docs/deployment/deploy-and-rollback.md), and the
   production stack: [architecture](docs/deployment/architecture.md),
   [configuration](docs/deployment/configuration.md),

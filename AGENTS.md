@@ -139,7 +139,8 @@ These constraints are not aspirational only; the repository already enforces key
 ## API Contract and SDK
 - `sdk/` is a separate Gradle project that generates the Kotlin client from the OpenAPI document.
 - When an endpoint or DTO changes, regenerate `sdk/specs/api-docs.json` and the SDK sources together with `sdk/scripts/generate.sh`. Never edit them by hand.
-- Publish the SDK before the final validation of the mobile app. A breaking change needs an explicit versioning decision.
+- The SDK has the version of the API and is published by a release only, when the release commit is promoted to `main`: see [docs/deployment/releases.md](docs/deployment/releases.md). Before that, a client is built against the SDK sources or a local publication ([sdk/README.md](sdk/README.md)).
+- A breaking change needs an explicit versioning decision. Mark its commit with `!` or a `BREAKING CHANGE:` footer: it raises the major version.
 - State the pagination, default order, permissions and errors of every endpoint you change, and update `docs/roles-and-permissions.md`.
 
 ## Testing Expectations
@@ -151,6 +152,8 @@ These constraints are not aspirational only; the repository already enforces key
 Tests use JUnit 5, Kotest assertions, AssertK, ArchUnit and Testcontainers. Run `mvn test` before merging a change that spans several modules.
 
 Run `scripts/check-commits.sh` before pushing: it checks the messages of the commits that `origin/staging` does not hold. The rule and the checks that run on each push are described in [docs/deployment/continuous-integration.md](docs/deployment/continuous-integration.md).
+
+The subject of a `feat`, `fix`, `perf` or `revert` commit, and of any breaking change, becomes an entry of the changelog: write it for a user of the API. Never edit `CHANGELOG.md` or `VERSION`: `scripts/release.sh` generates them, and a maintainer runs it ([docs/deployment/releases.md](docs/deployment/releases.md)).
 
 Useful commands:
 
