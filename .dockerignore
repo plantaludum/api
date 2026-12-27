@@ -1,0 +1,44 @@
+# The build context of the API image is the repository. Everything the build does not read stays
+# out of it, and first of all the local files that hold secrets.
+.git
+.github
+.gitignore
+.gitattributes
+
+# Local secrets and machine configuration
+.env
+**/.env
+liquibase.properties
+mvn-settings.xml
+deploy/env/*.env
+deploy/local/env
+
+# Data and generated files
+inputs
+var
+**/target
+**/build
+.gradle
+.kotlin
+dev/themes
+
+# IDE and agent folders
+.idea
+.vscode
+**/*.iml
+.claude
+.context
+.serena
+.openidea
+.DS_Store
+
+# Not read by the build. deploy/api holds the entrypoint of the image.
+docs
+dev
+sdk
+openspec
+scripts
+deploy/*
+!deploy/api
+README.md
+AGENTS.md

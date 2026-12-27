@@ -84,11 +84,20 @@ tools (`./seed`, `./ingest`, `./enrich`) run with `enabled` false.
 
 ## What a deployment must provide
 
+The API image provides the first two points: its build compiles the generator for the platform of
+the image, copies it to `/app/plantaludum-avatar` and sets `AVATAR_GENERATOR_PATH` to that path
+(`Dockerfile`). A deployment made from the image, such as the
+[production stack](deployment/architecture.md), has nothing to install.
+
+A deployment that runs the jar without the image must provide them itself:
+
 - The binary, built for the platform of the deployment, placed next to the application. It is not
   inside the jar: a file inside a jar cannot be executed.
 - `AVATAR_GENERATOR_PATH`, the path of that binary, readable and executable by the user that runs
   the API.
-- The migration of the table `user_avatar`, applied before the API starts.
+
+In both cases the migration of the table `user_avatar` must be applied before the API starts. The
+production stack applies the migrations at each start.
 
 No other container and no network access are needed: the API starts the program as a child
 process, once per account without an avatar.
