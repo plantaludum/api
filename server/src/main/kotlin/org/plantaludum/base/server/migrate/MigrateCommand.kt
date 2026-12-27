@@ -4,6 +4,9 @@ import liquibase.Contexts
 import liquibase.LabelExpression
 import liquibase.Liquibase
 import liquibase.changelog.ChangeSet
+import liquibase.changelog.DatabaseChangeLog
+import liquibase.changelog.visitor.AbstractChangeExecListener
+import liquibase.database.Database
 import liquibase.database.DatabaseFactory
 import liquibase.database.jvm.JdbcConnection
 import liquibase.exception.LiquibaseException
@@ -15,6 +18,10 @@ import org.springframework.boot.builder.SpringApplicationBuilder
 import org.springframework.boot.jdbc.autoconfigure.DataSourceAutoConfiguration
 import picocli.CommandLine
 import picocli.CommandLine.Command
+import picocli.CommandLine.Model.CommandSpec
+import picocli.CommandLine.Option
+import picocli.CommandLine.ParameterException
+import picocli.CommandLine.Spec
 import java.util.concurrent.Callable
 import javax.sql.DataSource
 
@@ -51,6 +58,7 @@ fun runMigrateCli(migrateArguments: Array<String>, springArguments: Array<String
         val migrator = SchemaMigrator(context.getBean(DataSource::class.java), changelog)
         return CommandLine(MigrateCommand(migrator))
             .addSubcommand(MigrateStatusCommand(migrator))
+            .addSubcommand(MigrateRollbackCommand(migrator))
             .execute(*cliArguments)
     }
 }
@@ -72,6 +80,44 @@ class SchemaMigrator(
         val pending = liquibase.listUnrunChangeSets(Contexts(), LabelExpression())
         liquibase.update(Contexts())
         pending
+    }
+
+    /**
+     * Rolls back the last [count] applied change sets, the latest first, with the rollback each
+     * one declares. [onRolledBack] receives each change set once its rollback is committed, so
+     * the change sets rolled back before a failure are still reported.
+     *
+     * A [count] above the number of applied change sets throws before any rollback runs.
+     */
+    fun rollback(count: Int, onRolledBack: (ChangeSet) -> Unit) {
+        withLiquibase { liquibase ->
+            val applied = liquibase.database.ranChangeSetList.size
+            if (count > applied) {
+                throw LiquibaseException(
+                    "cannot roll back $count change sets: the database has $applied applied. Nothing was rolled back.",
+                )
+            }
+            var failing: ChangeSet? = null
+            liquibase.setChangeExecListener(object : AbstractChangeExecListener() {
+                override fun rolledBack(changeSet: ChangeSet, changeLog: DatabaseChangeLog, database: Database) =
+                    onRolledBack(changeSet)
+
+                override fun rollbackFailed(
+                    changeSet: ChangeSet,
+                    changeLog: DatabaseChangeLog,
+                    database: Database,
+                    exception: Exception,
+                ) {
+                    failing = changeSet
+                }
+            })
+            try {
+                liquibase.rollback(count, Contexts(), LabelExpression())
+            } catch (e: LiquibaseException) {
+                // The message of Liquibase quotes the database error without the change set.
+                throw failing?.let { LiquibaseException("rollback of ${it.label()} failed: ${e.message}", e) } ?: e
+            }
+        }
     }
 
     private fun <T> withLiquibase(block: (Liquibase) -> T): T =
@@ -110,6 +156,43 @@ class MigrateStatusCommand(private val migrator: SchemaMigrator) : Callable<Int>
         val pending = migrator.pending()
         pending.forEach { println("pending   ${it.label()}") }
         println("pending_count  ${pending.size}")
+    }
+}
+
+@Command(
+    name = "rollback",
+    mixinStandardHelpOptions = true,
+    description = [
+        "Roll back the last applied schema migrations, the latest first (docs/liquibase-notes.md).",
+        "Each change set runs the rollback it declares.",
+    ],
+)
+class MigrateRollbackCommand(private val migrator: SchemaMigrator) : Callable<Int> {
+
+    @Spec
+    lateinit var spec: CommandSpec
+
+    @Option(
+        names = ["--count"],
+        required = true,
+        paramLabel = "<n>",
+        description = ["Number of change sets to roll back, at least 1."],
+    )
+    var count: Int = 0
+
+    override fun call(): Int {
+        if (count < 1) throw ParameterException(spec.commandLine(), "--count must be at least 1, got $count")
+        var rolledBack = 0
+        return reportingFailure {
+            try {
+                migrator.rollback(count) {
+                    println("rolled_back   ${it.label()}")
+                    rolledBack++
+                }
+            } finally {
+                println("rolled_back_count  $rolledBack")
+            }
+        }
     }
 }
 

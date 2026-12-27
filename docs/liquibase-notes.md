@@ -43,9 +43,10 @@ which run the same master changelog:
 ### The `migrate` command
 
 ```bash
-./migrate            # apply the pending change sets
-./migrate status     # list the pending change sets, apply nothing
-./migrate -v         # same, with the startup logs
+./migrate                      # apply the pending change sets
+./migrate status               # list the pending change sets, apply nothing
+./migrate rollback --count 1   # roll back the last applied change set
+./migrate -v                   # same, with the startup logs
 ```
 
 `./migrate` is a wrapper around `java -jar server.jar migrate`, like `./seed`. The image
@@ -61,12 +62,37 @@ runs it before each start of the API (`docs/deployment/architecture.md`).
 - **Context**: it starts the datasource only, not the modules, because their beans expect
   tables that do not exist before the first migration. It runs under the `cli` profile
   and exports no telemetry.
-- **Output**: one `applied` or `pending` line per change set, then `applied_count` or
-  `pending_count`.
+- **Output**: one `applied`, `pending` or `rolled_back` line per change set, then
+  `applied_count`, `pending_count` or `rolled_back_count`.
 - **Exit code**: `0` on success, also when nothing was pending. A failing change set
   ends with a status other than zero and a `FAILED` line on the error output that names
   the change set and its file. The change sets before it stay applied; a second run
   starts again at the failing one.
+
+#### `migrate rollback`
+
+`migrate rollback --count <n>` rolls back the last `<n>` applied change sets, the latest
+first, each with the rollback its change set declares. It is the `rollbackCount` that the
+entries below name, run from the jar or the image instead of Maven.
+
+- `--count` is required and at least 1. A missing or invalid count ends with the status 2
+  and the usage. A count above the number of applied change sets ends with the status 1.
+  In both cases nothing is rolled back.
+- A rollback that fails ends with the status 1 and a `FAILED` line that names the change
+  set. The change sets rolled back before it stay rolled back, and each one has its
+  `rolled_back` line.
+- A rolled back change set is pending again: `migrate status` lists it and `migrate`
+  applies it.
+- The command reads the changelog of its own jar, so it must run from a version that holds
+  the change sets to roll back. A version that predates them cannot roll them back.
+
+**In production, a schema rollback runs through the rollback workflow**
+([Deploy and roll back](deployment/deploy-and-rollback.md#roll-back)), which runs this
+command from the image that holds the change sets. Do not use
+`mvn -N liquibase:rollback` there: the machine has neither Maven nor the sources. Where an
+entry below says `rollbackCount <n>` and "before" or "after" the previous API, give that
+count and that order to the workflow. `mvn -N liquibase:rollback -Dliquibase.rollbackCount=<n>`
+remains the development command, on the database of `liquibase.properties`.
 
 `server/src/main/resources/db/changelog/db.changelog-master.yaml` is the
 root changelog; each bounded-context module contributes its own changelog

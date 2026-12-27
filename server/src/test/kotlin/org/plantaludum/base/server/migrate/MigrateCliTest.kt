@@ -122,4 +122,117 @@ class MigrateCliTest {
             jdbc.appliedChangeSets() shouldBeGreaterThan 0
         }
     }
+
+    @Test
+    fun `rollback of one change set reverts it and status lists it as pending`() {
+        emptyDatabase().use { postgres ->
+            migrate(postgres, changelog = ROLLBACK_CHANGELOG).exit shouldBe 0
+
+            val rollback = migrate(postgres, "rollback", "--count", "1", changelog = ROLLBACK_CHANGELOG)
+
+            rollback.exit shouldBe 0
+            rollback.out.lines().filter { it.isNotBlank() } shouldBe listOf(
+                "rolled_back   migrate-test-rollback-2 (db/changelog-test/rollback.yaml)",
+                "rolled_back_count  1",
+            )
+            val jdbc = jdbc(postgres)
+            jdbc.tableExists("migrate_test_second") shouldBe false
+            jdbc.tableExists("migrate_test_first") shouldBe true
+            val status = migrate(postgres, "status", changelog = ROLLBACK_CHANGELOG)
+            status.out.lines().filter { it.isNotBlank() } shouldBe listOf(
+                "pending   migrate-test-rollback-2 (db/changelog-test/rollback.yaml)",
+                "pending_count  1",
+            )
+        }
+    }
+
+    @Test
+    fun `rollback of several change sets starts with the latest`() {
+        emptyDatabase().use { postgres ->
+            migrate(postgres, changelog = ROLLBACK_CHANGELOG).exit shouldBe 0
+
+            val rollback = migrate(postgres, "rollback", "--count", "2", changelog = ROLLBACK_CHANGELOG)
+
+            rollback.exit shouldBe 0
+            rollback.out.lines().filter { it.isNotBlank() } shouldBe listOf(
+                "rolled_back   migrate-test-rollback-2 (db/changelog-test/rollback.yaml)",
+                "rolled_back   migrate-test-rollback-1 (db/changelog-test/rollback.yaml)",
+                "rolled_back_count  2",
+            )
+            jdbc(postgres).appliedChangeSets() shouldBe 0
+        }
+    }
+
+    @Test
+    fun `migrate applies a rolled back change set again`() {
+        emptyDatabase().use { postgres ->
+            migrate(postgres, changelog = ROLLBACK_CHANGELOG).exit shouldBe 0
+            migrate(postgres, "rollback", "--count", "1", changelog = ROLLBACK_CHANGELOG).exit shouldBe 0
+
+            val again = migrate(postgres, changelog = ROLLBACK_CHANGELOG)
+
+            again.exit shouldBe 0
+            again.out shouldContain "applied   migrate-test-rollback-2"
+            again.out shouldContain "applied_count  1"
+            jdbc(postgres).tableExists("migrate_test_second") shouldBe true
+        }
+    }
+
+    @Test
+    fun `a failing rollback exits non-zero and names the change set`() {
+        emptyDatabase().use { postgres ->
+            migrate(postgres, changelog = FAILING_ROLLBACK_CHANGELOG).exit shouldBe 0
+
+            val rollback = migrate(postgres, "rollback", "--count", "2", changelog = FAILING_ROLLBACK_CHANGELOG)
+
+            rollback.exit shouldNotBe 0
+            rollback.err shouldContain "FAILED"
+            rollback.err shouldContain "migrate-test-rollback-2-failing"
+            rollback.out shouldContain "rolled_back_count  0"
+            val jdbc = jdbc(postgres)
+            jdbc.tableExists("migrate_test_second") shouldBe true
+            jdbc.appliedChangeSets() shouldBe 2
+        }
+    }
+
+    @Test
+    fun `rollback refuses a missing or invalid count and leaves the schema unchanged`() {
+        emptyDatabase().use { postgres ->
+            migrate(postgres, changelog = ROLLBACK_CHANGELOG).exit shouldBe 0
+            val jdbc = jdbc(postgres)
+
+            listOf(
+                arrayOf("rollback"),
+                arrayOf("rollback", "--count", "0"),
+                arrayOf("rollback", "--count", "-1"),
+                arrayOf("rollback", "--count", "one"),
+                arrayOf("rollback", "--count", "3"),
+            ).forEach { arguments ->
+                val refused = migrate(postgres, *arguments, changelog = ROLLBACK_CHANGELOG)
+
+                refused.exit shouldNotBe 0
+                refused.out shouldNotContain "rolled_back   "
+                jdbc.appliedChangeSets() shouldBe 2
+                jdbc.tableExists("migrate_test_first") shouldBe true
+                jdbc.tableExists("migrate_test_second") shouldBe true
+            }
+        }
+    }
+
+    @Test
+    fun `rollback above the number of applied change sets says that nothing was rolled back`() {
+        emptyDatabase().use { postgres ->
+            migrate(postgres, changelog = ROLLBACK_CHANGELOG).exit shouldBe 0
+
+            val refused = migrate(postgres, "rollback", "--count", "3", changelog = ROLLBACK_CHANGELOG)
+
+            refused.exit shouldNotBe 0
+            refused.err shouldContain "cannot roll back 3 change sets: the database has 2 applied"
+        }
+    }
+
+    private companion object {
+        const val ROLLBACK_CHANGELOG = "db/changelog-test/rollback.yaml"
+        const val FAILING_ROLLBACK_CHANGELOG = "db/changelog-test/failing-rollback.yaml"
+    }
 }

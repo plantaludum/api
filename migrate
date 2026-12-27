@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Thin wrapper around the migration CLI: `./migrate` applies the pending schema migrations,
-# `./migrate status` lists them. Prerequisite: the target Postgres is up. It is the database of
-# the Spring configuration (.env or SPRING_DATASOURCE_*), not the one of liquibase.properties.
+# `./migrate status` lists them, and `./migrate rollback --count <n>` rolls back the last <n>
+# applied ones. Prerequisite: the target Postgres is up. It is the database of the Spring
+# configuration (.env or SPRING_DATASOURCE_*), not the one of liquibase.properties.
 set -euo pipefail
 
 jar() { ls server/target/server-*.jar 2>/dev/null | grep -v -- '-sources' | head -n1; }

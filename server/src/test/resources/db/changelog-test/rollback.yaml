@@ -1,0 +1,19 @@
+databaseChangeLog:
+  - changeSet:
+      id: migrate-test-rollback-1
+      author: test
+      changes:
+        - sql:
+            sql: create table migrate_test_first (id int primary key)
+      rollback:
+        - sql:
+            sql: drop table migrate_test_first
+  - changeSet:
+      id: migrate-test-rollback-2
+      author: test
+      changes:
+        - sql:
+            sql: create table migrate_test_second (id int primary key)
+      rollback:
+        - sql:
+            sql: drop table migrate_test_second
