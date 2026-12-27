@@ -1,0 +1,79 @@
+name: Images
+
+# Publishes the API image and the Keycloak image of one commit to the public registry.
+# Documented in docs/deployment/continuous-integration.md.
+#
+# Started by hand only: no push and no pull request starts it, so the code of a contributor
+# never runs with the right to write packages.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.sha }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    # The only job of the repository that can write packages.
+    permissions:
+      contents: read
+      packages: write
+    env:
+      REGISTRY: ghcr.io
+      API_IMAGE: ghcr.io/plantaludum/api
+      KEYCLOAK_IMAGE: ghcr.io/plantaludum/keycloak
+      # The machine of the stack. An ARM machine would need linux/arm64 here.
+      PLATFORM: linux/amd64
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      # An image is public, and so is the history it is built from.
+      - name: Scan the history for secrets
+        run: |
+          docker run --rm --volume "$PWD:/repo:ro" \
+            zricethezav/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f \
+            git /repo --config /repo/.gitleaks.toml --no-banner --redact
+
+      - name: Sign in to the registry
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: printf '%s' "$GITHUB_TOKEN" | docker login "$REGISTRY" --username "$GITHUB_ACTOR" --password-stdin
+
+      - name: Build and push the API image
+        env:
+          # The build downloads the GBIF client from GitHub Packages. The token is a secret
+          # mount: it is in no layer of the image.
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          docker buildx build --platform "$PLATFORM" \
+            --secret id=github_token,env=GITHUB_TOKEN \
+            --build-arg VERSION="${GITHUB_SHA::7}" \
+            --build-arg COMMIT="$GITHUB_SHA" \
+            --tag "$API_IMAGE:$GITHUB_SHA" \
+            --push .
+
+      - name: Build and push the Keycloak image
+        run: |
+          docker buildx build --platform "$PLATFORM" \
+            --tag "$KEYCLOAK_IMAGE:$GITHUB_SHA" \
+            --push deploy/keycloak
+
+      - name: Summary
+        run: |
+          {
+            echo "Published for commit \`$GITHUB_SHA\`:"
+            echo
+            echo "- \`$API_IMAGE:$GITHUB_SHA\`"
+            echo "- \`$KEYCLOAK_IMAGE:$GITHUB_SHA\`"
+            echo
+            echo "Set both in \`/etc/plantaludum/stack.env\` (docs/deployment/first-deployment.md)."
+          } >> "$GITHUB_STEP_SUMMARY"

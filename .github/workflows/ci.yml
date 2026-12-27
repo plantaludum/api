@@ -117,3 +117,36 @@ jobs:
         run: mvn -B test
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  deployment:
+    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      # The images are public and built from this history.
+      - name: Scan the history for secrets
+        run: |
+          docker run --rm --volume "$PWD:/repo:ro" \
+            zricethezav/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f \
+            git /repo --config /repo/.gitleaks.toml --no-banner --redact
+
+      - name: Validate the files of the production stack
+        run: deploy/check.sh
+
+      # Built and not pushed: only the Images workflow publishes.
+      - name: Build the API image
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          docker build --secret id=github_token,env=GITHUB_TOKEN \
+            --build-arg VERSION="${GITHUB_SHA::7}" --build-arg COMMIT="$GITHUB_SHA" \
+            --tag plantaludum-api:ci .
+
+      - name: Run a command of the image
+        run: docker run --rm plantaludum-api:ci migrate --help
