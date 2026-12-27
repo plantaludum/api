@@ -1,64 +1,117 @@
-name: Publish SDK to GitHub Packages
+name: Publish SDK
 
-# Publishes the Kotlin Multiplatform SDK (sdk/) to this repository's GitHub
-# Packages Maven registry.
+# Publishes the Kotlin Multiplatform SDK (sdk/) of one release to the Maven registry of this
+# repository, with the version of the release. Documented in docs/deployment/releases.md.
 #
-# Triggers:
-#   - push of a tag matching `sdk-v*`  -> version = tag without the `sdk-v` prefix
-#   - manually via "Run workflow"      -> version = the optional input, else build default
+# Called by the Release workflow when a release commit reaches main. Started by hand only to
+# publish again the SDK of a release whose publication failed. A pushed tag starts nothing: the
+# tag of a release is created by the Release workflow, and GitHub starts no workflow for it.
 on:
-  push:
-    tags:
-      - "sdk-v*"
-  workflow_dispatch:
+  workflow_call:
     inputs:
       version:
-        description: "Version to publish (e.g. 0.2.0). Leave empty to use the build default."
-        required: false
-        default: ""
+        description: Version of the release, such as 0.22.0
+        required: true
+        type: string
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Tag of the release whose SDK is published again, such as v0.22.0
+        required: true
+        type: string
 
-permissions:
-  contents: read
-  packages: write
+permissions: {}
 
 jobs:
   publish:
-    # macOS is required to build & publish the iOS (Kotlin/Native) targets.
+    # macOS builds the iOS (Kotlin/Native) targets.
     runs-on: macos-latest
-    defaults:
-      run:
-        working-directory: sdk
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      packages: write
+    env:
+      # The inputs are text. They reach the shell as variables only, never written into a script.
+      CALLED_VERSION: ${{ inputs.version }}
+      DISPATCHED_TAG: ${{ inputs.tag }}
+      REGISTRY_URL: https://maven.pkg.github.com/plantaludum/api
+      ROOT_MODULE: plantaludum-api-kotlin-sdk
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
+      - name: Check the release to publish
+        id: release
+        run: |
+          if [ -n "$CALLED_VERSION" ]; then
+            tag="v$CALLED_VERSION"
+          else
+            tag="$DISPATCHED_TAG"
+          fi
+          if [[ ! "$tag" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+            echo "::error::The tag of a release is written vX.Y.Z, such as v0.22.0."
+            exit 1
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "version=${tag#v}" >> "$GITHUB_OUTPUT"
+          echo "Publishing the SDK ${tag#v} from the tag $tag"
+
+      # The sources of the tag, whatever the commit the workflow was started from.
+      - name: Checkout the tag
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/tags/${{ steps.release.outputs.tag }}
+          persist-credentials: false
+
+      # The starting tag v0.21.0 is not a release of this workflow: SDK 0.21.0 was published
+      # before the shared version existed.
+      - name: Check that the tag names a release commit
+        env:
+          VERSION: ${{ steps.release.outputs.version }}
+        run: |
+          if [ ! -x scripts/version.sh ] || [ "$(scripts/version.sh)" != "$VERSION" ]; then
+            echo "::error::The tag v$VERSION does not name the release commit of $VERSION."
+            exit 1
+          fi
+
+      # The registry refuses a version twice. When the root module of the version is there, the
+      # SDK was published and there is nothing to do.
+      - name: Look for the version in the registry
+        id: registry
+        env:
+          VERSION: ${{ steps.release.outputs.version }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          url="$REGISTRY_URL/org/plantaludum/$ROOT_MODULE/$VERSION/$ROOT_MODULE-$VERSION.pom"
+          status="$(curl --silent --show-error --location --max-time 30 --output /dev/null \
+            --write-out '%{http_code}' --user "$GITHUB_ACTOR:$GITHUB_TOKEN" "$url")"
+          case "$status" in
+            200)
+              echo "::notice::The SDK $VERSION is already in the registry: nothing is published."
+              echo "published=true" >> "$GITHUB_OUTPUT"
+              ;;
+            404)
+              echo "The SDK $VERSION is not in the registry yet"
+              echo "published=false" >> "$GITHUB_OUTPUT"
+              ;;
+            *)
+              echo "::error::The registry answered $status for $url."
+              exit 1
+              ;;
+          esac
 
       - name: Set up JDK 21
-        uses: actions/setup-java@v4
+        if: steps.registry.outputs.published == 'false'
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: "21"
 
       - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v4
-
-      - name: Resolve version
-        id: ver
-        run: |
-          if [ "${{ github.event_name }}" = "push" ]; then
-            version="${GITHUB_REF_NAME#sdk-v}"
-          else
-            version="${{ github.event.inputs.version }}"
-          fi
-          echo "version=${version}" >> "$GITHUB_OUTPUT"
-          echo "Publishing version: ${version:-<build default>}"
+        if: steps.registry.outputs.published == 'false'
+        uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
 
       - name: Publish
-        run: |
-          args=""
-          if [ -n "${{ steps.ver.outputs.version }}" ]; then
-            args="-PreleaseVersion=${{ steps.ver.outputs.version }}"
-          fi
-          ./gradlew publish $args --no-daemon --stacktrace
+        if: steps.registry.outputs.published == 'false'
+        working-directory: sdk
         env:
-          GITHUB_ACTOR: ${{ github.actor }}
+          VERSION: ${{ steps.release.outputs.version }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: ./gradlew publish -PreleaseVersion="$VERSION" --no-daemon --stacktrace

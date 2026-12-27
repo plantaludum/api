@@ -23,21 +23,39 @@ jobs:
     # The push event already verified the commits of a pull request opened from this repository.
     if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name != github.repository
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 15
     steps:
+      # The whole history and its tags: the changelog is generated from them.
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+          fetch-tags: true
           persist-credentials: false
 
       - name: Lint the scripts
-        run: |
-          shellcheck scripts/check-commits.sh scripts/check-commits-test.sh \
-            scripts/promote.sh scripts/promote-test.sh
+        run: shellcheck scripts/*.sh
 
       - name: Test the commit check
         run: scripts/check-commits-test.sh
+
+      - name: Test the version script
+        run: scripts/version-test.sh
+
+      - name: Test the git-cliff wrapper
+        run: scripts/git-cliff-test.sh
+
+      - name: Test the changelog configuration
+        run: scripts/changelog-test.sh
+
+      - name: Test the release notes script
+        run: scripts/release-notes-test.sh
+
+      - name: Test the release script
+        run: scripts/release-test.sh
+
+      - name: Test the changelog check
+        run: scripts/check-changelog-test.sh
 
       - name: Test the promotion script
         run: scripts/promote-test.sh
@@ -67,6 +85,12 @@ jobs:
         env:
           RANGE: ${{ steps.new-commits.outputs.range }}
         run: scripts/check-commits.sh "$RANGE"
+
+      # A hand edit of the changelog or of the version fails here, so it cannot be promoted.
+      - name: Check the changelog and the version
+        env:
+          RANGE: ${{ steps.new-commits.outputs.range }}
+        run: scripts/check-changelog.sh "$RANGE"
 
   build:
     if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name != github.repository
@@ -152,9 +176,22 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          version="$(scripts/version.sh "$GITHUB_SHA")"
           docker build --secret id=github_token,env=GITHUB_TOKEN \
-            --build-arg VERSION="${GITHUB_SHA::7}" --build-arg COMMIT="$GITHUB_SHA" \
+            --build-arg VERSION="$version" --build-arg COMMIT="$GITHUB_SHA" \
             --tag plantaludum-api:ci .
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+
+      # The Images workflow passes the same build argument: a build that dropped it would
+      # publish an image that announces no version.
+      - name: Check the version the image announces
+        run: |
+          label="$(docker inspect --format '{{ index .Config.Labels "org.opencontainers.image.version" }}' plantaludum-api:ci)"
+          if [ "$label" != "$VERSION" ]; then
+            echo "::error::The image announces the version '$label', expected '$VERSION' (scripts/version.sh)."
+            exit 1
+          fi
+          echo "The image announces $label"
 
       - name: Run a command of the image
         run: docker run --rm plantaludum-api:ci migrate --help

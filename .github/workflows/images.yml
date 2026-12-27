@@ -60,9 +60,10 @@ jobs:
           # mount: it is in no layer of the image.
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          version="$(scripts/version.sh "$GITHUB_SHA")"
           docker buildx build --platform "$PLATFORM" \
             --secret id=github_token,env=GITHUB_TOKEN \
-            --build-arg VERSION="${GITHUB_SHA::7}" \
+            --build-arg VERSION="$version" \
             --build-arg COMMIT="$GITHUB_SHA" \
             --tag "$API_IMAGE:$GITHUB_SHA" \
             --push .

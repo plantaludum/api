@@ -48,13 +48,15 @@ jobs:
             -o StrictHostKeyChecking=yes -o ServerAliveInterval=30 \
             "$DEPLOY_USER@$DEPLOY_HOST" "deploy $GITHUB_SHA"
 
-      # Read from outside, through DNS and the proxy: what a client of the API gets.
+      # Read from outside, through DNS and the proxy: what a client of the API gets. The answer
+      # is printed because it holds the version the API announces (docs/deployment/releases.md).
       - name: Check the commit the API announces
         run: |
           for attempt in 1 2 3 4 5 6; do
             if information="$(curl --fail --silent --show-error --max-time 10 "$API_URL/actuator/info")" &&
               printf '%s' "$information" | grep -Fq "\"$GITHUB_SHA\""; then
-              echo "$API_URL announces $GITHUB_SHA"
+              echo "$API_URL announces $GITHUB_SHA:"
+              printf '%s\n' "$information"
               exit 0
             fi
             echo "Attempt $attempt: $API_URL/actuator/info does not announce $GITHUB_SHA yet: ${information:-no answer}"

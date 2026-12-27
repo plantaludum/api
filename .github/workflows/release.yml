@@ -1,0 +1,142 @@
+name: Release
+
+# Publishes the version of a release commit that reached main: the tag vX.Y.Z, the GitHub
+# Release with the notes of the changelog, the version tag of the API image, and the SDK.
+# Documented in docs/deployment/releases.md.
+#
+# Started by a push to main only, which is a promotion (docs/deployment/branching.md). No pull
+# request event starts it, so the code of a contributor never runs with the rights below.
+#
+# It is separate from the Deploy workflow on purpose: this one holds a GitHub token and never
+# the deployment key, and the Deploy workflow holds the key and no token.
+on:
+  push:
+    branches: [main]
+
+permissions: {}
+
+# The commit is part of the group, so the publication of a release is never cancelled, not even
+# while it waits: GitHub drops a waiting run of a group when a later one arrives, and a dropped
+# run would leave a version without its tag or its packages.
+concurrency:
+  group: release-${{ github.sha }}
+  cancel-in-progress: false
+
+jobs:
+  # Each step does nothing when its result already exists, so "Re-run failed jobs" finishes a
+  # publication that stopped half-way.
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      # The tag and the GitHub Release.
+      contents: write
+      # The version tag of the API image.
+      packages: write
+    outputs:
+      # Empty when the commit is not a release commit: nothing is published then.
+      version: ${{ steps.version.outputs.version }}
+    env:
+      REGISTRY: ghcr.io
+      API_IMAGE: ghcr.io/plantaludum/api
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      # With the tags: a version that is already tagged on another commit is refused below.
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+          persist-credentials: false
+
+      # The promotion script refuses a commit that is not a release commit. A push to main with
+      # plain git can still bring one: it is deployed, and nothing is published for it.
+      - name: Read the version
+        id: version
+        run: |
+          status=0
+          scripts/version.sh --is-release "$GITHUB_SHA" || status=$?
+          if [ "$status" -eq 1 ]; then
+            echo "::notice::$GITHUB_SHA is not a release commit: nothing is published (docs/deployment/releases.md)."
+            exit 0
+          fi
+          [ "$status" -eq 0 ] || exit "$status"
+          version="$(scripts/version.sh "$GITHUB_SHA")"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "Release commit of the version $version"
+
+      - name: Refuse a version that is tagged on another commit
+        if: steps.version.outputs.version != ''
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          if tagged="$(git rev-parse --verify --quiet "refs/tags/v$VERSION^{commit}")" && [ "$tagged" != "$GITHUB_SHA" ]; then
+            echo "::error::The tag v$VERSION already names the commit $tagged: a version never moves. Prepare a new release (docs/deployment/releases.md)."
+            exit 1
+          fi
+
+      # The notes are the section of the version in the committed changelog, nothing else.
+      - name: Extract the notes of the version
+        if: steps.version.outputs.version != ''
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          scripts/release-notes.sh "$VERSION" > "$RUNNER_TEMP/notes.md"
+          cat "$RUNNER_TEMP/notes.md"
+
+      # One API call creates the tag and the release together, so the job needs no git
+      # credentials.
+      - name: Create the tag and the GitHub Release
+        if: steps.version.outputs.version != ''
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          if gh release view "v$VERSION" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            echo "The GitHub Release v$VERSION already exists"
+            exit 0
+          fi
+          gh release create "v$VERSION" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "v$VERSION" --notes-file "$RUNNER_TEMP/notes.md"
+
+      # A second name for the image that the Images workflow published for this commit: nothing
+      # is pulled or built, so the version is the image that was verified on staging.
+      - name: Add the version tag to the API image
+        if: steps.version.outputs.version != ''
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          printf '%s' "$GH_TOKEN" | docker login "$REGISTRY" --username "$GITHUB_ACTOR" --password-stdin
+          image="$(docker buildx imagetools inspect "$API_IMAGE:$GITHUB_SHA" --format '{{.Manifest.Digest}}')"
+          if published="$(docker buildx imagetools inspect "$API_IMAGE:$VERSION" --format '{{.Manifest.Digest}}' 2> /dev/null)"; then
+            if [ "$published" = "$image" ]; then
+              echo "$API_IMAGE:$VERSION already names the image of the commit ($image)"
+              exit 0
+            fi
+            echo "::error::$API_IMAGE:$VERSION names the image $published, not the image $image of the commit $GITHUB_SHA."
+            exit 1
+          fi
+          docker buildx imagetools create --tag "$API_IMAGE:$VERSION" "$API_IMAGE:$GITHUB_SHA"
+
+      - name: Summary
+        if: steps.version.outputs.version != ''
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          {
+            echo "Published for the version \`$VERSION\`, commit \`$GITHUB_SHA\`:"
+            echo
+            echo "- the tag \`v$VERSION\` and its GitHub Release"
+            echo "- \`$API_IMAGE:$VERSION\`"
+            echo
+            echo "The \`sdk\` job publishes the SDK \`$VERSION\`."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  sdk:
+    needs: release
+    if: needs.release.outputs.version != ''
+    permissions:
+      contents: read
+      packages: write
+    uses: ./.github/workflows/sdk-publish.yml
+    with:
+      version: ${{ needs.release.outputs.version }}
