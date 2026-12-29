@@ -23,7 +23,7 @@ stores the roles of a service account nowhere else, and the entry has no credent
 or a masked value.
 
 Keycloak generates what the file leaves out when it imports it: the signing keys of the realm and
-the secret of `plantaludum-sync`.
+the secrets of `plantaludum-sync` and `plantaludum-web`.
 
 ## New development environment
 
@@ -37,15 +37,17 @@ the secret of `plantaludum-sync`.
    ```
    The Keycloak log says `Realm 'plantaludum' imported`. On every later start it says
    `Realm 'plantaludum' already exists. Import skipped`.
-4. Provide the secret of the sync client (see [Secrets](#secrets)).
+4. Provide the secret of the sync client to the API, and the secret of the web client to the web
+   app (see [Secrets](#secrets)).
 5. Optional: create the test accounts `dev-user-a` and `dev-user-b` and the password-grant client
    `plantaludum-dev-cli`, which are not part of the file:
    ```bash
    DEV_ACCOUNTS=1 PWD_A=... PWD_B=... dev/keycloak-dev-setup.sh
    ```
 
-A new account can then register and sign in through the client `plantaludum-mobile`, and its
-access token carries `USER` in the `roles` claim, which the API requires.
+A new account can then register and sign in through the client `plantaludum-mobile` or
+`plantaludum-web`, and its access token carries `USER` in the `roles` claim, which the API
+requires.
 
 ## Existing development environment
 
@@ -57,8 +59,9 @@ dev/keycloak-dev-setup.sh
 ```
 
 The script is idempotent. It creates the role `USER` and the `roles` claim, enables the required
-action "Delete Account", adds the client role `delete-account` to the default role and enables the
-page languages. A realm
+action "Delete Account", adds the client role `delete-account` to the default role, enables the
+page languages and creates the client `plantaludum-web` when it is missing. It never changes a
+client `plantaludum-web` that exists. A realm
 created by hand also needs the settings of the sync guide and the tightened redirect URI of the
 table below.
 
@@ -87,6 +90,24 @@ Each line is in the file. The last column says where to find it in the administr
 | Proof key for code exchange | `S256` | The authorization code is useless without the verifier of the client. | *Advanced* → *Advanced settings* |
 | Valid redirect URIs | `org.plantaludum.mobileapp:/oauth2redirect` only | The only address the client returns to. A wildcard such as `/*` would let another address receive the authorization code. | *Settings* → *Access settings* |
 | Optional client scope `offline_access` | assigned | The client asks for an offline session, so that its refresh token outlives the browser session. | *Client scopes* |
+
+### Client `plantaludum-web`
+
+The client of the web app. The server of the web app signs in for the browser and keeps the
+tokens: the browser never talks to Keycloak with a script.
+
+| Setting | Value | Why | Console |
+|---|---|---|---|
+| Client authentication | on (confidential client), with a secret | The server of the web app can keep a secret. An authorization code is useless without it, and another site that learns the client id cannot act as the client. | *Clients* → `plantaludum-web` → *Settings* → *Capability config* |
+| Authentication flow | *Standard flow* only | The client signs in through the browser. The password grant, the implicit flow and the service account stay off. | same place |
+| Proof key for code exchange | `S256`, required | It binds the authorization code to the browser that started the sign-in. | *Advanced* → *Advanced settings* |
+| Valid redirect URIs | `http://localhost:5173/auth/callback`, `http://localhost:3000/auth/callback` and `http://localhost:4173/auth/callback` only | The exact sign-in return address of the web app on a developer machine: the development server, the built app and the server of its end-to-end tests. No wildcard. Production replaces them ([What the file holds for each client](#what-the-file-holds-for-each-client)). | *Settings* → *Access settings* |
+| Valid post logout redirect URIs | the same three origins, with the path `/auth/signed-out` | The only address a sign-out returns to. | same place |
+| Web origins | none | The browser never calls Keycloak with a script, so no origin needs the cross-origin headers. | same place |
+| Default client scopes | `profile`, `email` and `roles`, with the other defaults of the realm | The API requires their claims ([Tokens accepted by the API](#tokens-accepted-by-the-api)). | *Client scopes* |
+| Optional client scope `offline_access` | assigned | The client asks for an offline session, so that its refresh token outlives the browser session. | *Client scopes* |
+| Front channel logout | off, no URL | The web app does not listen to a sign-out started elsewhere. It notices an ended session when it renews its access token. | *Settings* → *Logout settings* |
+| Backchannel logout URL | none | same reason | same place |
 
 ### Account self-service
 
@@ -152,13 +173,19 @@ Nothing secret is in the repository. A server needs:
 | Administrator account of Keycloak | chosen at the first start | `KEYCLOAK_ADMIN` and `KEYCLOAK_ADMIN_PASSWORD` of the Keycloak container (`dev/.env` in development) |
 | Database password of Keycloak | chosen with the database | `KC_DB_PASSWORD` of the Keycloak container |
 | Secret of `plantaludum-sync` | generated by Keycloak at import | `KEYCLOAK_SYNC_CLIENT_SECRET` of the API (`api/.env` in development, `/etc/plantaludum/api.env` in production) |
+| Secret of `plantaludum-web` | generated by Keycloak at import, or when `dev/keycloak-dev-setup.sh` creates the client | `KEYCLOAK_CLIENT_SECRET` of the web app (`app/.env` of the `web` repository in development) |
 | Signing keys of the realm | generated by Keycloak at import | stay in the database of Keycloak |
 
 To read the secret of the sync client: *Clients* → `plantaludum-sync` → *Credentials* →
 *Client Secret*. *Regenerate* replaces it, and the API then needs the new value. The API starts
 without it and logs a warning: see [keycloak-profile-sync.md](keycloak-profile-sync.md).
 
-Two instances that import the same file have different keys and a different sync secret. A token
+To read the secret of the web client: *Clients* → `plantaludum-web` → *Credentials* →
+*Client Secret*. *Regenerate* replaces it, and the web app then needs the new value: until it has
+it, nobody can sign in from the web app, and the open sessions end when their access token
+expires.
+
+Two instances that import the same file have different keys and different client secrets. A token
 or a secret of one is never valid on the other.
 
 ## Production
@@ -195,13 +222,20 @@ commands of the steps that remain.
 
 #### What the file holds for each client
 
-The file was reviewed for values that are valid in development only. It holds no address of a
-development machine: no `localhost`, no port, no `http://` address. Nothing has to be changed in a
-client for production.
+The file was reviewed for values that are valid in development only. With one exception, it holds
+no address of a development machine: no `localhost`, no port, no `http://` address.
+
+The exception is the client `plantaludum-web`. Its addresses are loopback addresses
+(`http://localhost:...`), so that an empty development server serves the web app without a manual
+step other than the secret. On a production server they are harmless: they are exact addresses of
+a confidential client, they lead to the machine of the person who signs in, and nothing can be
+done with them without the secret. They must be replaced by the addresses of the web app in
+production before it is released there.
 
 | Client | Redirect addresses and web origins in the file | In production |
 | --- | --- | --- |
 | `plantaludum-mobile` | Redirect `org.plantaludum.mobileapp:/oauth2redirect`, the scheme of the application. Web origins `/*` | Valid as it is: the address belongs to the application, not to a server |
+| `plantaludum-web` | Redirect `http://localhost:5173/auth/callback`, `http://localhost:3000/auth/callback` and `http://localhost:4173/auth/callback`. Post logout redirect: the same origins, path `/auth/signed-out`. No web origin. Its secret is not in the file | Replace the three redirect addresses by `<address of the web app>/auth/callback` and the three post logout addresses by `<address of the web app>/auth/signed-out`. Keycloak generates the secret at the import: read it in the console and give it to the web app |
 | `plantaludum-sync` | None: a service account, without a browser flow. Its secret is not in the file | Keycloak generates the secret at the import. Read it in the console (step 3) |
 | `account`, `account-console` | Relative: `/realms/plantaludum/account/*`, root `${authBaseUrl}` | Follow the public name of Keycloak (`KC_HOSTNAME`) |
 | `security-admin-console` | Relative: `/admin/plantaludum/console/*`, root `${authAdminUrl}`, web origins `+` | Follow the address of the console (`KC_HOSTNAME_ADMIN`), which is the loopback port of the machine |
@@ -233,6 +267,24 @@ For the page languages:
 
 To go back, turn *Internationalization* off: every page is in English again.
 
+For the client of the web app, before the web app is released on the server:
+
+1. *Clients* → *Create client*: type `OpenID Connect`, client ID `plantaludum-web`.
+2. *Capability config*: turn *Client authentication* on, keep *Standard flow* and turn every other
+   flow off.
+3. *Login settings*: *Valid redirect URIs* `<address of the web app>/auth/callback`, *Valid post
+   logout redirect URIs* `<address of the web app>/auth/signed-out`, *Web origins* empty. Save.
+4. *Advanced* → *Advanced settings* → *Proof Key for Code Exchange Code Challenge Method*: `S256`.
+   Save.
+5. *Settings* → *Logout settings*: turn *Front channel logout* off. Save.
+6. *Client scopes*: check that `profile`, `email` and `roles` are *Default* and `offline_access`
+   is *Optional*. A new client gets them from the realm.
+7. *Credentials* → *Client Secret*: give the value to the web app (`KEYCLOAK_CLIENT_SECRET`).
+
+Compare the result with the table of [Client `plantaludum-web`](#client-plantaludum-web). To go
+back, delete the client: nobody can sign in from the web app any more, and no other client is
+affected.
+
 ## Verification
 
 On any server, with a test account:
@@ -251,6 +303,13 @@ On any server, with a test account:
    `Accept-Language: fr`, then `Accept-Language: de`, gives `<html lang="fr">`, then `lang="en"`.
 6. Check the sync client with section 6 of [keycloak-profile-sync.md](keycloak-profile-sync.md):
    the three read requests answer 200.
+7. Open the web app, follow "Create an account" and register. The web app shows the page again
+   with the user name of the new account, which proves that the API accepted the token of the
+   client `plantaludum-web`. Choose "Sign out", then "Sign in": the login page asks for the
+   credentials again.
+8. Open the authorization request of `plantaludum-web` with a `redirect_uri` that is not one of
+   its addresses. Keycloak shows an error page and redirects nowhere. A token request for the
+   client without its secret answers 401.
 
 ## Changing the configuration
 

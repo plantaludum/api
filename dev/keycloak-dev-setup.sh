@@ -10,6 +10,7 @@
 #   - the required action "Delete Account" and the client role `delete-account` for every user,
 #     which the account deletion page of Keycloak requires.
 #   - the page languages, English and French. Without them every page is in English.
+#   - the client `plantaludum-web`, which the web app signs in with.
 #
 # Idempotent: run it again at any time. It talks to the `plantaludum-keycloak` container of
 # dev/docker-compose.yaml with the admin account of that container.
@@ -78,6 +79,22 @@ echo "delete-account (client account) is part of default-roles-$REALM"
 # of the theme, and shows every page in the default language.
 $K update "realms/$REALM" -s internationalizationEnabled=true -s 'supportedLocales=["en","fr"]' -s defaultLocale=en
 echo "page languages en and fr enabled, default en"
+
+# The id is fixed so that a realm that gets the client from this script exports the same file as
+# the realm the file was written from. The addresses are those of the web app on a developer
+# machine: the dev server, the built app and the server of its end-to-end tests.
+if [[ -z "$($K get clients -r "$REALM" -q clientId=plantaludum-web --fields id --format csv --noquotes)" ]]; then
+  $K create clients -r "$REALM" -s id=5d0c1c5e-6f0b-4a6e-9a55-3f1f5a1c7b42 -s clientId=plantaludum-web \
+    -s 'name=Application web' -s enabled=true \
+    -s publicClient=false -s clientAuthenticatorType=client-secret \
+    -s standardFlowEnabled=true -s implicitFlowEnabled=false -s directAccessGrantsEnabled=false \
+    -s serviceAccountsEnabled=false -s frontchannelLogout=false \
+    -s 'redirectUris=["http://localhost:5173/auth/callback","http://localhost:3000/auth/callback","http://localhost:4173/auth/callback"]' \
+    -s 'webOrigins=[]' \
+    -s 'attributes."pkce.code.challenge.method"=S256' \
+    -s 'attributes."post.logout.redirect.uris"=http://localhost:5173/auth/signed-out##http://localhost:3000/auth/signed-out##http://localhost:4173/auth/signed-out'
+  echo "client plantaludum-web created"
+fi
 
 if [[ "$DEV_ACCOUNTS" == "1" ]]; then
   if [[ -z "$PWD_A" || -z "$PWD_B" ]]; then echo "DEV_ACCOUNTS=1 needs PWD_A and PWD_B" >&2; exit 1; fi
