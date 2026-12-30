@@ -11,7 +11,7 @@ FROM node:24-bookworm AS theme
 # The theme is built from its public repository at this commit. To deliver new pages, change
 # the commit here and publish the image again.
 ARG THEME_REPOSITORY=https://github.com/plantaludum/keycloak-theme.git
-ARG THEME_COMMIT=d47d80f013875013e03868467dd2d08aa086800d
+ARG THEME_COMMIT=026ba16c84322919048f3f95b547f67d219894a6
 # The Keycloakify build packages the theme with Maven.
 RUN apt-get update \
     && apt-get install -y --no-install-recommends maven \
@@ -38,7 +38,7 @@ RUN /opt/keycloak/bin/kc.sh build
 
 FROM quay.io/keycloak/keycloak:${KEYCLOAK_VERSION}
 COPY --from=builder /opt/keycloak/ /opt/keycloak/
-ARG THEME_COMMIT=d47d80f013875013e03868467dd2d08aa086800d
+ARG THEME_COMMIT=026ba16c84322919048f3f95b547f67d219894a6
 LABEL org.opencontainers.image.title="Plantaludum Keycloak" \
       org.opencontainers.image.source="https://github.com/plantaludum/api" \
       org.plantaludum.keycloak-theme.revision="${THEME_COMMIT}"
