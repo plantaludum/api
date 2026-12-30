@@ -33,9 +33,12 @@ done
 set_value "$target/stack.env" API_HOSTNAME api.localhost
 set_value "$target/stack.env" AUTH_HOSTNAME auth.localhost
 set_value "$target/stack.env" GRAFANA_HOSTNAME grafana.localhost
+set_value "$target/stack.env" WEB_HOSTNAME web.localhost
+set_value "$target/stack.env" WEB_REDIRECT_HOSTNAME www.web.localhost
 set_value "$target/stack.env" ACME_EMAIL operator@plantaludum.org
 set_value "$target/stack.env" API_IMAGE plantaludum-api:local
 set_value "$target/stack.env" KEYCLOAK_IMAGE plantaludum-keycloak:local
+set_value "$target/stack.env" WEB_IMAGE plantaludum-web:local
 set_value "$target/stack.env" DATA_DIR "$here/data"
 cat >>"$target/stack.env" <<'LOCAL'
 
@@ -48,6 +51,10 @@ for key in POSTGRES_PASSWORD API_DB_PASSWORD KEYCLOAK_DB_PASSWORD MONITORING_DB_
 done
 set_value "$target/keycloak.env" KEYCLOAK_ADMIN_USERNAME admin
 set_value "$target/keycloak.env" KEYCLOAK_ADMIN_PASSWORD "$(secret)"
+# Keycloak generates the secret of the client when it imports the realm. Until it is copied
+# here, the web app serves guests and nobody can sign in (README.md, Sign in to the web app).
+set_value "$target/web.env" KEYCLOAK_CLIENT_SECRET not-set
+set_value "$target/web.env" SESSION_SECRET "$(head -c 32 /dev/urandom | base64 | tr -d '\n')"
 set_value "$target/grafana.env" GRAFANA_ADMIN_PASSWORD "$(secret)"
 set_value "$target/grafana.env" ALERT_EMAIL operator@plantaludum.org
 set_value "$target/mail.env" RELAYHOST "mailpit:1025"

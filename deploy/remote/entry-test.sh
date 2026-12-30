@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Tests deploy/remote/entry.sh with `git`, `flock` and the deployment script replaced by stubs
-# that record their calls: what it accepts, what it refuses, and that a refusal runs nothing.
+# Tests deploy/remote/entry.sh and deploy/remote/entry-web.sh with `git`, `flock` and the
+# deployment script replaced by stubs that record their calls: what each one accepts, what it
+# refuses, and that a refusal runs nothing.
 #
 #   deploy/remote/entry-test.sh
 set -euo pipefail
@@ -15,14 +16,18 @@ calls="$workspace/calls"
 state="$workspace/state"
 mkdir -p "$repository/deploy" "$workspace/bin" "$state" "$workspace/cwd"
 
-# The script under test is the real one with its two fixed paths pointed at the workspace.
+# The scripts under test are the real ones with their fixed paths pointed at the workspace.
+mirror="$workspace/web.git"
+for script in entry.sh entry-web.sh; do
+  sed -e "s|^repository=.*|repository=$repository|" -e "s|^lock=.*|lock=$workspace/lock|" \
+    -e "s|^mirror=.*|mirror=$mirror|" "$here/$script" >"$workspace/$script"
+done
 entry="$workspace/entry.sh"
-sed -e "s|^repository=.*|repository=$repository|" -e "s|^lock=.*|lock=$workspace/lock|" \
-  "$here/entry.sh" >"$entry"
 
 cat >"$workspace/bin/git" <<'STUB'
 #!/bin/sh
 printf 'git %s\n' "$*" >>"$CALLS"
+[ "$1" = -C ] && shift 2
 case "$1" in
   fetch) [ ! -e "$STATE/fetch-fails" ] ;;
   merge-base) [ ! -e "$STATE/outside-main" ] ;;
@@ -35,6 +40,7 @@ printf 'flock %s\n' "$*" >>"$CALLS"
 STUB
 cat >"$repository/deploy/deploy.sh" <<'STUB'
 #!/bin/sh
+# Knows the action deploy-web, which entry-web.sh looks for.
 printf 'deploy.sh %s\n' "$*" >>"$CALLS"
 STUB
 chmod +x "$workspace/bin/git" "$workspace/bin/flock" "$repository/deploy/deploy.sh"
@@ -93,6 +99,12 @@ assert_output() {
   [[ "$output" == *"$1"* ]] || fail "the output does not hold: $1"
 }
 
+# testing <script>: the next cases run this entry script.
+testing() {
+  entry="$workspace/$1"
+  echo "-- $1"
+}
+
 # accepts <name> <requested command> <arguments given to the deployment script>
 accepts() {
   begin "accepts $1"
@@ -122,7 +134,7 @@ refuses() {
 refuses_after_fetch() {
   begin "refuses $1"
   touch "$state/$2"
-  run_entry "deploy $commit"
+  run_entry "$well_formed"
   rm "$state/$2"
   [[ "$status" -ne 0 ]] || fail "exit code 0, expected a refusal"
   assert_output "$3"
@@ -130,6 +142,9 @@ refuses_after_fetch() {
   refute_called 'deploy.sh'
   end
 }
+
+testing entry.sh
+well_formed="deploy $commit"
 
 accepts 'a deployment' "deploy $commit" "deploy $commit"
 accepts 'a rollback without schema change' "rollback $commit 0 after-api" "rollback $commit 0 after-api"
@@ -167,10 +182,69 @@ refuses 'a count of three digits' "rollback $commit 100 after-api"
 refuses 'a count that is not a number' "rollback $commit one after-api"
 refuses 'an extra argument of a rollback' "rollback $commit 1 after-api now"
 refuses 'an unknown action' "restart $commit"
+refuses 'a deployment of the web app' "deploy-web $commit"
 
 refuses_after_fetch 'a commit outside the production branch' outside-main 'not a commit of the production branch'
 refuses_after_fetch 'a commit without the deployment script' no-deploy-script 'predates the deployment script'
 refuses_after_fetch 'a repository that cannot be updated' fetch-fails 'could not be updated'
+
+testing entry-web.sh
+well_formed="deploy-web $commit"
+
+begin 'accepts a deployment of the web app'
+run_entry "deploy-web $commit"
+[[ "$status" -eq 0 ]] || fail "exit code $status, expected 0"
+assert_called "flock 9"
+assert_called "git -C $mirror merge-base --is-ancestor $commit refs/heads/main"
+assert_called "deploy.sh deploy-web $commit"
+# The version of the stack in service must not change.
+refute_called 'git checkout'
+end
+
+refuses 'a session without a command'
+refuses 'an empty command' ''
+refuses 'a shell' 'sh'
+refuses 'a shell with a command' 'bash -c id'
+refuses 'a file transfer' 'scp -t /tmp'
+refuses 'a deployment of the API' "deploy $commit"
+refuses 'a rollback of the API' "rollback $commit 0 after-api"
+refuses 'a rollback of the API with its schema' "rollback $commit 1 before-api"
+refuses 'a deployment without a commit' 'deploy-web'
+refuses 'an extra argument' "deploy-web $commit --force"
+refuses 'a short hash' 'deploy-web 0123456'
+refuses 'a hash that is one character short' "deploy-web ${commit%?}"
+refuses 'a hash that is one character long' "deploy-web ${commit}0"
+refuses 'an uppercase hash' "deploy-web 0123456789ABCDEF0123456789ABCDEF01234567"
+refuses 'a branch name' 'deploy-web main'
+refuses 'a leading space' " deploy-web $commit"
+refuses 'a trailing space' "deploy-web $commit "
+refuses 'two spaces' "deploy-web  $commit"
+# shellcheck disable=SC2016
+refuses 'a command substitution' 'deploy-web $(touch expanded)'
+# shellcheck disable=SC2016
+refuses 'backticks' 'deploy-web `touch expanded`'
+refuses 'a second command' "deploy-web $commit; touch expanded"
+refuses 'a second command after &&' "deploy-web $commit && touch expanded"
+refuses 'a second line' "deploy-web $commit${nl}touch expanded"
+refuses 'a final line break' "deploy-web $commit${nl}"
+refuses 'a glob' 'deploy-web *'
+
+refuses_after_fetch 'a commit outside the main branch of the web repository' outside-main 'not a commit of the main branch'
+refuses_after_fetch 'a mirror that cannot be updated' fetch-fails 'could not be updated'
+
+begin 'refuses when the stack in service predates the web app'
+mv "$repository/deploy/deploy.sh" "$workspace/deploy.sh.kept"
+cat >"$repository/deploy/deploy.sh" <<'STUB'
+#!/bin/sh
+printf 'deploy.sh %s\n' "$*" >>"$CALLS"
+STUB
+chmod +x "$repository/deploy/deploy.sh"
+run_entry "deploy-web $commit"
+mv "$workspace/deploy.sh.kept" "$repository/deploy/deploy.sh"
+[[ "$status" -ne 0 ]] || fail "exit code 0, expected a refusal"
+assert_output 'cannot deploy the web app'
+refute_called 'deploy.sh'
+end
 
 if [[ "$failures" -gt 0 ]]; then
   printf '\n%s of %s cases failed\n' "$failures" "$total"

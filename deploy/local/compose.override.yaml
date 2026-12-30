@@ -19,6 +19,47 @@ services:
       secrets:
         - github_token
 
+  # Built from a checkout of the `web` repository: the one next to this repository, or the folder
+  # of WEB_CONTEXT, absolute or relative to deploy/.
+  web:
+    build:
+      context: ${WEB_CONTEXT:-../../web}
+      args:
+        BUILD_COMMIT: ${LOCAL_WEB_COMMIT:-local}
+    environment:
+      # The authority that signs the certificate of auth.localhost, which the app reads the
+      # realm on.
+      NODE_EXTRA_CA_CERTS: /proxy-ca/root.crt
+    volumes:
+      - web_ca:/proxy-ca:ro
+    depends_on:
+      web-ca:
+        condition: service_completed_successfully
+
+  # Copies the root certificate of the authority of the proxy to a volume the web app can read,
+  # then exits. Node reads NODE_EXTRA_CA_CERTS once, when it starts: the file must be there
+  # before the web app starts, and the proxy writes it at its own first start, readable by root
+  # only.
+  web-ca:
+    image: busybox:1.37
+    restart: "no"
+    command:
+      - sh
+      - -c
+      - >-
+        for _ in $$(seq 1 60); do
+        [ -s /proxy-data/caddy/pki/authorities/local/root.crt ] && break; sleep 2;
+        done;
+        cp /proxy-data/caddy/pki/authorities/local/root.crt /proxy-ca/root.crt
+        && chmod 644 /proxy-ca/root.crt
+    volumes:
+      - proxy_data:/proxy-data:ro
+      - web_ca:/proxy-ca
+    depends_on:
+      - proxy
+    network_mode: none
+    mem_limit: 32m
+
   # Catches every message the mail service relays. Its page, on the loopback interface, shows
   # them: http://localhost:8025
   mailpit:
@@ -38,6 +79,9 @@ services:
   backup:
     volumes:
       - ./local/env/backup-repository:/repository
+
+volumes:
+  web_ca:
 
 secrets:
   github_token:

@@ -21,7 +21,7 @@ if [[ -n "${PLANTALUDUM_COMPOSE_FILES:-}" ]]; then
   done
 fi
 
-for name in stack postgres api keycloak grafana mail backup; do
+for name in stack postgres api keycloak web grafana mail backup; do
   file="$PLANTALUDUM_ENV_DIR/$name.env"
   if [[ ! -r "$file" ]]; then
     echo "Missing or unreadable configuration file: $file (see deploy/env/$name.env.example)" >&2

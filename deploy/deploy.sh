@@ -4,13 +4,19 @@
 #
 #   deploy/deploy.sh deploy <commit>
 #   deploy/deploy.sh rollback <commit> <count> <before-api|after-api>
+#   deploy/deploy.sh deploy-web <commit>
 #
 # <commit> is a full commit hash. `rollback` also rolls back the last <count> schema change
 # sets (0 for none), before or after the API of <commit> is put into service.
 #
-# It ends with 0 only when the API and Keycloak are healthy and the API announces <commit>.
-# It builds nothing and never goes back by itself: a failure names its step and leaves the
-# stack as that step left it.
+# `deploy` and `rollback` end with 0 only when the API and Keycloak are healthy and the API
+# announces <commit>. They keep the image of the web app that stack.env names.
+#
+# `deploy-web` takes a commit of the `web` repository. It replaces the web app only, and ends
+# with 0 only when the web app is healthy and announces <commit>.
+#
+# The script builds nothing and never goes back by itself: a failure names its step and leaves
+# the stack as that step left it.
 #
 # Environment:
 #   PLANTALUDUM_ENV_DIR, PLANTALUDUM_COMPOSE_FILES   as deploy/stack.sh
@@ -27,6 +33,7 @@ timeout="${PLANTALUDUM_DEPLOY_TIMEOUT:-300}"
 usage() {
   echo "Usage: $0 deploy <commit>" >&2
   echo "       $0 rollback <commit> <count> <before-api|after-api>" >&2
+  echo "       $0 deploy-web <commit>" >&2
   exit 2
 }
 
@@ -35,7 +42,7 @@ commit="${2:-}"
 count=0
 order=after-api
 case "$action" in
-  deploy)
+  deploy | deploy-web)
     [[ $# -eq 2 ]] || usage
     ;;
   rollback)
@@ -82,15 +89,18 @@ begin() {
 image_of() { sed -n "s|^$1=||p" "$stack_env" | tail -n 1; }
 
 previous_stack_env="$(cat "$stack_env")"
-previous_api_image="$(image_of API_IMAGE)"
-previous_keycloak_image="$(image_of KEYCLOAK_IMAGE)"
-if [[ "$previous_api_image" != *:* || "$previous_keycloak_image" != *:* ]]; then
-  echo "API_IMAGE and KEYCLOAK_IMAGE of $stack_env must each name an image and its tag." >&2
-  exit 1
-fi
-# The tag is the commit: the same repository with another tag is the image of another commit.
-api_image="${previous_api_image%:*}:$commit"
-keycloak_image="${previous_keycloak_image%:*}:$commit"
+
+# tagged_with_commit <key>: the image of that key of stack.env, with the commit as its tag. The
+# tag is the commit: the same repository with another tag is the image of another commit.
+tagged_with_commit() {
+  local previous
+  previous="$(image_of "$1")"
+  if [[ "$previous" != *:* ]]; then
+    echo "$1 of $stack_env must name an image and its tag." >&2
+    return 1
+  fi
+  echo "${previous%:*}:$commit"
+}
 
 restore_stack_env() {
   printf '%s\n' "$previous_stack_env" >"$stack_env"
@@ -171,7 +181,70 @@ roll_schema_back() {
   API_IMAGE="$previous_api_image" "$stack" run --rm migrate migrate rollback --count "$count"
 }
 
+# Read inside the container, so that the answer does not depend on DNS or on the proxy. The
+# image of the web app holds no HTTP client other than Node.
+announced_web_commit() {
+  "$stack" exec -T web node -e \
+    'fetch("http://127.0.0.1:3000/version", { signal: AbortSignal.timeout(5000) }).then(async (r) => console.log(await r.text()))' \
+    2>/dev/null | sed -n 's/.*"commit" *: *"\([^"]*\)".*/\1/p'
+}
+
+deploy_web() {
+  local previous_web_image web_image updated
+  previous_web_image="$(image_of WEB_IMAGE)"
+  web_image="$(tagged_with_commit WEB_IMAGE)"
+  echo "In service before: $previous_web_image"
+
+  # Until the image is there, stack.env must keep naming what runs: a later `stack.sh up -d`
+  # would otherwise start a version that was never deployed.
+  begin "pull the image of the web app" "of $commit"
+  updated="$(sed -e "s|^WEB_IMAGE=.*|WEB_IMAGE=$web_image|" "$stack_env")"
+  printf '%s\n' "$updated" >"$stack_env"
+  if ! "$stack" pull web; then
+    restore_stack_env
+    echo "The image of $commit could not be pulled. Nothing was restarted." >&2
+    return 1
+  fi
+
+  # --no-deps: no other service is created, started or recreated.
+  begin "start the web app"
+  "$stack" up -d --no-deps web
+
+  begin "wait for the web app" "to be healthy and to announce $commit"
+  local deadline=$((SECONDS + timeout)) web announced
+  while true; do
+    web="$(health_of web)"
+    announced="$(announced_web_commit || true)"
+    echo "web: ${web:-not running}, announced commit: ${announced:-none}"
+    if [[ "$web" == healthy && "$announced" == "$commit" ]]; then
+      return 0
+    fi
+    ((SECONDS < deadline)) || break
+    sleep 5
+  done
+
+  echo
+  echo "The web app did not reach that state within $timeout seconds." >&2
+  echo "-- State of the services"
+  "$stack" ps --all || true
+  echo "-- Last log lines of the web app"
+  "$stack" logs --no-color --tail 100 web || true
+  return 1
+}
+
 echo "$action $commit"
+
+if [[ "$action" == deploy-web ]]; then
+  deploy_web
+  result=success
+  echo
+  echo "Done: $commit of the web app is in service."
+  exit 0
+fi
+
+previous_api_image="$(image_of API_IMAGE)"
+api_image="$(tagged_with_commit API_IMAGE)"
+keycloak_image="$(tagged_with_commit KEYCLOAK_IMAGE)"
 echo "In service before: $previous_api_image"
 
 set_and_pull_images

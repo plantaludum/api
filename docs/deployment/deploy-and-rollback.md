@@ -4,6 +4,9 @@ A push to `main` deploys its commit to the production machine, without any other
 to `main` is a [promotion](branching.md#promote). This page says what a deployment does, where
 to follow it, what to do when it fails, and how to go back to a previous version.
 
+The web app is deployed apart, by hand, from the `web` repository:
+[Deploy the web app](#deploy-the-web-app).
+
 ## What a deployment does
 
 The workflow [`.github/workflows/deploy.yml`](../../.github/workflows/deploy.yml) runs on a
@@ -35,6 +38,9 @@ in the log with a line that starts with `==`:
 
 The deployment builds nothing: the images were published when the commit was pushed to
 `staging`. The API and Keycloak restart, so each one is unavailable for the time of its start.
+
+A deployment and a rollback keep the version of the web app: they never write `WEB_IMAGE` in
+`stack.env`. The web app restarts only when the commit changes its service in the Compose file.
 
 The script ends with `Done: <commit> is in service.` and the status 0 only when the last step
 succeeded. Any other end is a status other than zero, a line `FAILED at step: <step>`, and a red
@@ -205,6 +211,52 @@ the change sets, give it for that command only:
 API_IMAGE=ghcr.io/plantaludum/api:<commit> deploy/stack.sh run --rm migrate migrate rollback --count <n>
 ```
 
+## Deploy the web app
+
+The image of the web app is built by the `web` repository, for each commit of its `main` whose
+checks pass. A maintainer puts one into service with the workflow *Deploy* of that repository,
+started by hand. The page `docs/delivery/deployment.md` of the `web` repository says how to
+start it and what it refuses before it reaches the machine. This section says what happens on
+the machine.
+
+The key of the `web` repository can start one program only, the entry script
+[`deploy/remote/entry-web.sh`](../../deploy/remote/entry-web.sh), installed as
+`/usr/local/sbin/plantaludum-deploy-web`
+([Configuration](configuration.md#deployment-key-of-the-web-app)). It refuses anything that is
+not `deploy-web` with a full commit hash, waits for a deployment that is already running,
+updates the mirror `/opt/plantaludum/web.git`, refuses a commit that `main` of the `web`
+repository does not hold, and starts `deploy/deploy.sh deploy-web <commit>` of the commit of
+`api` that is in service. It checks nothing out: a deployment of the web app never changes the
+version of the stack.
+
+| Step of the script | What it does | If it fails |
+| --- | --- | --- |
+| pull the image of the web app | Writes the image name of the commit in `WEB_IMAGE` of `stack.env` and pulls it | `stack.env` names the previous image again. Nothing was restarted |
+| start the web app | `deploy/stack.sh up -d --no-deps web`: Compose recreates the web app, and no other service | The web app is in the state Compose left it |
+| wait for the web app | Waits until the web app is healthy and announces the commit on `/version`, for 5 minutes at most | The new version stays in place. The log shows the state of the services and the last 100 log lines of the web app |
+
+The API, Keycloak and the databases are not restarted. The web app is unavailable for the time
+of its start, a few seconds, and the sessions survive: they are in the volume `web_sessions`.
+
+The script ends with `Done: <commit> of the web app is in service.` and the status 0 only when
+the last step succeeded.
+
+To put a previous version back, deploy its commit: the workflow accepts any commit of `main` of
+the `web` repository that has an image. The web app has no schema, so nothing else is rolled
+back.
+
+### When a deployment of the web app fails
+
+| Where it failed | What production runs | What to do |
+| --- | --- | --- |
+| Before the machine: the workflow refuses the commit | The previous web app, untouched | The run says why: the commit is not on `main` of `web`, or its image is not published. See `docs/delivery/deployment.md` of the `web` repository |
+| The SSH connection (`Permission denied`, `Host key verification failed`, a timeout) | The previous web app, untouched | Check the secrets and the variables of the environment of the `web` repository, and the second line of `authorized_keys` ([Configuration](configuration.md#deployment-key-of-the-web-app)) |
+| `Refused:` | The previous web app, untouched | The entry script says why. "The mirror of the web repository could not be updated": check `git -C /opt/plantaludum/web.git fetch origin` on the machine. "The version of the stack in service cannot deploy the web app": the commit of `api` in service predates the web app, so [promote](branching.md#promote) first |
+| pull the image of the web app | The previous web app, untouched | The image of the commit is missing: check the `image` job of the commit in the `web` repository |
+| start the web app | Depends on what Compose did | `deploy/stack.sh ps --all` and `deploy/stack.sh logs web` on the machine |
+| wait for the web app | The new version, which is not healthy | Read the log lines of the web app in the run. A line `Invalid environment variables` names a value of `web.env` that is missing or too short. To put the previous version back, deploy its commit |
+| The check of `/version` on the public address | The new version, healthy on the machine | The public address does not reach it: the proxy or DNS. `deploy/stack.sh logs proxy` on the machine |
+
 ## The deployments log
 
 `/var/log/plantaludum-deployments.log` on the machine holds one line per run of the deployment
@@ -214,11 +266,14 @@ script, written at its end:
 2026-12-27T14:02:11Z deploy 2222222222222222222222222222222222222222 success
 2026-12-27T14:31:40Z deploy 3333333333333333333333333333333333333333 failed:apply-the-pending-schema-migrations
 2026-12-27T14:40:02Z rollback 1111111111111111111111111111111111111111 success schema=1,after-api
+2026-12-30T09:12:45Z deploy-web 4444444444444444444444444444444444444444 success
 ```
 
 The fields are the time (UTC), the action, the commit, and the result: `success`, or `failed:`
-with the step. A rollback adds the schema count and the order. The last `success` line names the
-version in service, and the one before it the previous version. A request that the entry script
+with the step. A rollback adds the schema count and the order. The commit of a `deploy-web` line
+is a commit of the `web` repository. The last `success` line of `deploy` or `rollback` names the
+version of the API in service, and the last `success` line of `deploy-web` the version of the
+web app; when there is none, the web app runs the image written by hand in `stack.env`. A request that the entry script
 refused is not in the log: the deployment script never started.
 
 ## The entry script
@@ -235,6 +290,14 @@ cmp /opt/plantaludum/api/deploy/remote/entry.sh /usr/local/sbin/plantaludum-depl
   install -m 755 -o root -g root /opt/plantaludum/api/deploy/remote/entry.sh /usr/local/sbin/plantaludum-deploy
 ```
 
+The same holds for the entry script of the web app, `/usr/local/sbin/plantaludum-deploy-web`, a
+copy of `deploy/remote/entry-web.sh`:
+
+```sh
+cmp /opt/plantaludum/api/deploy/remote/entry-web.sh /usr/local/sbin/plantaludum-deploy-web ||
+  install -m 755 -o root -g root /opt/plantaludum/api/deploy/remote/entry-web.sh /usr/local/sbin/plantaludum-deploy-web
+```
+
 The steps of a deployment live in `deploy/deploy.sh`, which each deployment takes from its own
 commit.
 
@@ -242,7 +305,7 @@ commit.
 
 The [local variant](../../deploy/local/README.md#rehearse-a-deployment) runs `deploy/deploy.sh`
 on a developer machine, with images pushed to a local registry: a deployment, a rollback in
-both orders, and each failure of the table above.
+both orders, each failure of the table above, and a deployment of the web app.
 
 Measured there on 2026-12-27, with the images already on the machine:
 

@@ -143,6 +143,32 @@ services:
     logging: *logging
     networks: [edge, data, observability, mail]
 
+  # The web app. One container only: it keeps its sessions in a SQLite file. It has no
+  # `depends_on`, because it starts without the API and without Keycloak, and its deployment
+  # starts it alone (deploy/deploy.sh deploy-web).
+  web:
+    image: ${WEB_IMAGE:?set WEB_IMAGE in stack.env}
+    restart: unless-stopped
+    environment:
+      ORIGIN: https://${WEB_HOSTNAME:?set WEB_HOSTNAME in stack.env}
+      API_URL: http://api:8080
+      # The public address: the realm announces this one whatever address it is called on, and
+      # the app refuses a realm whose announced address differs from the one it read. The alias
+      # of the proxy keeps the call inside the stack.
+      KEYCLOAK_ISSUER_URL: https://${AUTH_HOSTNAME:?set AUTH_HOSTNAME in stack.env}/realms/plantaludum
+      KEYCLOAK_CLIENT_SECRET: ${KEYCLOAK_CLIENT_SECRET:?set KEYCLOAK_CLIENT_SECRET in web.env}
+      SESSION_SECRET: ${SESSION_SECRET:?set SESSION_SECRET in web.env}
+      # The proxy replaces X-Forwarded-For by the address of the client, so its only value is
+      # the one to read.
+      ADDRESS_HEADER: X-Forwarded-For
+      XFF_DEPTH: "1"
+    volumes:
+      # The session file: without this volume, a deployment signs every user out.
+      - web_sessions:/data
+    mem_limit: 256m
+    logging: *logging
+    networks: [edge]
+
   proxy:
     image: caddy:2.11.9-alpine
     restart: unless-stopped
@@ -150,6 +176,8 @@ services:
       API_HOSTNAME: ${API_HOSTNAME:?set API_HOSTNAME in stack.env}
       AUTH_HOSTNAME: ${AUTH_HOSTNAME:?set AUTH_HOSTNAME in stack.env}
       GRAFANA_HOSTNAME: ${GRAFANA_HOSTNAME:?set GRAFANA_HOSTNAME in stack.env}
+      WEB_HOSTNAME: ${WEB_HOSTNAME:?set WEB_HOSTNAME in stack.env}
+      WEB_REDIRECT_HOSTNAME: ${WEB_REDIRECT_HOSTNAME:?set WEB_REDIRECT_HOSTNAME in stack.env}
       ACME_EMAIL: ${ACME_EMAIL:?set ACME_EMAIL in stack.env}
       CADDY_GLOBAL_OPTIONS: ${CADDY_GLOBAL_OPTIONS:-}
     volumes:
@@ -163,7 +191,13 @@ services:
       - "${HTTPS_PORT:-443}:443"
     mem_limit: 128m
     logging: *logging
-    networks: [edge]
+    networks:
+      edge:
+        # The web app must read the realm at its public address, the only one the realm
+        # announces. With this alias the name resolves to the proxy inside the stack, so the
+        # call does not depend on public DNS.
+        aliases:
+          - ${AUTH_HOSTNAME:?set AUTH_HOSTNAME in stack.env}
 
   otel-collector:
     image: otel/opentelemetry-collector:0.167.0
@@ -383,12 +417,13 @@ volumes:
   prometheus_data:
   loki_data:
   grafana_data:
+  web_sessions:
   mail_queue:
   backup_metrics:
   backup_work:
 
 networks:
-  # The proxy and the three services it forwards to.
+  # The proxy and the four services it forwards to.
   edge:
   # PostgreSQL and its clients.
   data:

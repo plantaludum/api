@@ -19,7 +19,10 @@ Not saved, because they can be made again:
 - the files of `/etc/plantaludum` and the DKIM key: kept by the operator
   ([Configuration](configuration.md#keep-a-copy));
 - the certificates (the proxy asks for new ones);
-- the metrics, the logs and the Grafana accounts.
+- the metrics, the logs and the Grafana accounts;
+- the sessions of the web app (the volume `web_sessions`). A session holds nothing that cannot be
+  made again: a user without it is a guest, and signs in again. A backup of the sessions would
+  store the tokens of the users outside the machine, encrypted, for no benefit.
 
 ## How it works
 
@@ -191,6 +194,11 @@ deploy/stack.sh up -d
 What was written after the backup is lost. A newer image applies its pending migrations to the
 restored database at the start.
 
+The sessions of the web app are not restored: the volume `web_sessions` keeps what it holds.
+Keycloak is back in the state of the backup, so it no longer knows a sign-in made after the
+backup. A user of the web app who signed in after the backup becomes a guest at their next
+request to the API, and signs in again. Nothing else is lost for them.
+
 ### On a blank machine
 
 1. Prepare the machine as in [First deployment](first-deployment.md), steps 1 to 5: Docker, the
@@ -212,6 +220,9 @@ restored database at the start.
 
 4. Check with the smoke test of [First deployment](first-deployment.md#11-final-checks), and
    sign in with an existing account.
+
+The web app starts with an empty `web_sessions` volume: every user of the web app is a guest
+and signs in again, with the account the backup holds.
 
 Do **not** run `ingest` or `seed`: the data is in the backup. The realm import does nothing
 either, because the restored database already holds the realm.

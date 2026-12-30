@@ -1,5 +1,5 @@
 # Reverse proxy of the production stack: the only service that listens on a public interface.
-# Caddy obtains and renews the certificates of the three names and redirects HTTP to HTTPS by
+# Caddy obtains and renews the certificates of the five names and redirects HTTP to HTTPS by
 # itself. See docs/deployment/architecture.md.
 {
 	email {$ACME_EMAIL}
@@ -49,4 +49,18 @@
 	import security_headers
 
 	reverse_proxy grafana:3000
+}
+
+{$WEB_HOSTNAME} {
+	import security_headers
+
+	reverse_proxy web:3000
+}
+
+# The session cookie and the return addresses of the sign-in belong to one origin, so this name
+# only redirects and never reaches the web app.
+{$WEB_REDIRECT_HOSTNAME} {
+	import security_headers
+
+	redir https://{$WEB_HOSTNAME}{uri} permanent
 }

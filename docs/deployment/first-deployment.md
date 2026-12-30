@@ -13,7 +13,7 @@ it says what replaces each step.
 
 - A Hetzner account, and the right to edit the DNS zone of `plantaludum.org`.
 - A mailbox for the alerts and for the certificate authority.
-- The two images of the commit to deploy (step 5).
+- The two images of the commit to deploy, and an image of the web app (step 5).
 - The files to import: a Catalogue of Life archive and a GBIF download
   ([Imports](../ingestion.md)).
 - A password manager, for the copies of step 4.
@@ -64,20 +64,23 @@ Every command below runs from `/opt/plantaludum/api`.
 
 ## 2. DNS
 
-Create four `A` records that point to the public address of the server:
+Create six `A` records that point to the public address of the server:
 
 | Name | For |
 | --- | --- |
 | `api.plantaludum.org` | The API |
 | `auth.plantaludum.org` | Keycloak |
 | `grafana.plantaludum.org` | Grafana |
+| `plantaludum.org` | The web app. The record of the domain itself, next to its mail records, which stay as they are |
+| `www.plantaludum.org` | The name that redirects to the web app |
 | `mail.plantaludum.org` | The name the mail service announces |
 
-Wait until they resolve before step 6: the proxy asks for a certificate for the first three at its
+Wait until they resolve before step 6: the proxy asks for a certificate for the first five at its
 start, and the authority limits the failed attempts.
 
 ```sh
-dig +short api.plantaludum.org auth.plantaludum.org grafana.plantaludum.org mail.plantaludum.org
+dig +short api.plantaludum.org auth.plantaludum.org grafana.plantaludum.org \
+  plantaludum.org www.plantaludum.org mail.plantaludum.org
 ```
 
 Create the mail records of step 8 at the same time if you already can.
@@ -109,6 +112,7 @@ mkdir -p /srv/plantaludum/data
 | `grafana.env` | A password, and `ALERT_EMAIL` |
 | `backup.env` | The repository and its password, from step 3 |
 | `api.env` | Nothing yet. The sync secret comes at step 7 |
+| `web.env` | `SESSION_SECRET`, from `openssl rand -base64 32`. For `KEYCLOAK_CLIENT_SECRET`, write `not-set`: the stack refuses an empty value, and the real one comes at step 7 |
 | `mail.env` | Nothing, unless you send through a relay ([Outgoing mail](mail.md#relay-through-another-smtp-service)) |
 
 **Copy to the password manager now**: the restic password, the repository address, the SSH key of
@@ -131,6 +135,18 @@ Then:
    ```sh
    API_IMAGE=ghcr.io/plantaludum/api:<commit>
    KEYCLOAK_IMAGE=ghcr.io/plantaludum/keycloak:<commit>
+   ```
+
+   and the tag of the web app, which is a commit of the `web` repository. Its image is published
+   when the checks of a commit of `main` pass there:
+
+   ```sh
+   git ls-remote https://github.com/plantaludum/web.git refs/heads/main
+   docker manifest inspect ghcr.io/plantaludum/web:<commit of web> > /dev/null && echo published
+   ```
+
+   ```sh
+   WEB_IMAGE=ghcr.io/plantaludum/web:<commit of web>
    ```
 
 2. put the repository of the machine on the same commit, so that the Compose file matches the
@@ -157,7 +173,9 @@ deploy/stack.sh ps --all
 1. PostgreSQL creates its roles and two empty databases;
 2. `migrate` creates the schema of the API and exits with 0;
 3. Keycloak creates its schema and imports the realm `plantaludum`;
-4. the proxy obtains the three certificates.
+4. the proxy obtains the five certificates;
+5. the web app downloads its heading typeface and starts. It serves guests: nobody can sign in
+   until step 7.
 
 After two or three minutes, every service is `Up`, `migrate` is `Exited (0)`, and the services
 with a health check, Keycloak included, show `(healthy)`. Wait for that state of Keycloak before
@@ -166,6 +184,7 @@ step 7: until then it refuses the commands of an administrator. Then:
 ```sh
 curl -i https://api.plantaludum.org/api/v1/status      # 204
 curl -s https://api.plantaludum.org/actuator/info      # the commit of step 5
+curl -s https://plantaludum.org/version                # the commit of web of step 5
 ```
 
 If a service does not start: `deploy/stack.sh logs <service>`. A certificate that does not come
@@ -177,7 +196,7 @@ is your first e-mail.
 
 ## 7. Realm settings
 
-The import created the realm from `dev/keycloak/plantaludum-realm.json`. Four settings depend on
+The import created the realm from `dev/keycloak/plantaludum-realm.json`. Five settings depend on
 the deployment and are not in that file. [Keycloak realm](../keycloak-realm.md#production)
 explains each one.
 
@@ -211,10 +230,26 @@ then <http://localhost:8090/admin/>, and sign in with the administrator of `keyc
    ```
 
    The log says `Keycloak catch-up active`, where it warned `catch-up inactive` before.
-4. **Once the mail works (step 8)**, in the realm `plantaludum`: *Realm settings* → *Login* →
+4. **The client of the web app.** *Clients* → `plantaludum-web` → *Settings*: replace the three
+   *Valid redirect URIs* by `https://plantaludum.org/auth/callback` and the three *Valid post
+   logout redirect URIs* by `https://plantaludum.org/auth/signed-out`. Save. Then *Credentials*
+   → copy *Client Secret*. On the machine, set it in `/etc/plantaludum/web.env`:
+
+   ```sh
+   KEYCLOAK_CLIENT_SECRET=<the secret>
+   ```
+
+   then apply:
+
+   ```sh
+   deploy/stack.sh up -d
+   ```
+
+   Open `https://plantaludum.org`, sign in with an account you register, and sign out.
+5. **Once the mail works (step 8)**, in the realm `plantaludum`: *Realm settings* → *Login* →
    *Verify email* on, and *Realm settings* → *Security defenses* → *Brute force detection* on.
 
-The same settings from the command line, for steps 2 and 3:
+The same settings from the command line, for points 2, 3 and 4:
 
 ```sh
 deploy/stack.sh exec keycloak bash
@@ -233,6 +268,12 @@ $K update realms/plantaludum \
 
 id=$($K get clients -r plantaludum -q clientId=plantaludum-sync --fields id --format csv --noquotes)
 $K get "clients/$id/client-secret" -r plantaludum --fields value
+
+id=$($K get clients -r plantaludum -q clientId=plantaludum-web --fields id --format csv --noquotes)
+$K update "clients/$id" -r plantaludum \
+  -s 'redirectUris=["https://plantaludum.org/auth/callback"]' \
+  -s 'attributes."post.logout.redirect.uris"=https://plantaludum.org/auth/signed-out'
+$K get "clients/$id/client-secret" -r plantaludum --fields value
 ```
 
 ## 8. Mail
@@ -245,7 +286,7 @@ Follow [Outgoing mail](mail.md):
 3. send a password reset to a mailbox of yours, and check that `Authentication-Results` shows
    `spf=pass`, `dkim=pass` and `dmarc=pass`.
 
-Then turn *Verify email* on (step 7, point 4).
+Then turn *Verify email* on (step 7, point 5).
 
 ## 9. Load the data
 
@@ -294,18 +335,20 @@ stale" alert recovers within a few minutes. Details in [Backups](backups.md).
 
 ## 11. Final checks
 
-1. **The smoke test**, on the machine, with the three public names. Give it your Keycloak
+1. **The smoke test**, on the machine, with the five public names. Give it your Keycloak
    administrator if you deleted the first one:
 
    ```sh
    SMOKE_ADMIN_USER=<you> SMOKE_ADMIN_PASSWORD=<password> \
-     deploy/local/smoke-test.sh api.plantaludum.org auth.plantaludum.org grafana.plantaludum.org
+     deploy/local/smoke-test.sh api.plantaludum.org auth.plantaludum.org grafana.plantaludum.org \
+     plantaludum.org www.plantaludum.org
    ```
 
    It checks the status over HTTPS and the HTTP redirection, that a token of this Keycloak is
    accepted and a foreign one refused, that the consoles and the internal routes are refused on
-   the public names, that Grafana refuses an anonymous query, and that only the proxy publishes
-   ports. It ends with `Smoke test passed`.
+   the public names, that Grafana refuses an anonymous query, that the web app answers in both
+   languages and sends a sign-in to this Keycloak, that the `www` name redirects, and that only
+   the proxy publishes ports. It ends with `Smoke test passed`.
 2. **A port scan from another computer.** Every port must be closed or filtered:
 
    ```sh
@@ -318,8 +361,9 @@ stale" alert recovers within a few minutes. Details in [Backups](backups.md).
 4. **The backup in the storage**: `deploy/stack.sh run --rm backup restic snapshots` lists it.
 5. **The realm**, with the [verification](../keycloak-realm.md#verification) of its page.
 
-The service is ready for a client: the API is at `https://api.plantaludum.org` and the issuer of
-its tokens is `https://auth.plantaludum.org/realms/plantaludum`.
+The service is ready: the web app is at `https://plantaludum.org`, the API is at
+`https://api.plantaludum.org` and the issuer of its tokens is
+`https://auth.plantaludum.org/realms/plantaludum`.
 
 ## 12. Automatic deployments
 
@@ -339,11 +383,95 @@ From here on, a version is deployed by a promotion, not by hand. Prepare it once
 
 The next [promotion](branching.md#promote) deploys by itself.
 
+The web app has its own deployment, started by hand from the `web` repository. Prepare it once:
+
+1. on the machine, clone the mirror of `web`, install its entry script and add its key and its
+   sudo rule: [Deployment key of the web app](configuration.md#deployment-key-of-the-web-app);
+2. on GitHub, create the `production` environment of the `web` repository with its two secrets
+   and three variables:
+   [On GitHub, in the `web` repository](configuration.md#on-github-in-the-web-repository);
+3. start the *Deploy* workflow of the `web` repository with the commit in service. It proves the
+   key, the entry script and the final check
+   ([Deploy the web app](deploy-and-rollback.md#deploy-the-web-app)).
+
+## Add the web app to a running stack
+
+For a machine that was installed before the stack had the web app. Do every step **before** the
+promotion that brings the `web` service: with a value missing, that deployment stops at "start
+the services" and names the value.
+
+Until the promotion, the repository of the machine is on a commit without the web app: the file
+`deploy/env/web.env.example` and the script `deploy/remote/entry-web.sh` are not there yet. The
+commands below take them from `staging`, without changing the checkout.
+
+1. **DNS.** Create the `A` records of `plantaludum.org` and of `www.plantaludum.org`, to the
+   address of the machine. Keep the mail records of the domain. Wait until both resolve:
+
+   ```sh
+   dig +short plantaludum.org www.plantaludum.org
+   ```
+
+2. **`web.env`.** Create it from the example, then set `SESSION_SECRET`
+   ([Configuration](configuration.md#webenv)):
+
+   ```sh
+   cd /opt/plantaludum/api
+   git fetch origin
+   git show origin/staging:deploy/env/web.env.example > /etc/plantaludum/web.env
+   chmod 600 /etc/plantaludum/web.env
+   openssl rand -base64 32
+   ```
+
+3. **`stack.env`.** Add the two names and an image of the web app that is published
+   ([step 5](#5-the-images) says how to find one):
+
+   ```sh
+   WEB_HOSTNAME=plantaludum.org
+   WEB_REDIRECT_HOSTNAME=www.plantaludum.org
+   WEB_IMAGE=ghcr.io/plantaludum/web:<commit of web>
+   ```
+
+4. **The client of the realm.** A realm imported after the client was added to the file has the
+   client `plantaludum-web` with development addresses; an older realm does not have it. In the
+   console (`ssh -L 8090:localhost:8090 root@<machine>`, then <http://localhost:8090/admin/>):
+   - if *Clients* lists `plantaludum-web`, do point 4 of [step 7](#7-realm-settings), without
+     its `deploy/stack.sh up -d`;
+   - if not, create it:
+     [Keycloak realm, existing production server](../keycloak-realm.md#existing-production-server).
+
+   Either way, write its secret in `KEYCLOAK_CLIENT_SECRET` of `/etc/plantaludum/web.env`.
+5. **The deployment key of the web app**, on the machine and on GitHub:
+   [Deployment key of the web app](configuration.md#deployment-key-of-the-web-app). Take the two
+   files from `staging`:
+
+   ```sh
+   git show origin/staging:deploy/remote/sudoers.example > /tmp/plantaludum-sudoers
+   git show origin/staging:deploy/remote/entry-web.sh > /tmp/plantaludum-deploy-web
+   visudo -cf /tmp/plantaludum-sudoers
+   install -m 440 -o root -g root /tmp/plantaludum-sudoers /etc/sudoers.d/plantaludum-deploy
+   install -m 755 -o root -g root /tmp/plantaludum-deploy-web /usr/local/sbin/plantaludum-deploy-web
+   git clone --bare https://github.com/plantaludum/web.git /opt/plantaludum/web.git
+   ```
+
+   The older scripts ignore the new file, the new values and the second key: until the
+   promotion, the stack runs as before.
+6. **Promote** ([Branches and promotion](branching.md#promote)). The deployment starts the web
+   app with the image of point 3, and the proxy obtains the two certificates.
+7. **Check.** Run the smoke test with the five names ([step 11](#11-final-checks)), sign in and
+   sign out at `https://plantaludum.org`, then start the *Deploy* workflow of the `web`
+   repository once ([Deploy the web app](deploy-and-rollback.md#deploy-the-web-app)).
+
+To go back: a [rollback](deploy-and-rollback.md#roll-back) of the API to a commit that predates
+the web app runs a Compose file without the `web` service. The web app stops and its two names
+answer nothing; the API, Keycloak and Grafana are as before. What this page added to the machine
+stays, unused.
+
 ## Afterwards
 
 | To | See |
 | --- | --- |
 | Deploy another version | [Branches and promotion](branching.md#promote) |
+| Deploy another version of the web app, or put a previous one back | [Deploy the web app](deploy-and-rollback.md#deploy-the-web-app) |
 | Follow a deployment, or go back to a previous version | [Deploy and roll back](deploy-and-rollback.md) |
 | Change a value of `/etc/plantaludum` | [Configuration, apply a change](configuration.md#apply-a-change) |
 | React to an alert | [Observability, what to do](observability.md#what-to-do) |

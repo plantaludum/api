@@ -1,5 +1,10 @@
-# /home/deploy/.ssh/authorized_keys: one line, the public key of the deployment with its
-# restrictions. `restrict` refuses a terminal, every forwarding and the user rc file.
-# `command` replaces whatever the holder of the key asks for, a file transfer included, by the
-# entry script. See docs/deployment/configuration.md.
+# /home/deploy/.ssh/authorized_keys: one line per deployment key, with its restrictions.
+# `restrict` refuses a terminal, every forwarding and the user rc file. `command` replaces
+# whatever the holder of the key asks for, a file transfer included, by one entry script. Each
+# key reaches its own script, so neither repository can deploy the service of the other.
+# See docs/deployment/configuration.md.
+
+# Key of the `api` repository: deploys and rolls back the API and Keycloak.
 restrict,command="sudo -n /usr/local/sbin/plantaludum-deploy" ssh-ed25519 <public key> plantaludum-deploy
+# Key of the `web` repository: deploys the web app.
+restrict,command="sudo -n /usr/local/sbin/plantaludum-deploy-web" ssh-ed25519 <public key> plantaludum-deploy-web

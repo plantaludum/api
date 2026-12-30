@@ -16,6 +16,7 @@ that is empty.
 | `postgres.env` | Passwords of PostgreSQL | Yes |
 | `api.env` | Secrets of the API | Yes |
 | `keycloak.env` | First administrator of Keycloak | Yes |
+| `web.env` | Secrets of the web app | Yes |
 | `grafana.env` | Administrator of Grafana, address of the alerts | Yes |
 | `mail.env` | Optional mail relay | Yes, when filled |
 | `backup.env` | Backup repository and its password | Yes |
@@ -40,11 +41,14 @@ Generate each password with `openssl rand -hex 32`.
 | Variable | Required | Read by | Meaning |
 | --- | --- | --- | --- |
 | `API_HOSTNAME` | Yes | `proxy` | Public name of the API |
-| `AUTH_HOSTNAME` | Yes | `proxy`, `keycloak`, `api` | Public name of Keycloak. It is also the issuer of the tokens the API accepts |
+| `AUTH_HOSTNAME` | Yes | `proxy`, `keycloak`, `api`, `web` | Public name of Keycloak. It is also the issuer of the tokens the API accepts, and the address the web app signs in with |
 | `GRAFANA_HOSTNAME` | Yes | `proxy`, `grafana` | Public name of Grafana |
+| `WEB_HOSTNAME` | Yes | `proxy`, `web` | Public name of the web app, `plantaludum.org`. The web app builds its own addresses from it, and the return addresses of its client in the realm hold it ([Keycloak realm](../keycloak-realm.md#client-of-the-web-app-in-production)) |
+| `WEB_REDIRECT_HOSTNAME` | Yes | `proxy` | Name that only redirects to `WEB_HOSTNAME`, `www.plantaludum.org`. The web app never sees it |
 | `ACME_EMAIL` | Yes | `proxy` | Address the certificate authority writes to |
 | `API_IMAGE` | Yes | `api`, `migrate`, `tools` | Image of the API, `ghcr.io/plantaludum/api:<commit>`. A deployment writes the tag |
 | `KEYCLOAK_IMAGE` | Yes | `keycloak` | Image of Keycloak, `ghcr.io/plantaludum/keycloak:<commit>`. A deployment writes the tag |
+| `WEB_IMAGE` | Yes | `web` | Image of the web app, `ghcr.io/plantaludum/web:<commit>`, where the commit is one of the `web` repository. Only a [deployment of the web app](deploy-and-rollback.md#deploy-the-web-app) writes the tag: a deployment or a rollback of the API keeps it |
 | `DATA_DIR` | Yes | `tools` | Folder of the machine with the files to import, seen at `/data` |
 | `MAIL_HOSTNAME` | Yes | `mail` | Name the mail service announces ([Outgoing mail](mail.md)) |
 | `MAIL_DOMAIN` | No, `plantaludum.org` | `mail`, `grafana` | Domain of the sender `no-reply@<domain>` |
@@ -100,6 +104,19 @@ database, the addresses of Keycloak, and the export of logs and metrics.
 The settings of the realm are not in a file: they live in the database of Keycloak
 ([Keycloak realm](../keycloak-realm.md#production)).
 
+## `web.env`
+
+Both values are required: Compose stops with the name of the one that is empty.
+
+| Variable | Required | Read by | Meaning |
+| --- | --- | --- | --- |
+| `KEYCLOAK_CLIENT_SECRET` | Yes | `web` | Secret of the client `plantaludum-web` of the realm. Keycloak generates it; read it in the console ([Keycloak realm](../keycloak-realm.md#client-of-the-web-app-in-production)). With a wrong value the web app serves guests and nobody can sign in |
+| `SESSION_SECRET` | Yes | `web` | Key that encrypts the tokens in the session file and seals the cookies of a sign-in: at least 32 random bytes in base64. Make one with `openssl rand -base64 32`. The web app refuses to start with a shorter value. A new value signs every user out |
+
+The Compose file sets the rest itself: the public address of the web app, the address of the
+API inside the stack, the address of the realm, and the header the web app reads the address of
+a visitor from ([Architecture](architecture.md#the-web-app)).
+
 ## `grafana.env`
 
 | Variable | Required | Read by | Meaning |
@@ -129,6 +146,9 @@ See [Backups](backups.md).
 A push to `main` deploys from a runner of GitHub, over SSH
 ([Deploy and roll back](deploy-and-rollback.md)). This needs an account and a key on the
 machine, and a few values on GitHub. Nothing of it is in `/etc/plantaludum`.
+
+The web app is deployed the same way from the `web` repository, with a key of its own:
+[Deployment key of the web app](#deployment-key-of-the-web-app).
 
 ### On the machine
 
@@ -221,6 +241,87 @@ Renew it when it may have leaked, and when a person who could read it leaves.
 
 If the machine was reinstalled, its host key changed: replace `DEPLOY_KNOWN_HOSTS` too.
 
+## Deployment key of the web app
+
+A maintainer deploys the web app with a manual workflow of the `web` repository
+([Deploy the web app](deploy-and-rollback.md#deploy-the-web-app)). That repository has its own
+key, which reaches its own entry script.
+
+### On the machine
+
+| What | Where | Role |
+| --- | --- | --- |
+| The public key | A second line of `/home/deploy/.ssh/authorized_keys` | As the second line of [`authorized_keys.example`](../../deploy/remote/authorized_keys.example): the same restrictions, and `command=` names the entry script of the web app |
+| The sudo rule | A second line of `/etc/sudoers.d/plantaludum-deploy` | As [`sudoers.example`](../../deploy/remote/sudoers.example). `deploy` may run the entry script of the web app as `root`, without an argument |
+| The entry script | `/usr/local/sbin/plantaludum-deploy-web` | A copy of [`entry-web.sh`](../../deploy/remote/entry-web.sh), owned by `root`. It accepts `deploy-web <commit>` for a commit of `main` of the `web` repository, and refuses the rest without executing it |
+| The mirror of `web` | `/opt/plantaludum/web.git` | A bare clone of the public `web` repository. The entry script updates it and checks there that `main` holds the commit, so the machine does not trust the workflow for it. The repository is public: the fetch needs no account |
+
+Each key reaches one script. So the key of `web` can put a commit of `main` of `web` into
+service, and nothing more: it cannot deploy or roll back the API, open a shell, read a file or
+forward a port. The key of `api` cannot deploy the web app. A leak of the secret of one
+repository does not touch the service of the other.
+
+Both scripts take the same lock: a deployment of the web app waits for a deployment of the API
+that runs, and the reverse.
+
+Create the key on your computer:
+
+```sh
+ssh-keygen -t ed25519 -N "" -C plantaludum-deploy-web -f plantaludum-deploy-web
+```
+
+On the machine, as `root`, from `/opt/plantaludum/api` on a commit that holds
+`deploy/remote/entry-web.sh`:
+
+```sh
+git clone --bare https://github.com/plantaludum/web.git /opt/plantaludum/web.git
+visudo -cf deploy/remote/sudoers.example
+install -m 440 -o root -g root deploy/remote/sudoers.example /etc/sudoers.d/plantaludum-deploy
+install -m 755 -o root -g root deploy/remote/entry-web.sh /usr/local/sbin/plantaludum-deploy-web
+```
+
+Then add a second line to `/home/deploy/.ssh/authorized_keys`, with the content of
+`plantaludum-deploy-web.pub` after the options:
+
+```
+restrict,command="sudo -n /usr/local/sbin/plantaludum-deploy-web" ssh-ed25519 AAAA… plantaludum-deploy-web
+```
+
+Check from your computer that the key runs nothing else. Each command must answer `Refused:`
+and end with the status 2. The last two are the requests of the other key:
+
+```sh
+ssh -i plantaludum-deploy-web deploy@<machine>
+ssh -i plantaludum-deploy-web deploy@<machine> sh
+ssh -i plantaludum-deploy-web deploy@<machine> 'deploy-web $(id)'
+ssh -i plantaludum-deploy-web deploy@<machine> "deploy $(git rev-parse origin/main)"
+ssh -i plantaludum-deploy-web deploy@<machine> "rollback $(git rev-parse origin/main) 0 after-api"
+```
+
+The entry script is a copy: install it again when a release changes
+`deploy/remote/entry-web.sh`.
+
+### On GitHub, in the `web` repository
+
+In the settings of the `web` repository, create the environment `production` and restrict it to
+`main`, as [above](#on-github). Its values:
+
+| Name | Kind | Content |
+| --- | --- | --- |
+| `DEPLOY_SSH_KEY` | Secret | The private key, the whole file `plantaludum-deploy-web` |
+| `DEPLOY_KNOWN_HOSTS` | Secret | The host key of the machine, as a `known_hosts` line: the same line as in the `api` repository |
+| `DEPLOY_HOST` | Variable | The name or the address of the machine, as written in `DEPLOY_KNOWN_HOSTS` |
+| `DEPLOY_USER` | Variable | `deploy` |
+| `WEB_URL` | Variable | The public address of the web app, `https://plantaludum.org`. The workflow reads `/version` there at the end |
+
+`deploy.yml` of the `web` repository is the only workflow that names the environment. The page
+`docs/delivery/deployment.md` of that repository describes it.
+
+Then delete the private key from your computer. Renew this key as
+[the key of the API](#renew-the-key): replace its line on the machine and the secret of the
+`web` repository, then start the deployment workflow of `web` once with the commit that is in
+service.
+
 ## Keep a copy
 
 A backup holds the databases only. Keep outside the machine, in a password manager:
@@ -228,7 +329,8 @@ A backup holds the databases only. Keep outside the machine, in a password manag
 - `RESTIC_REPOSITORY`, `RESTIC_PASSWORD` and the SSH key of `backup-ssh/`. **Without the
   password, no backup can be read.**
 - The other files of `/etc/plantaludum`. They can be written again, but the passwords of
-  `postgres.env` must then be changed in the restored databases.
+  `postgres.env` must then be changed in the restored databases, and a new `SESSION_SECRET` in
+  `web.env` signs every user of the web app out.
 - The DKIM key of `dkim/`. A new key works as soon as its DNS record is published.
 
 ## Apply a change
@@ -243,7 +345,8 @@ Compose recreates only the services whose configuration changed.
 
 Another version is not deployed this way: a [promotion](branching.md#promote) deploys it, and
 the [rollback workflow](deploy-and-rollback.md#roll-back) goes back to a previous one. Both
-write `API_IMAGE` and `KEYCLOAK_IMAGE` in `stack.env` themselves.
+write `API_IMAGE` and `KEYCLOAK_IMAGE` in `stack.env` themselves. The
+[deployment of the web app](deploy-and-rollback.md#deploy-the-web-app) writes `WEB_IMAGE`.
 
 The manual way remains for a commit that predates the deployment script, and for a machine
 without automatic deployments:

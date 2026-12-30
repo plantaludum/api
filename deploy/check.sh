@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Validates the files of the production stack without starting it: the scripts, the entry
-# script of the deployment key, the Compose file, the configuration of the proxy and of the
+# scripts of the deployment keys, the Compose file, the configuration of the proxy and of the
 # observability services. The continuous
 # integration runs it on each push (docs/deployment/continuous-integration.md).
 #
@@ -38,7 +38,7 @@ collector_image="$(image_of otel/opentelemetry-collector:)"
 
 scripts=(
   deploy/stack.sh deploy/check.sh deploy/api/entrypoint.sh
-  deploy/deploy.sh deploy/remote/entry.sh deploy/remote/entry-test.sh
+  deploy/deploy.sh deploy/remote/entry.sh deploy/remote/entry-web.sh deploy/remote/entry-test.sh
   deploy/postgres/init/01-roles-and-databases.sh
   deploy/backup/backup.sh deploy/backup/restore.sh deploy/backup/restore-test.sh
   deploy/local/stack.sh deploy/local/init-env.sh deploy/local/smoke-test.sh
@@ -46,7 +46,7 @@ scripts=(
 step "shellcheck on the scripts" \
   docker run --rm --volume "$root:/mnt:ro" koalaman/shellcheck:v0.11.0 "${scripts[@]}"
 
-step "the deployment entry script accepts and refuses what it must" "$here/remote/entry-test.sh"
+step "the deployment entry scripts accept and refuse what they must" "$here/remote/entry-test.sh"
 
 # The example files with a value in each empty key: what an operator has after filling them.
 mkdir "$work/env"
@@ -70,10 +70,23 @@ refuses_empty_examples() {
 }
 step "the Compose file refuses the example files left empty" refuses_empty_examples
 
+# The secrets of the web app are the only missing values here, so the refusal is theirs.
+refuses_empty_web_secrets() {
+  mkdir -p "$work/no-web"
+  cp "$work"/env/*.env "$work/no-web/"
+  cp "$here/env/web.env.example" "$work/no-web/web.env"
+  env PLANTALUDUM_ENV_DIR="$work/no-web" "$here/stack.sh" config --quiet 2>"$work/refusal"
+  local status=$?
+  cat "$work/refusal"
+  [[ "$status" -ne 0 ]] && grep -q 'in web.env' "$work/refusal"
+}
+step "the Compose file refuses the secrets of the web app left empty" refuses_empty_web_secrets
+
 caddy() {
   docker run --rm --volume "$here/proxy/Caddyfile:/etc/caddy/Caddyfile:ro" \
     --env API_HOSTNAME=api.example.org --env AUTH_HOSTNAME=auth.example.org \
-    --env GRAFANA_HOSTNAME=grafana.example.org --env ACME_EMAIL=operator@example.org \
+    --env GRAFANA_HOSTNAME=grafana.example.org --env WEB_HOSTNAME=example.org \
+    --env WEB_REDIRECT_HOSTNAME=www.example.org --env ACME_EMAIL=operator@example.org \
     --env CADDY_GLOBAL_OPTIONS="${1:-}" "$caddy_image" \
     caddy validate --config /etc/caddy/Caddyfile
 }

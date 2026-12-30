@@ -5,7 +5,8 @@
 #   deploy/local/smoke-test.sh
 #       The local variant: starts it, then checks it under the *.localhost names.
 #
-#   deploy/local/smoke-test.sh api.plantaludum.org auth.plantaludum.org grafana.plantaludum.org
+#   deploy/local/smoke-test.sh api.plantaludum.org auth.plantaludum.org grafana.plantaludum.org \
+#     plantaludum.org www.plantaludum.org
 #       A real deployment: checks the stack of deploy/stack.sh under these names, without
 #       starting anything.
 #
@@ -28,15 +29,19 @@ if [[ $# -eq 0 ]]; then
   api_name=api.localhost
   auth_name=auth.localhost
   grafana_name=grafana.localhost
+  web_name=web.localhost
+  web_redirect_name=www.web.localhost
   local_variant=yes
-elif [[ $# -eq 3 ]]; then
+elif [[ $# -eq 5 ]]; then
   stack="${STACK:-$here/../stack.sh}"
   api_name="$1"
   auth_name="$2"
   grafana_name="$3"
+  web_name="$4"
+  web_redirect_name="$5"
   local_variant=no
 else
-  echo "Usage: $0 [<api name> <authentication name> <Grafana name>]" >&2
+  echo "Usage: $0 [<api name> <authentication name> <Grafana name> <web app name> <redirected web app name>]" >&2
   exit 2
 fi
 
@@ -113,20 +118,53 @@ status() {
   curl "${curl_options[@]}" --output /dev/null --write-out '%{http_code}' "$@" "$address" || true
 }
 
+# redirection <address> [curl option...]: where the answer redirects to, empty without a redirect.
+redirection() {
+  local address="$1"
+  shift
+  curl "${curl_options[@]}" --output /dev/null --write-out '%{redirect_url}' "$@" "$address" || true
+}
+
 for _ in $(seq 1 90); do
   [[ "$(status "https://$api_name/api/v1/status")" == 204 ]] && break
   sleep 4
+done
+for _ in $(seq 1 30); do
+  [[ "$(status "https://$web_name/version")" == 200 ]] && break
+  sleep 2
 done
 
 echo
 echo "== Public routes"
 check "the status route answers over HTTPS with a valid certificate" 204 "$(status "https://$api_name/api/v1/status")"
 check "HTTP is redirected" 308 "$(status "http://$api_name/api/v1/status")"
-redirect="$(curl "${curl_options[@]}" --output /dev/null --write-out '%{redirect_url}' "http://$api_name/api/v1/status" || true)"
-check "the redirection goes to HTTPS" "https://$api_name/api/v1/status" "$redirect"
+check "the redirection goes to HTTPS" "https://$api_name/api/v1/status" "$(redirection "http://$api_name/api/v1/status")"
 check "the information route answers" 200 "$(status "https://$api_name/actuator/info")"
 check "the realm is published" 200 "$(status "https://$auth_name/realms/plantaludum/.well-known/openid-configuration")"
 check "Grafana answers" 200 "$(status "https://$grafana_name/api/health")"
+
+echo
+echo "== Web app"
+# language_of <address>: the language the page declares, empty when it declares none. The page
+# is joined into one line first: the app writes each attribute of <html> on a line of its own.
+language_of() {
+  curl "${curl_options[@]}" "$1" | tr '\n' ' ' | sed -n 's/.*<html[^>]* lang="\([^"]*\)".*/\1/p'
+}
+check "the home page answers in English" 200 "$(status "https://$web_name/en")"
+check "the home page in English declares its language" en "$(language_of "https://$web_name/en")"
+check "the home page answers in French" 200 "$(status "https://$web_name/fr")"
+check "the home page in French declares its language" fr "$(language_of "https://$web_name/fr")"
+build="$(curl "${curl_options[@]}" "https://$web_name/version" | sed -n 's/.*"commit" *: *"\([^"]*\)".*/\1/p')"
+if [[ -n "$build" ]]; then pass "the web app announces its build ($build)"; else fail "the web app announces its build"; fi
+check "HTTP is redirected on the name of the web app" 308 "$(status "http://$web_name/fr")"
+check "the redirection goes to HTTPS" "https://$web_name/fr" "$(redirection "http://$web_name/fr")"
+check "the redirected name answers with a permanent redirect" 301 "$(status "https://$web_redirect_name/fr?x=1")"
+check "the redirected name keeps the path and the query" "https://$web_name/fr?x=1" \
+  "$(redirection "https://$web_redirect_name/fr?x=1")"
+check "HTTP is redirected on the redirected name" 308 "$(status "http://$web_redirect_name/fr")"
+sign_in="$(redirection "https://$web_name/auth/sign-in")"
+check "the sign-in leads to the authentication server of the stack" \
+  "https://$auth_name/realms/plantaludum/protocol/openid-connect/auth" "${sign_in%%\?*}"
 
 echo
 echo "== Routes that must stay private"
