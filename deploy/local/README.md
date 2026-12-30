@@ -27,9 +27,9 @@ Everything else is the production file. The override is
 
 - Docker with 8 GB of memory.
 - Ports 80, 443, 8090 and 8025 free.
-- A GitHub token that reads packages, in `GITHUB_TOKEN`: the build of the API image downloads the
-  GBIF client from GitHub Packages. It is the token of your `~/.m2/settings.xml`
-  ([README](../../README.md#run-locally)).
+- A GitHub token that reads packages, in `GITHUB_TOKEN`. Both images download a package from GitHub
+  Packages: the GBIF client for the API image, the components of the login theme for the Keycloak
+  image. It is the token of your `~/.m2/settings.xml` ([README](../../README.md#run-locally)).
 
 Run every command from the root of the repository.
 
@@ -112,7 +112,8 @@ the rehearsal needs a registry on your computer, and images named by a commit.
    docker build --secret id=github_token,env=GITHUB_TOKEN \
      --build-arg VERSION="${commit::7}" --build-arg COMMIT="$commit" \
      --tag "localhost:5001/plantaludum/api:$commit" .
-   docker build --tag "localhost:5001/plantaludum/keycloak:$commit" deploy/keycloak
+   docker build --secret id=github_token,env=GITHUB_TOKEN \
+     --tag "localhost:5001/plantaludum/keycloak:$commit" deploy/keycloak
    docker push "localhost:5001/plantaludum/api:$commit"
    docker push "localhost:5001/plantaludum/keycloak:$commit"
    ```

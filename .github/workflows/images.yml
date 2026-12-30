@@ -69,8 +69,13 @@ jobs:
             --push .
 
       - name: Build and push the Keycloak image
+        env:
+          # The build downloads the components of the theme from GitHub Packages. The package
+          # `ui` must grant read access to this repository.
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           docker buildx build --platform "$PLATFORM" \
+            --secret id=github_token,env=GITHUB_TOKEN \
             --tag "$KEYCLOAK_IMAGE:$GITHUB_SHA" \
             --push deploy/keycloak
 

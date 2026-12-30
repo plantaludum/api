@@ -3,7 +3,7 @@
 # Keycloak for production: the version of the local stack, with the Plantaludum pages and a
 # configuration built ahead of time. See docs/deployment/architecture.md.
 #
-#   docker build deploy/keycloak
+#   docker build --secret id=github_token,env=GITHUB_TOKEN deploy/keycloak
 
 ARG KEYCLOAK_VERSION=26.0.1
 
@@ -21,7 +21,11 @@ RUN git init --quiet . \
     && git remote add origin "$THEME_REPOSITORY" \
     && git fetch --quiet --depth 1 origin "$THEME_COMMIT" \
     && git checkout --quiet FETCH_HEAD
-RUN npm ci && npm run build-keycloak-theme
+# The theme takes its components from GitHub Packages, which asks for a token even for a public
+# package. The token is a secret mount, so it is in no layer and not in the build history. Only
+# the installation receives it: the build of the theme runs without it.
+RUN --mount=type=secret,id=github_token,env=GITHUB_PACKAGES_TOKEN,required=true npm ci
+RUN npm run build-keycloak-theme
 
 FROM quay.io/keycloak/keycloak:${KEYCLOAK_VERSION} AS builder
 # Build options: `kc.sh build` records them, and `start --optimized` does not read them again.

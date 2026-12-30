@@ -16,6 +16,8 @@ services:
   keycloak:
     build:
       context: ./keycloak
+      secrets:
+        - github_token
 
   # Catches every message the mail service relays. Its page, on the loopback interface, shows
   # them: http://localhost:8025

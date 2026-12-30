@@ -150,9 +150,11 @@ menu to every page, and Keycloak keeps the choice in a cookie for the following 
 
 ### Installing a theme file
 
-The theme is one file, built from the `keycloak-theme` repository with
-`npm run build-keycloak-theme`. The build writes two files to `dist_keycloak/`. The one for
-Keycloak 26 is `keycloak-theme-for-kc-all-other-versions.jar`.
+The theme is one file, built from the `keycloak-theme` repository with `npm ci`, then
+`npm run build-keycloak-theme`. `npm ci` needs a GitHub token that reads packages, in
+`GITHUB_PACKAGES_TOKEN`: the README of that repository says how to get it. The build writes two
+files to `dist_keycloak/`. The one for Keycloak 26 is
+`keycloak-theme-for-kc-all-other-versions.jar`.
 
 1. Copy that file to `/opt/keycloak/providers/` of the server under the name
    `keycloak-plantaludum-theme.jar`, in place of the previous one. In development this folder is

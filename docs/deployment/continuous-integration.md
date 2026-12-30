@@ -358,8 +358,15 @@ Maven package. The workflow uses the token that GitHub creates for each run and 
 it. The workflow limits this token to reading the repository and the packages, so there is no secret
 to create, store or renew.
 
-The package needs no access grant for the `api` repository. A Maven package on GitHub inherits the
-visibility and the permissions of its repository, and `gbif-api-kotlin-sdk` is public.
+The GBIF client needs no access grant for the `api` repository. A Maven package on GitHub inherits
+the visibility and the permissions of its repository, and `gbif-api-kotlin-sdk` is public.
+
+The build of the Keycloak image also downloads a package: the login theme takes its components from
+`@plantaludum/ui`. An npm package has its own permissions, so this one needs a grant, given once: in
+the settings of the package `ui` of the organization, *Manage Actions access* → *Add repository* →
+`api`, with the role *Read*. Without it, `images.yml` fails at the installation of the theme with
+the status 403, and no commit of `staging` can be promoted. A build on your machine does not show
+the problem, because it uses your own token.
 
 The code of a pull request from a fork receives nothing more than such a read-only token. Keep it
 that way:
@@ -373,7 +380,8 @@ that way:
 - Keep the deployment key and the GitHub token apart: `deploy.yml` and `rollback.yml` hold the
   key and no token, `release.yml` and `sdk-publish.yml` hold a token and never the key.
 - Reference no secret other than `GITHUB_TOKEN` in this workflow. The `deployment` job passes it
-  to the image build as a secret mount, so it is in no layer of the image.
+  to the image build as a secret mount, so it is in no layer of the image. `images.yml` does the
+  same for the two images it publishes.
 - Pass the values of the event to a script through `env:`, never with `${{ }}` inside `run:`. A
   branch name is text chosen by its author, and it would run as code.
 - Pin each action to a commit SHA, with its version in a comment.
