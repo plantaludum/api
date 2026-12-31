@@ -36,7 +36,6 @@ import org.plantaludum.base.quiz.domain.UserRegisteredQuiz
 import org.plantaludum.base.taxon.application.port.`in`.ClassificationDtoOut
 import org.plantaludum.base.taxon.application.port.`in`.GetTaxaWithIdsQuery
 import org.plantaludum.base.taxon.application.port.`in`.GetTaxonWithIdQuery
-import org.plantaludum.base.taxon.application.port.`in`.RegisterTaxonCommand
 import org.plantaludum.base.taxon.application.port.`in`.TaxaRetrievedEvent
 import org.plantaludum.base.taxon.application.port.`in`.TaxonApi
 import org.plantaludum.base.taxon.application.port.`in`.TaxonDtoOut
@@ -66,7 +65,6 @@ private class DetailTaxonApi(private val known: Set<Long>, private val failing: 
     if (failing) Either.Left(ApplicationError.Unexpected(message = "taxon down"))
     else Either.Right(TaxaRetrievedEvent(query.taxonIds.filter { it.toLong() in known }.associateWith { taxon(it.toLong()) }))
   override suspend fun getTaxonWithId(query: GetTaxonWithIdQuery) = TODO()
-  override suspend fun registerTaxon(command: RegisterTaxonCommand) = TODO()
   override suspend fun getTaxaByCanonicalNames(query: org.plantaludum.base.taxon.application.port.`in`.GetTaxaByCanonicalNamesQuery) = TODO()
   override suspend fun resolveObservationTaxa(query: org.plantaludum.base.taxon.application.port.`in`.ResolveObservationTaxaQuery) = TODO()
 }

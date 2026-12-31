@@ -106,17 +106,17 @@ Three layers:
     @DeleteMapping("/api/user/{id}")
     fun deleteUser(@PathVariable id: String) { ... }
     ```
-  - **From any other module** (e.g. `taxon`): the annotations above can't be
+  - **From any other module** (e.g. `observation`): the annotations above can't be
     used directly — `user`'s implementation module can't be depended on
     across module boundaries, only `user-api`. Depend on `user-api` and use
     [`HasRole`](../user-api/src/main/kotlin/org/plantaludum/base/user/application/port/in/HasRole.kt)'s
     raw SpEL constants with `@PreAuthorize` directly:
     ```kotlin
+    @PostMapping(V1ObservationPaths.INGEST_OBSERVATIONS)
     @PreAuthorize(HasRole.ADMIN)
-    @PostMapping(V1TaxonPaths.REGISTER_TAXON)
-    suspend fun register(@RequestBody dto: TaxonDtoIn): ResponseEntity<*> { ... }
+    suspend fun ingest(@PathVariable taxonId: String, ...): ResponseEntity<*> { ... }
     ```
-    (see `taxon/adapter/in/web/api/v1/TaxonController.kt` for the real
+    (see `observation/adapter/in/web/api/v1/ObservationController.kt` for the real
     usage). `HasRole` has no Spring dependency itself — it's plain string
     constants — so it can live in `user-api` even though `user-api`'s
     ArchUnit rules ban Spring dependencies entirely; only the `@AdminOnly`-style
@@ -412,6 +412,9 @@ and the reverse.
 |---|---|---|
 | `GET /api/v1/taxons/search?q=&page=&size=&excludeTaxonIds=&includePreview=` | authenticated, no specific role | `200 TaxonSearchPageDtoOut`; `400` invalid search; `401` without a token |
 | `GET /api/v1/observations/taxa/previews?taxonIds=` | authenticated, no specific role | `200 List<TaxonPreviewDtoOut>`; `400` no id or more than 20; `401` without a token |
+
+No route adds or changes a taxon: the referential is written by `./ingest coldp` only, and
+`POST /api/v1/taxons` answers `404`.
 
 Neither route has a `@PreAuthorize` or a `permitAll` line: the `/api/**`
 `.authenticated()` rule of `SecurityConfig` answers `401` to an anonymous call. The

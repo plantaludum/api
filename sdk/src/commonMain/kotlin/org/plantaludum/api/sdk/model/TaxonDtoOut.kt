@@ -30,7 +30,7 @@ import kotlinx.serialization.descriptors.*
 import kotlinx.serialization.encoding.*
 
 /**
- * A registered taxon.
+ * A taxon of the Catalogue of Life referential.
  *
  * @param id Catalogue of Life id of the taxon.
  * @param scientificName Canonical scientific name.

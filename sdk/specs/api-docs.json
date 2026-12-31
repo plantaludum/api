@@ -17,7 +17,7 @@
     },
     {
       "name": "taxa",
-      "description": "Register, read and search taxa of the Catalogue of Life referential."
+      "description": "Read and search taxa of the Catalogue of Life referential."
     },
     {
       "name": "Status",
@@ -328,48 +328,6 @@
           },
           "500": {
             "description": "The visibility of the quiz could not be decided (for example, friends could not be resolved).",
-            "content": {
-              "*/*": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApplicationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/taxons": {
-      "post": {
-        "tags": [
-          "taxa"
-        ],
-        "summary": "Register a taxon",
-        "description": "Registers one taxon of the Catalogue of Life outside of the referential ingestion. The rank is stored in lowercase. Admin only.",
-        "operationId": "registerTaxon",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/TaxonDtoIn"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "The registered taxon.",
-            "content": {
-              "*/*": {
-                "schema": {
-                  "$ref": "#/components/schemas/RegisterTaxonResponse"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "A taxon with this id already exists.",
             "content": {
               "*/*": {
                 "schema": {
@@ -2727,115 +2685,6 @@
           "scientificName"
         ]
       },
-      "ClassificationDtoIn": {
-        "type": "object",
-        "description": "The Linnaean classification of a taxon to register; each rank is null when unknown.",
-        "properties": {
-          "kingdom": {
-            "type": "string",
-            "example": "Plantae"
-          },
-          "phylum": {
-            "type": "string"
-          },
-          "clazz": {
-            "type": "string",
-            "description": "The taxonomic class"
-          },
-          "order": {
-            "type": "string"
-          },
-          "family": {
-            "type": "string",
-            "example": "Asteraceae"
-          },
-          "genus": {
-            "type": "string",
-            "example": "Bellis"
-          }
-        }
-      },
-      "ScientificNameDtoIn": {
-        "type": "object",
-        "description": "A taxon's scientific name in its various forms.",
-        "properties": {
-          "full": {
-            "type": "string",
-            "description": "Full scientific name including authorship.",
-            "example": "Bellis perennis L."
-          },
-          "canonical": {
-            "type": "string",
-            "description": "Canonical name without authorship.",
-            "example": "Bellis perennis"
-          },
-          "authorship": {
-            "type": "string",
-            "description": "Naming authorship, when known.",
-            "example": "L."
-          }
-        },
-        "required": [
-          "canonical",
-          "full"
-        ]
-      },
-      "TaxonDtoIn": {
-        "type": "object",
-        "description": "Request body to register a taxon of the Catalogue of Life.",
-        "properties": {
-          "id": {
-            "type": "string",
-            "description": "Catalogue of Life id of the taxon.",
-            "example": "3W7ZK"
-          },
-          "scientificName": {
-            "$ref": "#/components/schemas/ScientificNameDtoIn"
-          },
-          "rank": {
-            "type": "string",
-            "description": "Catalogue of Life rank. Stored in lowercase; the taxon search only returns species.",
-            "example": "species"
-          },
-          "parentId": {
-            "type": "string",
-            "description": "Catalogue of Life id of the closest accepted parent, when registered.",
-            "example": "3W7Z4"
-          },
-          "classification": {
-            "$ref": "#/components/schemas/ClassificationDtoIn",
-            "description": "Linnaean classification names; a rank of the six is completed with the taxon's own name."
-          },
-          "vernacularName": {
-            "type": "string",
-            "description": "French vernacular name, stored as the taxon's preferred French name. Registration never looks a name up.",
-            "example": "Coquelicot"
-          }
-        },
-        "required": [
-          "id",
-          "rank",
-          "scientificName"
-        ]
-      },
-      "RegisterTaxonResponse": {
-        "type": "object",
-        "description": "Result of registering a taxon.",
-        "properties": {
-          "id": {
-            "type": "string",
-            "description": "Catalogue of Life id of the registered taxon.",
-            "example": "3W7ZK"
-          },
-          "taxonDto": {
-            "$ref": "#/components/schemas/TaxonDtoIn"
-          }
-        },
-        "required": [
-          "id",
-          "taxonDto"
-        ]
-      },
       "CreateQuizDtoIn": {
         "type": "object",
         "description": "Request body to create a user-registered quiz.",
@@ -3623,7 +3472,7 @@
       },
       "TaxonDtoOut": {
         "type": "object",
-        "description": "A registered taxon.",
+        "description": "A taxon of the Catalogue of Life referential.",
         "properties": {
           "id": {
             "type": "string",

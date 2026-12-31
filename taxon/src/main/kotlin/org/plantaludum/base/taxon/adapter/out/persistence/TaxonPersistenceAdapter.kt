@@ -3,14 +3,7 @@ package org.plantaludum.base.taxon.adapter.out.persistence
 import arrow.core.Either
 import arrow.core.raise.either
 import org.plantaludum.base.taxon.TaxonId
-import org.plantaludum.base.taxon.application.port.`in`.ObservationTaxaResolvedEvent
-import org.plantaludum.base.taxon.application.port.`in`.TaxaByCanonicalNameRetrievedEvent
-import org.plantaludum.base.taxon.application.port.`in`.TaxaRetrievedEvent
-import org.plantaludum.base.taxon.application.port.`in`.TaxonDtoIn
-import org.plantaludum.base.taxon.application.port.`in`.TaxonEvent
 import org.plantaludum.base.taxon.application.port.`in`.EnsureColSubspeciesCommand
-import org.plantaludum.base.taxon.application.port.`in`.TaxonRegisteredEvent
-import org.plantaludum.base.taxon.application.port.`in`.TaxonRetrievedEvent
 import org.plantaludum.base.taxon.application.port.out.FindTaxonPort
 import org.plantaludum.base.taxon.application.port.out.TaxonEventPort
 import org.plantaludum.base.taxon.application.port.out.TaxonSearchCriteria
@@ -27,15 +20,12 @@ import org.plantaludum.common.ext.workflowBoundary
 import org.plantaludum.common.persistence.FullTextSearch
 import org.plantaludum.common.types.LanguagePreference
 import org.plantaludum.common.types.ValidationErrors
-import org.plantaludum.common.workflow.ServerError
 import org.plantaludum.common.workflow.WorkflowError
 import org.plantaludum.common.workflow.WorkflowValidationError
-import org.springframework.data.jdbc.core.JdbcAggregateOperations
 import org.springframework.jdbc.core.simple.JdbcClient
 
 internal class TaxonPersistenceAdapter(
     private val taxonRepository: TaxonRepository,
-    private val jdbcAggregateOperations: JdbcAggregateOperations,
     private val jdbcClient: JdbcClient,
 ) : FindTaxonPort, TaxonEventPort {
 
@@ -151,25 +141,6 @@ internal class TaxonPersistenceAdapter(
         }
     }
 
-    @Suppress("UNCHECKED_CAST")
-    override suspend fun <T : TaxonEvent> handle(event: T): Either<WorkflowError, T> = withContextIO {
-        either {
-            when (event) {
-                is TaxonRegisteredEvent -> {
-                    // The id is assigned by the referential, so insert() is explicit: save() would
-                    // take an entity with an id for an existing row and issue an UPDATE.
-                    workflowBoundary { jdbcAggregateOperations.insert(event.taxonDto.toEntity()) }
-                    event.taxonDto.vernacularName?.let { name -> insertPreferredFrenchName(event.taxonId, name) }
-                    event as T
-                }
-                is TaxonRetrievedEvent -> raise(ServerError("TaxonRetrievedEvent is not a persistable event"))
-                is TaxaRetrievedEvent -> raise(ServerError("TaxaRetrievedEvent is not a persistable event"))
-                is TaxaByCanonicalNameRetrievedEvent -> raise(ServerError("TaxaByCanonicalNameRetrievedEvent is not a persistable event"))
-                is ObservationTaxaResolvedEvent -> raise(ServerError("ObservationTaxaResolvedEvent is not a persistable event"))
-            }
-        }
-    }
-
     /** Taxa of [ids] in the order of [ids]; unknown ids are skipped. */
     private suspend fun load(ids: List<String>, language: LanguagePreference): Either<WorkflowError, List<Taxon>> = either {
         if (ids.isEmpty()) return@either emptyList()
@@ -207,16 +178,6 @@ internal class TaxonPersistenceAdapter(
 
     private data class NameRow(val language: String, val name: String, val preferred: Boolean)
 
-    private fun insertPreferredFrenchName(taxonId: String, name: String) {
-        jdbcClient.sql(
-            "INSERT INTO taxon_vernacular_name (taxon_id, language, name, preferred) VALUES (:taxonId, :language, :name, true)"
-        )
-            .param("taxonId", taxonId)
-            .param("language", VernacularName.FRENCH)
-            .param("name", name)
-            .update()
-    }
-
     private fun TaxonEntity.toRegisteredTaxon(names: List<VernacularName>): Either<WorkflowError, Taxon> =
         either<ValidationErrors, Taxon> {
             RegisteredTaxon.of(
@@ -229,22 +190,6 @@ internal class TaxonPersistenceAdapter(
                 vernacularNames = names,
             )
         }.mapLeft { WorkflowValidationError(it) }
-
-    private fun TaxonDtoIn.toEntity(): TaxonEntity = TaxonEntity(
-        id = id,
-        scientificNameFull = scientificName.full,
-        scientificNameCanonical = scientificName.canonical,
-        scientificNameAuthorship = scientificName.authorship,
-        rank = rank,
-        status = Taxon.ACCEPTED,
-        parentId = parentId,
-        kingdom = classification?.kingdom,
-        phylum = classification?.phylum,
-        clazz = classification?.clazz,
-        order = classification?.order,
-        family = classification?.family,
-        genus = classification?.genus,
-    )
 }
 
 /** A search term folded like the searched columns: the whole term and its words. */

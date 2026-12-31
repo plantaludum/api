@@ -6,8 +6,7 @@ import org.plantaludum.common.workflow.WorkflowError
 
 /**
  * Persists a freshly-ingested batch of observations (one GBIF ACL call ->
- * many observations, unlike taxon's single-aggregate `TaxonEventPort`), and
- * returns them with DB-generated ids filled in.
+ * many observations), and returns them with DB-generated ids filled in.
  */
 internal interface ObservationEventPort {
     suspend fun saveAll(observations: List<Observation>): Either<WorkflowError, List<Observation>>

@@ -3,15 +3,7 @@ package org.plantaludum.base.taxon.application.workflows
 import arrow.core.Either
 import arrow.core.raise.either
 import org.plantaludum.base.taxon.TaxonId
-import org.plantaludum.base.taxon.application.port.`in`.ObservationTaxaResolvedEvent
-import org.plantaludum.base.taxon.application.port.`in`.TaxaByCanonicalNameRetrievedEvent
-import org.plantaludum.base.taxon.application.port.`in`.TaxaRetrievedEvent
-import org.plantaludum.base.taxon.application.port.`in`.TaxonEvent
-import org.plantaludum.base.taxon.application.port.`in`.TaxonRegisteredEvent
-import org.plantaludum.base.taxon.application.port.`in`.TaxonRetrievedEvent
 import org.plantaludum.base.taxon.application.port.out.FindTaxonPort
-import org.plantaludum.base.taxon.application.port.out.ObservationIngestionPort
-import org.plantaludum.base.taxon.application.port.out.TaxonEventPort
 import org.plantaludum.base.taxon.application.port.out.TaxonSearchCriteria
 import org.plantaludum.base.taxon.domain.Classification
 import org.plantaludum.base.taxon.domain.Rank
@@ -21,7 +13,6 @@ import org.plantaludum.base.taxon.domain.Taxon
 import org.plantaludum.base.taxon.domain.VernacularName
 import org.plantaludum.common.application.pagination.PagedResult
 import org.plantaludum.common.types.LanguagePreference
-import org.plantaludum.common.workflow.ServerError
 import org.plantaludum.common.workflow.WorkflowError
 
 /** A taxon of rank species with the given id, for workflow tests. */
@@ -80,31 +71,3 @@ internal class FakeFindTaxonPort(
     return Either.Right(PagedResult.of(page, criteria.page, matching.size.toLong()))
   }
 }
-
-internal class FakeTaxonEventPort : TaxonEventPort {
-  val registered = mutableListOf<TaxonRegisteredEvent>()
-
-  override suspend fun <T : TaxonEvent> handle(event: T): Either<WorkflowError, T> = when (event) {
-    is TaxonRegisteredEvent -> {
-      registered += event
-      Either.Right(event)
-    }
-    is TaxonRetrievedEvent -> Either.Left(ServerError("TaxonRetrievedEvent is not a persistable event"))
-    is TaxaRetrievedEvent -> Either.Left(ServerError("TaxaRetrievedEvent is not a persistable event"))
-    is TaxaByCanonicalNameRetrievedEvent -> Either.Left(ServerError("not a persistable event"))
-    is ObservationTaxaResolvedEvent -> Either.Left(ServerError("not a persistable event"))
-  }
-}
-
-internal class FakeObservationIngestionPort(
-  private val result: Either<WorkflowError, Int> = Either.Right(0),
-) : ObservationIngestionPort {
-  var lastCall: String? = null
-    private set
-
-  override suspend fun ingestSampleObservations(taxonId: TaxonId, limit: Int): Either<WorkflowError, Int> {
-    lastCall = taxonId.value
-    return result
-  }
-}
-

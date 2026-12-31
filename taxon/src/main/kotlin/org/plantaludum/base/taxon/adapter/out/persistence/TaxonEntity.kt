@@ -7,8 +7,9 @@ import org.springframework.data.relational.core.mapping.Table
 /**
  * One row of `taxon`. [id] is the Catalogue of Life id, assigned by the referential and never
  * generated. The vernacular names are not part of this entity: a taxon has names in hundreds of
- * languages and the API reads the French ones only, so the adapter reads and writes them with
- * dedicated queries. The generated `search_name` column is not mapped, so writes never set it.
+ * languages and the API reads the French ones only, so the adapter reads them with a
+ * dedicated query. The entity is only read: taxa are written by the bulk import and by one SQL
+ * insert of the adapter.
  */
 @Table("taxon")
 internal data class TaxonEntity(

@@ -9,15 +9,12 @@ import io.swagger.v3.oas.annotations.tags.Tag
 import org.plantaludum.base.taxon.adapter.`in`.web.V1TaxonPaths
 import org.plantaludum.base.taxon.application.port.`in`.GetTaxonWithIdQuery
 import org.plantaludum.base.taxon.application.port.`in`.MAX_EXCLUDED_TAXA
-import org.plantaludum.base.taxon.application.port.`in`.RegisterTaxonCommand
 import org.plantaludum.base.taxon.application.port.`in`.SearchTaxaPort
 import org.plantaludum.base.taxon.application.port.`in`.SearchTaxaQuery
 import org.plantaludum.base.taxon.application.port.`in`.TaxonApi
-import org.plantaludum.base.taxon.application.port.`in`.TaxonDtoIn
 import org.plantaludum.base.taxon.application.port.`in`.TaxonDtoOut
 import org.plantaludum.base.taxon.application.port.`in`.TaxonSearchPageDtoOut
 import org.plantaludum.base.user.application.port.`in`.AuthenticatedUser
-import org.plantaludum.base.user.application.port.`in`.HasRole
 import org.plantaludum.common.application.error.ApplicationError
 import org.plantaludum.common.application.error.AuthorizationApplicationError
 import org.plantaludum.common.application.error.ConflictApplicationError
@@ -31,43 +28,18 @@ import org.plantaludum.common.web.ACCEPT_LANGUAGE_HEADER
 import org.plantaludum.common.web.varyByLanguage
 import org.springframework.http.HttpStatus
 import org.springframework.http.ResponseEntity
-import org.springframework.security.access.prepost.PreAuthorize
 import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.PathVariable
-import org.springframework.web.bind.annotation.PostMapping
-import org.springframework.web.bind.annotation.RequestBody
 import org.springframework.web.bind.annotation.RequestHeader
 import org.springframework.web.bind.annotation.RequestParam
 import org.springframework.web.bind.annotation.RestController
 
-@Tag(name = "taxa", description = "Register, read and search taxa of the Catalogue of Life referential.")
+@Tag(name = "taxa", description = "Read and search taxa of the Catalogue of Life referential.")
 @RestController
 class TaxonController internal constructor(
   private val taxonApi: TaxonApi,
   private val searchTaxaPort: SearchTaxaPort,
 ) {
-
-  @Operation(
-    operationId = "registerTaxon",
-    summary = "Register a taxon",
-    description = "Registers one taxon of the Catalogue of Life outside of the referential ingestion. " +
-      "The rank is stored in lowercase. Admin only.",
-  )
-  @ApiResponse(
-    responseCode = "200",
-    description = "The registered taxon.",
-    content = [Content(schema = Schema(implementation = RegisterTaxonResponse::class))],
-  )
-  @ApiResponse(
-    responseCode = "409",
-    description = "A taxon with this id already exists.",
-    content = [Content(schema = Schema(implementation = ApplicationError::class))],
-  )
-  @PostMapping(V1TaxonPaths.REGISTER_TAXON)
-  @PreAuthorize(HasRole.ADMIN)
-  suspend fun register(@RequestBody dto: TaxonDtoIn): ResponseEntity<*> =
-    taxonApi.registerTaxon(RegisterTaxonCommand(dto))
-      .fold({ it.toErrorResponse() }, { ResponseEntity.ok(RegisterTaxonResponse(id = it.taxonId, taxonDto = it.taxonDto)) })
 
   // Declared before getById for readability only: Spring prefers the literal `/search` segment
   // over the `{id}` template whatever the declaration order.
@@ -152,13 +124,6 @@ class TaxonController internal constructor(
     taxonApi.getTaxonWithId(GetTaxonWithIdQuery(id, LanguagePreference.fromAcceptLanguage(acceptLanguage)))
       .fold({ it.toErrorResponse() }, { ResponseEntity.ok().varyByLanguage().body(it.taxonDto) })
 }
-
-@Schema(description = "Result of registering a taxon.")
-internal data class RegisterTaxonResponse(
-  @get:Schema(description = "Catalogue of Life id of the registered taxon.", example = "3W7ZK")
-  val id: String,
-  val taxonDto: TaxonDtoIn,
-)
 
 private fun ApplicationError.toErrorResponse(): ResponseEntity<ApplicationError> =
   ResponseEntity.status(

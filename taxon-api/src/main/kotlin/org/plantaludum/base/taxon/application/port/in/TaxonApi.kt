@@ -2,7 +2,6 @@ package org.plantaludum.base.taxon.application.port.`in`
 
 import arrow.core.Either
 import org.plantaludum.common.application.error.ApplicationError
-import org.plantaludum.common.application.error.ConflictApplicationError
 import org.plantaludum.common.application.error.NotFoundApplicationError
 import org.plantaludum.common.types.LanguagePreference
 import org.plantaludum.common.usecase.AppEvent
@@ -32,10 +31,6 @@ data class GetTaxaByCanonicalNamesQuery(val names: List<String>): Query
  * species ancestor. Used to attach an observation to its species as well as to its exact taxon.
  */
 data class ResolveObservationTaxaQuery(val taxonIds: List<String>): Query
-
-data class RegisterTaxonCommand(
-    val taxonDto: TaxonDtoIn
-): Command
 
 data class EnsureColSubspeciesCommand(
     val taxonId: String,
@@ -68,11 +63,6 @@ data class ObservationTaxaResolvedEvent(
     val speciesByTaxon: Map<String, String?>
 ): AppEvent(), TaxonEvent
 
-data class TaxonRegisteredEvent(
-    val taxonId: String,
-    val taxonDto: TaxonDtoIn
-): AppEvent(), TaxonEvent
-
 // Errors
 sealed interface TaxonError: ApplicationError
 
@@ -82,19 +72,12 @@ data class TaxonNotFoundError(
     override val code = "TAXON_NOT_FOUND"
     override val metadata: Map<String, String> = emptyMap()
 }
-data class TaxonAlreadyExistError(
-    override val message: String
-): TaxonError, ConflictApplicationError {
-    override val code = "TAXON_ALREADY_EXIST"
-    override val metadata: Map<String, String> = emptyMap()
-}
 
 interface TaxonApi {
     suspend fun ensureColSubspecies(command: EnsureColSubspeciesCommand): Either<ApplicationError, Boolean> =
         Either.Right(false)
     suspend fun getTaxonWithId(query: GetTaxonWithIdQuery): Either<ApplicationError, TaxonRetrievedEvent>
     suspend fun getTaxaWithIds(query: GetTaxaWithIdsQuery): Either<ApplicationError, TaxaRetrievedEvent>
-    suspend fun registerTaxon(command: RegisterTaxonCommand): Either<ApplicationError, TaxonRegisteredEvent>
     suspend fun getTaxaByCanonicalNames(query: GetTaxaByCanonicalNamesQuery): Either<ApplicationError, TaxaByCanonicalNameRetrievedEvent>
     suspend fun resolveObservationTaxa(query: ResolveObservationTaxaQuery): Either<ApplicationError, ObservationTaxaResolvedEvent>
 }

@@ -24,8 +24,6 @@
 package org.plantaludum.api.sdk.api
 
 import org.plantaludum.api.sdk.model.ApplicationError
-import org.plantaludum.api.sdk.model.RegisterTaxonResponse
-import org.plantaludum.api.sdk.model.TaxonDtoIn
 import org.plantaludum.api.sdk.model.TaxonDtoOut
 import org.plantaludum.api.sdk.model.TaxonSearchPageDtoOut
 
@@ -91,39 +89,6 @@ open class TaxaApi : ApiClient {
             localVariableAuthNames
         ).wrap()
     }
-
-
-    /**
-     * Register a taxon
-     * Registers one taxon of the Catalogue of Life outside of the referential ingestion. The rank is stored in lowercase. Admin only.
-     * @param taxonDtoIn 
-     * @return RegisterTaxonResponse
-     */
-    @Suppress("UNCHECKED_CAST")
-    open suspend fun registerTaxon(taxonDtoIn: TaxonDtoIn): HttpResponse<RegisterTaxonResponse> {
-
-        val localVariableAuthNames = listOf<String>()
-
-        val localVariableBody = taxonDtoIn
-
-        val localVariableQuery = mutableMapOf<String, List<String>>()
-        val localVariableHeaders = mutableMapOf<String, String>()
-
-        val localVariableConfig = RequestConfig<kotlin.Any?>(
-            RequestMethod.POST,
-            "/api/v1/taxons",
-            query = localVariableQuery,
-            headers = localVariableHeaders,
-            requiresAuthentication = false,
-        )
-
-        return jsonRequest(
-            localVariableConfig,
-            localVariableBody,
-            localVariableAuthNames
-        ).wrap()
-    }
-
 
 
     /**

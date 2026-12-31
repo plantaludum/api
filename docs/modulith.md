@@ -531,9 +531,8 @@ The word tokenization used on both sides lives once in
 
 ### Example: search previews in `taxon` through `ObservationApi` (008, 009)
 
-`taxon` depends on `observation-api` since the observation pre-warm at taxon
-registration (`ObservationIngestionAdapter`), so the taxon search adds no new Maven
-dependency. Each search card shows one preview image and its status, read through
+`taxon` depends on `observation-api` for the search previews only
+(`ObservationMediaAdapter`). Each search card shows one preview image and its status, read through
 `ObservationApi.getSearchPreviews`: it answers from the cache, never calls GBIF
 during the call, and may queue a background fill owned by `observation`. `taxon`
 passes an opaque requester key, so that a user's newest search goes first.

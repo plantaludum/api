@@ -24,10 +24,6 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import org.plantaludum.base.taxon.application.port.`in`.EnsureColSubspeciesCommand
 import org.plantaludum.base.taxon.TaxonId
-import org.plantaludum.base.taxon.application.port.`in`.ClassificationDtoIn
-import org.plantaludum.base.taxon.application.port.`in`.ScientificNameDtoIn
-import org.plantaludum.base.taxon.application.port.`in`.TaxonDtoIn
-import org.plantaludum.base.taxon.application.port.`in`.TaxonRegisteredEvent
 import org.plantaludum.base.taxon.application.port.out.TaxonSearchCriteria
 import org.plantaludum.base.taxon.domain.TaxonSearchTerm
 import org.plantaludum.common.application.pagination.PageQuery
@@ -37,7 +33,6 @@ import org.springframework.boot.autoconfigure.EnableAutoConfiguration
 import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
-import org.springframework.data.jdbc.core.JdbcAggregateOperations
 import org.springframework.data.jdbc.repository.config.EnableJdbcRepositories
 import org.springframework.jdbc.core.simple.JdbcClient
 import org.springframework.test.context.DynamicPropertyRegistry
@@ -55,9 +50,8 @@ internal class TestPersistenceConfig {
   @Bean
   fun taxonPersistenceAdapter(
     taxonRepository: TaxonRepository,
-    jdbcAggregateOperations: JdbcAggregateOperations,
     jdbcClient: JdbcClient,
-  ): TaxonPersistenceAdapter = TaxonPersistenceAdapter(taxonRepository, jdbcAggregateOperations, jdbcClient)
+  ): TaxonPersistenceAdapter = TaxonPersistenceAdapter(taxonRepository, jdbcClient)
 }
 
 @Testcontainers
@@ -100,22 +94,32 @@ class TaxonPersistenceAdapterArrowContractTest {
 
   private fun taxonId(value: Long) = either { TaxonId.of(value.toString()) }.getOrNull()!!
 
-  private fun taxonDtoInFixture(id: Long, vernacularName: String? = null, rank: String = "species", parentId: Long? = null) = TaxonDtoIn(
-      id = id.toString(),
-      scientificName = ScientificNameDtoIn(full = "Papaver rhoeas L.", canonical = "Papaver rhoeas", authorship = "L."),
-      rank = rank,
-      parentId = parentId?.toString(),
-      classification = ClassificationDtoIn(kingdom = "Plantae", family = "Papaveraceae", genus = "Papaver"),
-      vernacularName = vernacularName,
-  )
+  /** Inserts a taxon row, with [vernacularName] as its preferred French name. */
+  private fun insertTaxon(
+    id: String,
+    canonical: String,
+    vernacularName: String? = null,
+    rank: String = "species",
+    parentId: String? = null,
+    family: String? = null,
+  ) {
+    jdbcClient.sql(
+      "insert into taxon (id, scientific_name_full, scientific_name_canonical, scientific_name_authorship, rank, status, " +
+        "parent_id, kingdom, family) values (:id, :full, :canonical, 'L.', :rank, 'accepted', :parent, 'Plantae', :family)",
+    )
+      .param("id", id).param("full", "$canonical L.").param("canonical", canonical).param("rank", rank)
+      .param("parent", parentId).param("family", family)
+      .update()
+    vernacularName?.let { addVernacular(id, "fra", it, preferred = true) }
+  }
+
+  private fun insertTaxon(id: Long, canonical: String, vernacularName: String? = null, rank: String = "species", parentId: Long? = null) =
+    insertTaxon(id.toString(), canonical, vernacularName, rank, parentId?.toString())
 
   @Test
-  fun `handle registration stores the taxon under its id, then finds it by id`() {
+  fun `finds a stored taxon by its id`() {
       runBlocking {
-          val dto = taxonDtoInFixture(3170048L)
-
-          val registered = taxonPersistenceAdapter.handle(TaxonRegisteredEvent(taxonId = dto.id, taxonDto = dto))
-          assertThat(registered.isRight()).isTrue()
+          insertTaxon("3170048", "Papaver rhoeas", family = "Papaveraceae")
 
           val taxonById = (taxonPersistenceAdapter.findById(taxonId(3170048L)) as Either.Right).value
           assertThat(taxonById).isNotNull()
@@ -127,10 +131,9 @@ class TaxonPersistenceAdapterArrowContractTest {
   }
 
   @Test
-  fun `an alphanumeric id round-trips`() {
+  fun `an alphanumeric id is found`() {
       runBlocking {
-          val dto = taxonDtoInFixture(1L).copy(id = "3W7ZK")
-          taxonPersistenceAdapter.handle(TaxonRegisteredEvent(taxonId = dto.id, taxonDto = dto))
+          insertTaxon("3W7ZK", "Papaver rhoeas")
 
           val taxon = (taxonPersistenceAdapter.findById(either { TaxonId.of("3W7ZK") }.getOrNull()!!) as Either.Right).value
           assertThat(taxon?.id?.value).isEqualTo("3W7ZK")
@@ -147,14 +150,11 @@ class TaxonPersistenceAdapterArrowContractTest {
   }
 
   @Test
-  fun `persists the French vernacular name and reads it back`() {
+  fun `reads the preferred French name of a taxon`() {
       runBlocking {
-          val usageKey = 3170049L
-          val dto = taxonDtoInFixture(usageKey, vernacularName = "Coquelicot")
+          insertTaxon(3170049L, "Papaver rhoeas", vernacularName = "Coquelicot")
 
-          taxonPersistenceAdapter.handle(TaxonRegisteredEvent(taxonId = usageKey.toString(), taxonDto = dto))
-
-          val taxon = (taxonPersistenceAdapter.findById(taxonId(usageKey), LanguagePreference.of("fra")) as Either.Right).value!!
+          val taxon = (taxonPersistenceAdapter.findById(taxonId(3170049L), LanguagePreference.of("fra")) as Either.Right).value!!
           assertThat(taxon.vernacularNames).hasSize(1)
           assertThat(taxon.vernacularNames.first().name.value).isEqualTo("Coquelicot")
           assertThat(taxon.vernacularNames.first().language).isEqualTo("fra")
@@ -163,37 +163,26 @@ class TaxonPersistenceAdapterArrowContractTest {
   }
 
   @Test
-  fun `persists a taxon without any vernacular name`() {
+  fun `a taxon without a vernacular name is read with none`() {
       runBlocking {
-          val usageKey = 3170050L
+          insertTaxon(3170050L, "Papaver rhoeas")
 
-          taxonPersistenceAdapter.handle(TaxonRegisteredEvent(taxonId = usageKey.toString(), taxonDto = taxonDtoInFixture(usageKey)))
-
-          val taxon = (taxonPersistenceAdapter.findById(taxonId(usageKey), LanguagePreference.of("fra")) as Either.Right).value!!
+          val taxon = (taxonPersistenceAdapter.findById(taxonId(3170050L), LanguagePreference.of("fra")) as Either.Right).value!!
           assertThat(taxon.vernacularNames).isEmpty()
       }
   }
 
-  // Search tests share the container with the tests above, so each one registers its own taxa
+  // Search tests share the container with the tests above, so each one inserts its own taxa
   // under a canonical name made unique by a per-test prefix, and searches for that prefix.
 
-  private fun register(id: Long, canonical: String, vernacularName: String? = null, rank: String = "species", parentId: Long? = null) = runBlocking {
-    val dto = TaxonDtoIn(
-      id = id.toString(),
-      scientificName = ScientificNameDtoIn(full = "$canonical L.", canonical = canonical, authorship = "L."),
-      rank = rank,
-      parentId = parentId?.toString(),
-      classification = ClassificationDtoIn(kingdom = "Plantae"),
-      vernacularName = vernacularName,
-    )
-    taxonPersistenceAdapter.handle(TaxonRegisteredEvent(taxonId = dto.id, taxonDto = dto)).fold({ error(it.toString()) }, { it })
-  }
-
-  private fun addVernacular(taxonId: Long, language: String, name: String, preferred: Boolean) {
+  private fun addVernacular(taxonId: String, language: String, name: String, preferred: Boolean) {
     jdbcClient.sql("insert into taxon_vernacular_name (taxon_id, language, name, preferred) values (:id, :language, :name, :preferred)")
-      .param("id", taxonId.toString()).param("language", language).param("name", name).param("preferred", preferred)
+      .param("id", taxonId).param("language", language).param("name", name).param("preferred", preferred)
       .update()
   }
+
+  private fun addVernacular(taxonId: Long, language: String, name: String, preferred: Boolean) =
+    addVernacular(taxonId.toString(), language, name, preferred)
 
   private fun search(term: String, excluded: Set<Long> = emptySet(), page: Int = 0, size: Int = 20, language: String = "fra") = runBlocking {
     val criteria = either {
@@ -210,8 +199,8 @@ class TaxonPersistenceAdapterArrowContractTest {
 
   @Test
   fun `search matches the canonical name as a prefix or a substring, ignoring case`() {
-    register(910_001, "Qcanon papaver")
-    register(910_002, "Qcanon bellis")
+    insertTaxon(910_001, "Qcanon papaver")
+    insertTaxon(910_002, "Qcanon bellis")
 
     assertThat(ids("QCANON")).containsExactly(910_002L, 910_001L)
     assertThat(ids("canon pap")).containsExactly(910_001L)
@@ -219,8 +208,8 @@ class TaxonPersistenceAdapterArrowContractTest {
 
   @Test
   fun `search matches a French name, preferred or not, ignoring accents both ways`() {
-    register(910_011, "Qfrench alpha", vernacularName = "Pâquerette qfr")
-    register(910_012, "Qfrench beta")
+    insertTaxon(910_011, "Qfrench alpha", vernacularName = "Pâquerette qfr")
+    insertTaxon(910_012, "Qfrench beta")
     addVernacular(910_012, "fra", "Marguerite qfr", preferred = false)
 
     assertThat(ids("PAQUERETTE QFR")).containsExactly(910_011L)
@@ -230,9 +219,9 @@ class TaxonPersistenceAdapterArrowContractTest {
 
   @Test
   fun `a name in a language that was not requested is not searched, English always is`() {
-    register(910_021, "Qlang alpha")
+    insertTaxon(910_021, "Qlang alpha")
     addVernacular(910_021, "deu", "Qlangmohn", preferred = true)
-    register(910_022, "Qlang beta")
+    insertTaxon(910_022, "Qlang beta")
     addVernacular(910_022, "eng", "Qlangpoppy", preferred = true)
 
     assertThat(ids("qlangmohn")).isEmpty()
@@ -242,7 +231,7 @@ class TaxonPersistenceAdapterArrowContractTest {
 
   @Test
   fun `a name of undetermined language is never searched`() {
-    register(910_023, "Qundet alpha")
+    insertTaxon(910_023, "Qundet alpha")
     addVernacular(910_023, "und", "Qundetname", preferred = true)
 
     assertThat(ids("qundetname", language = "und")).isEmpty()
@@ -250,8 +239,8 @@ class TaxonPersistenceAdapterArrowContractTest {
 
   @Test
   fun `punctuation and LIKE wildcards only separate words`() {
-    register(910_031, "Qwild abc")
-    register(910_032, "Qwild a_c")
+    insertTaxon(910_031, "Qwild abc")
+    insertTaxon(910_032, "Qwild a_c")
 
     assertThat(ids("qwild a_c")).containsExactly(910_032L, 910_031L)
     assertThat(ids("qwild %")).containsExactly(910_032L, 910_031L)
@@ -261,16 +250,16 @@ class TaxonPersistenceAdapterArrowContractTest {
 
   @Test
   fun `results with the same match quality are ordered by name length, name, then id`() {
-    register(910_043, "Qorder Beta")
-    register(910_042, "Qorder alpha")
-    register(910_041, "qorder alpha")
+    insertTaxon(910_043, "Qorder Beta")
+    insertTaxon(910_042, "Qorder alpha")
+    insertTaxon(910_041, "qorder alpha")
 
     assertThat(ids("qorder")).containsExactly(910_043L, 910_041L, 910_042L)
   }
 
   @Test
   fun `a fragment in the middle of a word is found from three characters on`() {
-    register(910_301, "Qfrag alpha")
+    insertTaxon(910_301, "Qfrag alpha")
     addVernacular(910_301, "fra", "Coquelicot", preferred = true)
 
     assertThat(ids("quelicot")).containsExactly(910_301L)
@@ -278,10 +267,10 @@ class TaxonPersistenceAdapterArrowContractTest {
 
   @Test
   fun `several words match beginnings or fragments of one same name, in any order, without accents`() {
-    register(910_311, "Qwords alpha", vernacularName = "Fleur des prés qwords")
-    register(910_312, "Qwords beta", vernacularName = "Fleur qwords")
+    insertTaxon(910_311, "Qwords alpha", vernacularName = "Fleur des prés qwords")
+    insertTaxon(910_312, "Qwords beta", vernacularName = "Fleur qwords")
     addVernacular(910_312, "fra", "Herbe des prés", preferred = false)
-    register(910_313, "Qpapaver rhoeas")
+    insertTaxon(910_313, "Qpapaver rhoeas")
 
     assertThat(ids("pres fleur")).containsExactly(910_311L)
     assertThat(ids("PRÉS qwords")).containsExactly(910_311L)
@@ -290,8 +279,8 @@ class TaxonPersistenceAdapterArrowContractTest {
 
   @Test
   fun `two-character words match word beginnings only`() {
-    register(910_321, "Qshort alpha", vernacularName = "Zygo premier")
-    register(910_322, "Qshort beta", vernacularName = "Amazyne")
+    insertTaxon(910_321, "Qshort alpha", vernacularName = "Zygo premier")
+    insertTaxon(910_322, "Qshort beta", vernacularName = "Amazyne")
 
     assertThat(ids("zy")).containsExactly(910_321L)
     assertThat(ids("zy pr")).containsExactly(910_321L)
@@ -299,19 +288,19 @@ class TaxonPersistenceAdapterArrowContractTest {
 
   @Test
   fun `the exact name comes first, then the name beginning, then word beginnings, then fragments`() {
-    register(910_331, "Qtier fragment", vernacularName = "Superqtiernom")
-    register(910_332, "Qtier words", vernacularName = "Grand qtiernom rouge")
-    register(910_333, "Qtier beginning", vernacularName = "Qtiernom des champs")
-    register(910_334, "Qtier exact", vernacularName = "Qtiernom")
+    insertTaxon(910_331, "Qtier fragment", vernacularName = "Superqtiernom")
+    insertTaxon(910_332, "Qtier words", vernacularName = "Grand qtiernom rouge")
+    insertTaxon(910_333, "Qtier beginning", vernacularName = "Qtiernom des champs")
+    insertTaxon(910_334, "Qtier exact", vernacularName = "Qtiernom")
 
     assertThat(ids("qtiernom")).containsExactly(910_334L, 910_333L, 910_332L, 910_331L)
   }
 
   @Test
   fun `the best name of a species decides its rank and it appears once`() {
-    register(910_341, "Qbest alpha", vernacularName = "Grande qbestnom")
+    insertTaxon(910_341, "Qbest alpha", vernacularName = "Grande qbestnom")
     addVernacular(910_341, "eng", "Qbestnom", preferred = true)
-    register(910_342, "Qbest beta", vernacularName = "Qbestnom rouge")
+    insertTaxon(910_342, "Qbest beta", vernacularName = "Qbestnom rouge")
 
     val page = search("qbestnom")
 
@@ -321,7 +310,7 @@ class TaxonPersistenceAdapterArrowContractTest {
 
   @Test
   fun `a name in a script without spaces is found by its beginning`() {
-    register(910_351, "Qcjk alpha")
+    insertTaxon(910_351, "Qcjk alpha")
     addVernacular(910_351, "zho", "虞美人草", preferred = true)
 
     assertThat(ids("虞美", language = "zho")).containsExactly(910_351L)
@@ -331,7 +320,7 @@ class TaxonPersistenceAdapterArrowContractTest {
 
   @Test
   fun `the fragment and prefix searches are served by their indexes`() {
-    register(910_361, "Qplan alpha", vernacularName = "Coquelicot qplan")
+    insertTaxon(910_361, "Qplan alpha", vernacularName = "Coquelicot qplan")
     // Without enough rows and statistics the planner prefers any other index to the searched ones.
     // The names are hexadecimal digits, so that no search of another test can match them.
     jdbcClient.sql(
@@ -365,7 +354,7 @@ class TaxonPersistenceAdapterArrowContractTest {
 
   @Test
   fun `excluded taxa are removed before pagination and from the total`() {
-    (1L..8L).forEach { register(910_100 + it, "Qexcl $it") }
+    (1L..8L).forEach { insertTaxon(910_100 + it, "Qexcl $it") }
 
     val first = search("qexcl", excluded = setOf(910_101, 910_103), size = 5)
     val second = search("qexcl", excluded = setOf(910_101, 910_103), page = 1, size = 5)
@@ -378,7 +367,7 @@ class TaxonPersistenceAdapterArrowContractTest {
 
   @Test
   fun `a search returns the full aggregate with its French name`() {
-    register(910_051, "Qagg alpha", vernacularName = "Coquelicot qagg")
+    insertTaxon(910_051, "Qagg alpha", vernacularName = "Coquelicot qagg")
 
     val taxon = search("qagg").items.single()
 
@@ -396,7 +385,7 @@ class TaxonPersistenceAdapterArrowContractTest {
 
   @Test
   fun `a second French name in the same language is kept, but not a second preferred one`() {
-    register(910_061, "Qmulti alpha", vernacularName = "Premier qmulti")
+    insertTaxon(910_061, "Qmulti alpha", vernacularName = "Premier qmulti")
     addVernacular(910_061, "fra", "Second qmulti", preferred = false)
 
     val taxon = search("qmulti").items.single()
@@ -408,8 +397,8 @@ class TaxonPersistenceAdapterArrowContractTest {
 
   @Test
   fun `finds accepted species by exact canonical name only`() {
-    register(910_071, "Qcanonical exact")
-    register(910_072, "Qcanonical", rank = "genus")
+    insertTaxon(910_071, "Qcanonical exact")
+    insertTaxon(910_072, "Qcanonical", rank = "genus")
 
     val found = runBlocking {
       taxonPersistenceAdapter.findSpeciesByCanonicalNames(listOf("Qcanonical exact", "Qcanonical", "Qcanonical ex"))
@@ -420,10 +409,10 @@ class TaxonPersistenceAdapterArrowContractTest {
 
   @Test
   fun `resolves the species of a taxon by walking up its parents`() {
-    register(910_081, "Qresolve", rank = "genus")
-    register(910_082, "Qresolve alpha", parentId = 910_081)
-    register(910_083, "Qresolve alpha var. beta", rank = "variety", parentId = 910_082)
-    register(910_084, "Qresolve alpha var. beta f. gamma", rank = "form", parentId = 910_083)
+    insertTaxon(910_081, "Qresolve", rank = "genus")
+    insertTaxon(910_082, "Qresolve alpha", parentId = 910_081)
+    insertTaxon(910_083, "Qresolve alpha var. beta", rank = "variety", parentId = 910_082)
+    insertTaxon(910_084, "Qresolve alpha var. beta f. gamma", rank = "form", parentId = 910_083)
 
     val resolved = runBlocking {
       taxonPersistenceAdapter.resolveSpecies(listOf(910_081L, 910_082L, 910_083L, 910_084L, 910_089L).map { taxonId(it) })
@@ -436,10 +425,10 @@ class TaxonPersistenceAdapterArrowContractTest {
 
   @Test
   fun `search returns species only, even when a genus or a variety matches`() {
-    register(910_091, "Qrankpapaver", rank = "genus")
-    register(910_092, "Qrankpapaver alba")
-    register(910_093, "Qrankpapaver alba var. minor", rank = "variety")
-    register(910_094, "Qrankpapaver group", rank = "unranked")
+    insertTaxon(910_091, "Qrankpapaver", rank = "genus")
+    insertTaxon(910_092, "Qrankpapaver alba")
+    insertTaxon(910_093, "Qrankpapaver alba var. minor", rank = "variety")
+    insertTaxon(910_094, "Qrankpapaver group", rank = "unranked")
 
     assertThat(ids("qrankpapaver")).containsExactly(910_092L)
     assertThat(search("qrankpapaver").totalElements).isEqualTo(1L)
@@ -447,15 +436,15 @@ class TaxonPersistenceAdapterArrowContractTest {
 
   @Test
   fun `a French name of a non-species taxon does not bring it into the results`() {
-    register(910_095, "Qrankgenus", rank = "genus", vernacularName = "Genre qrankfr")
-    register(910_096, "Qrankgenus beta", vernacularName = "Espece qrankfr")
+    insertTaxon(910_095, "Qrankgenus", rank = "genus", vernacularName = "Genre qrankfr")
+    insertTaxon(910_096, "Qrankgenus beta", vernacularName = "Espece qrankfr")
 
     assertThat(ids("qrankfr")).containsExactly(910_096L)
   }
 
   @Test
   fun `a quote in the term is matched literally`() {
-    register(910_097, "Qquote o'neilii")
+    insertTaxon(910_097, "Qquote o'neilii")
 
     assertThat(ids("o'neil")).containsExactly(910_097L)
     assertThat(ids("qquote' OR '1'='1")).isEmpty()
@@ -463,7 +452,7 @@ class TaxonPersistenceAdapterArrowContractTest {
 
   @Test
   fun `a page past the end is empty and still reports the total`() {
-    (1L..3L).forEach { register(910_200 + it, "Qpastend $it") }
+    (1L..3L).forEach { insertTaxon(910_200 + it, "Qpastend $it") }
 
     val page = search("qpastend", page = 5, size = 2)
 
@@ -474,10 +463,8 @@ class TaxonPersistenceAdapterArrowContractTest {
   @Test
   fun `a subspecies is created under its species once, even when two writers race, and resolves to that species`() {
       runBlocking {
-          val species = taxonDtoInFixture(1L).copy(id = "SPEC1")
-          taxonPersistenceAdapter.handle(TaxonRegisteredEvent(taxonId = species.id, taxonDto = species))
-          val other = taxonDtoInFixture(1L).copy(id = "SPEC2")
-          taxonPersistenceAdapter.handle(TaxonRegisteredEvent(taxonId = other.id, taxonDto = other))
+          insertTaxon("SPEC1", "Papaver rhoeas")
+          insertTaxon("SPEC2", "Papaver rhoeas")
           val command = EnsureColSubspeciesCommand("SUBS1", "SPEC1", "Papaver rhoeas subsp. test", "Auth.")
 
           val results = (1..4).map { async(Dispatchers.Default) { taxonPersistenceAdapter.ensureColSubspecies(command) } }.awaitAll()

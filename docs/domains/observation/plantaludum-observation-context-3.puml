@@ -177,8 +177,8 @@ interface ObservationEventPort <<Port>> {
   +handle(event : T) : Either<WorkflowError, T>
 }
 note bottom of ObservationEventPort
-  Generique <T : ObservationEvent>, meme style que TaxonEventPort : coherence
-  entre modules pour l'ecriture (ingestion = evenement, pas juste "save").
+  Generique <T : ObservationEvent> : l'ingestion est un evenement, pas juste
+  un "save".
 end note
 
 ' ============================================================
@@ -191,11 +191,8 @@ note bottom of GbifOccurrenceClientPort
   Recoit le gbifUsageKey directement (le module appelant le connait deja,
   pas besoin de le re-resoudre depuis TaxonId).
   Declenchement hybride (decide le 2026-07-04) :
-  1. Eager, best-effort : a l'enregistrement du taxon, RegisterTaxonUseCase
-     (module taxon) declenche l'ingestion de quelques observations via un
-     port sortant de taxon (ObservationIngestionPort, adapter.out.module,
-     ModuleApiRegistry.require<ObservationApi>()) -- meme mecanisme que
-     taxon -> user-api. Echec non bloquant pour l'enregistrement du taxon.
+  1. Eager, best-effort : supprime. L'enregistrement d'un taxon par l'API
+     n'existe plus ; un taxon vient de l'import de l'archive Catalogue of Life.
   2. Lazy, a la demande : si le cache reste insuffisant quand le quiz
      interroge FindMediaPort, observation complete via ce port au moment
      de la requete.

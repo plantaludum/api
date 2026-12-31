@@ -12,9 +12,6 @@ import assertk.assertions.isNull
 import com.sun.net.httpserver.HttpServer
 import io.restassured.path.json.JsonPath
 import org.junit.jupiter.api.Test
-import org.plantaludum.base.taxon.application.port.`in`.ClassificationDtoIn
-import org.plantaludum.base.taxon.application.port.`in`.ScientificNameDtoIn
-import org.plantaludum.base.taxon.application.port.`in`.TaxonDtoIn
 import org.plantaludum.base.test.BaseWebTest
 import org.plantaludum.base.test.assertVariesByLanguage
 import org.springframework.beans.factory.annotation.Autowired
@@ -29,9 +26,7 @@ import java.util.concurrent.atomic.AtomicLong
 
 /**
  * `GET /api/v1/taxons/search` end to end. GBIF is a local stub that records the taxon of each call
- * and can be slow or failing for chosen taxa. Taxa are inserted with SQL: registering them through
- * `POST /api/v1/taxons` would also start the observation pre-warm, which writes the image cache
- * that these tests set up themselves. Each test uses its own canonical-name prefix, because the
+ * and can be slow or failing for chosen taxa. Each test uses its own canonical-name prefix, because the
  * Testcontainers database is shared across test classes. A search queues fills for the results
  * without image, so the call assertions are about the taxa of the test, not about a global count.
  */
@@ -251,15 +246,9 @@ class TaxonSearchTest : BaseWebTest() {
     }
 
     @Test
-    fun `a taxon registered through the admin endpoint is found by its French name`() {
-        val admin = tokenFor("token-taxon-search-admin", roles = listOf("ADMIN"))
-        val dto = TaxonDtoIn(
-            id = "920301",
-            scientificName = ScientificNameDtoIn(full = "Tsmadmin rhoeas L.", canonical = "Tsmadmin rhoeas", authorship = "L."),
-            classification = ClassificationDtoIn(kingdom = "Plantae"),
-            vernacularName = "Coquelicot tsmadmin",
-        )
-        post("/api/v1/taxons", dto, admin).then().statusCode(200)
+    fun `a taxon found by its French name carries its classification`() {
+        insertTaxon(920_301, "Tsmadmin rhoeas", vernacular = "Coquelicot tsmadmin")
+        jdbcClient.sql("update taxon set kingdom = 'Plantae' where id = '920301'").update()
 
         val json = page("q=coquelicot tsmadmin")
 

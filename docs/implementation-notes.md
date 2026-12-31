@@ -90,7 +90,7 @@ a note when the code it describes changes.
 - A rank longer than 64 characters is not skipped like other invalid lines: it overflows the staging column and fails the whole ColDP import.
 - A PostgreSQL connection carries one COPY at a time and the driver blocks forever on a second one, so the ColDP loader must end the current stream before writing to another.
 - Some Catalogue of Life ids contain only digits, so a numeric id alone does not prove that a key comes from the GBIF backbone; always send the checklist key with a taxon key.
-- Never add an update of the whole taxon aggregate: it loads only part of the vernacular names, so saving it would erase the other languages. Only the registration insert and the bulk import may write taxa.
+- Never add an update of the whole taxon aggregate: it loads only part of the vernacular names, so saving it would erase the other languages. Only the bulk import and the insert of a confirmed subspecies (`ensureColSubspecies`) may write taxa. No endpoint adds or changes a taxon: `POST /api/v1/taxons` was removed, with its use case, its insert and its request types.
 
 ## observation-ingestion
 

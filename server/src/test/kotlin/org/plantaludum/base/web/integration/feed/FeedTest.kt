@@ -5,7 +5,6 @@ import assertk.assertions.contains
 import assertk.assertions.containsExactly
 import assertk.assertions.isEqualTo
 import assertk.assertions.isGreaterThanOrEqualTo
-import assertk.assertions.isIn
 import assertk.assertions.isLessThan
 import assertk.assertions.isLessThanOrEqualTo
 import org.junit.jupiter.api.Test
@@ -100,20 +99,17 @@ class FeedTest : BaseWebTest() {
     @Test
     fun `includeTaxon exposes the French vernacular name of a feed quiz species`() {
         val taxonId = "3W7ZK"
-        val admin = tokenFor("token-feed-admin", roles = listOf("ADMIN"))
-        val registration = post(
-            "/api/v1/taxons",
-            mapOf(
-                "id" to taxonId,
-                "scientificName" to mapOf("full" to "Bellis perennis L.", "canonical" to "Bellis perennis", "authorship" to "L."),
-                "rank" to "species",
-                "classification" to mapOf("kingdom" to "Plantae", "family" to "Asteraceae"),
-                "vernacularName" to "Pâquerette",
-            ),
-            admin,
-        ).then().extract().statusCode()
-        // Shared Testcontainers database: a previous test may already have registered this taxon.
-        assertThat(registration).isIn(200, 409)
+        // Shared Testcontainers database: another test class may already have stored this taxon.
+        jdbcClient.sql(
+            "insert into taxon (id, scientific_name_full, scientific_name_canonical, scientific_name_authorship, rank, status, kingdom, family) " +
+                "values (:id, 'Bellis perennis L.', 'Bellis perennis', 'L.', 'species', 'accepted', 'Plantae', 'Asteraceae') " +
+                "on conflict (id) do nothing"
+        ).param("id", taxonId).update()
+        jdbcClient.sql(
+            "insert into taxon_vernacular_name (taxon_id, language, name, preferred) " +
+                "select :id, 'fra', 'Pâquerette', true " +
+                "where not exists (select from taxon_vernacular_name where taxon_id = :id and language = 'fra' and preferred)"
+        ).param("id", taxonId).update()
 
         val author = tokenFor("token-author", subject = "feed-author-vernacular", roles = listOf("USER"))
         val quizId = post(
