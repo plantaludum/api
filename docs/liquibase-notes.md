@@ -760,3 +760,47 @@ Verified on the dev database (2026-12-26): `mvn -N liquibase:update` → `Run: 2
 `mvn -N liquibase:rollback -Dliquibase.rollbackCount=2` reverts both; a second update applies them
 again. `QuizSpeciesChangedAtMigrationTest` and `QuizTaxonsObservationsEnrichmentMigrationTest` cover
 the update, the rollback and the update again on containers of their own.
+
+## Species descriptions: `species-description-1`
+
+Changelog `species-description/src/main/resources/db/changelog/species-description/db.changelog-species-description.yaml`,
+included by the master changelog after the feedback changelog. The `species-description` module is
+in the `searchPath` of the Liquibase plugin in the root `pom.xml`. One additive changeSet creates
+seven tables:
+
+| Table | Holds | Keys |
+|---|---|---|
+| `description_schema` | one row per loaded version of the schema: repository, reference, commit, date of the commit, `loaded_at`, `current` | `source_commit` unique; partial unique index `description_schema_single_current` on `current` where it is true |
+| `description_node` | the nodes of a version: `path`, `parent_path`, `position`, `key`, `type` (`GROUP`, `LIST`, `FIELD`), `opened_by`, and for a field `kind`, `unit`, `min_value`, `max_value`, `max_length`, `markdown`, `identifies_item` | primary key `(schema_id, path)`; check `description_node_field_has_kind` (a field has a kind, another node has none); deleted with its version |
+| `description_option` | the options of the choice fields of a version: `key`, `position`, `default_weight` | primary key `(schema_id, field_path, key)`; deleted with its field |
+| `description_label` | one text per position, kind (`LABEL`, `HELP`, `PLACEHOLDER`) and language (ISO 639-3), with its `origin` (`BOTASCOPIA` or `PLANTALUDUM`) | primary key `(path, option_key, kind, language)`; `option_key` is empty for a node |
+| `taxon_description_value` | one value of one taxon: `path` (data path, with `type0`), `field_path` (schema path, with `[]`), `value` (`jsonb`), `verified`, `origin`, `updated_at` | unique `(taxon_id, path)`; index on `field_path` |
+| `description_source` | each distinct source once: `kind`, `reference` | unique index `description_source_unique` on `(kind, md5(reference))` |
+| `taxon_description_value_source` | the sources of a value, in order | primary key `(value_id, position)`; deleted with its value |
+
+- `description_label` has no schema version: a text belongs to a position, so a text added outside
+  a schema load outlives the next version. The path of the items of a list is the path of the list
+  followed by `[]`.
+- The trigger `description_label_touch` sets `updated_at` to the clock at every insert and update
+  of a text, whatever the statement gives. The API tells that the texts changed from their count
+  and their latest `updated_at`, so a text changed by hand is served at the next read and changes
+  the `ETag` of the schema.
+- `taxon_description_value.taxon_id` has no foreign key to `taxon`: the module reads the
+  referential through `taxon-api` only.
+- The unique index of `description_source` is on a hash because a reference is free text of any
+  length, and a B-tree entry cannot hold more than a third of a page.
+- **Compatibility with the deployed version**: a version of the API that does not know the tables
+  ignores them. A version that knows them answers `500` on `GET /api/v1/taxons/{id}/description`
+  and `GET /api/v1/description-schema` until the tables exist; nothing else reads them.
+- **Deployment order**: the migration can run before or after the deployment. Run it first, so
+  that the two reads never fail.
+- **Rollback**: drops the seven tables and the function of the trigger. The loaded schemas, the
+  texts and every description are lost. `./ingest botascopia schema` and `./ingest botascopia data`
+  restore what came from Botascopia (`docs/ingestion.md`); a text added in Plantaludum is not
+  restored. Roll back **after** the previous API is redeployed.
+- The changeSet is the only one of the module changelog. On a real database, check with
+  `rollbackCount` which changeSet ran last: the master changelog includes the seeder changelog
+  after this one.
+
+`SpeciesDescriptionMigrationTest` covers the update, the keys and checks above, the trigger, the
+rollback and the update again on a container of its own.

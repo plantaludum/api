@@ -9,6 +9,11 @@ import org.plantaludum.base.observation.application.port.`in`.ImportDwcaCommand
 import org.plantaludum.base.observation.application.port.`in`.ObservationImportApi
 import org.plantaludum.base.observation.application.port.`in`.RequestGbifDownloadCommand
 import org.plantaludum.base.observation.application.port.`in`.SaveGbifDownloadCommand
+import org.plantaludum.base.speciesdescription.application.port.`in`.DescriptionDataImportCounters
+import org.plantaludum.base.speciesdescription.application.port.`in`.DescriptionSchemaLoadReport
+import org.plantaludum.base.speciesdescription.application.port.`in`.ImportDescriptionDataCommand
+import org.plantaludum.base.speciesdescription.application.port.`in`.LoadDescriptionSchemaCommand
+import org.plantaludum.base.speciesdescription.application.port.`in`.SpeciesDescriptionImportApi
 import org.plantaludum.base.taxon.application.port.`in`.ColdpImportCounters
 import org.plantaludum.base.taxon.application.port.`in`.ImportColdpCommand
 import org.plantaludum.base.taxon.application.port.`in`.TaxonImportApi
@@ -23,21 +28,21 @@ import picocli.CommandLine.Spec
 import java.util.concurrent.Callable
 
 /**
- * Data ingestion CLI (`./ingest`): the Catalogue of Life referential and the GBIF
- * occurrences. Same quiet boot and prerequisites as `seed` and `enrich` (the schema is migrated).
+ * Data ingestion CLI (`./ingest`): the Catalogue of Life referential, the GBIF occurrences and
+ * the Botascopia descriptions. Same quiet boot and prerequisites as `seed` and `enrich` (the schema is migrated).
  * Every write goes through the module import APIs. Unlike a seeder, it may run in production.
  */
 @Component
 @Command(
     name = "ingest",
     mixinStandardHelpOptions = true,
-    description = ["Ingest the taxon referential (ColDP) and the GBIF occurrences (docs/ingestion.md)."],
-    subcommands = [IngestColdpCommand::class, IngestGbifCommand::class],
+    description = ["Ingest the taxon referential (ColDP), the GBIF occurrences and the Botascopia descriptions (docs/ingestion.md)."],
+    subcommands = [IngestColdpCommand::class, IngestGbifCommand::class, IngestBotascopiaCommand::class],
 )
 class IngestCommand : Runnable {
     @Spec lateinit var spec: CommandSpec
 
-    override fun run() = throw ParameterException(spec.commandLine(), "Missing subcommand (coldp|gbif)")
+    override fun run() = throw ParameterException(spec.commandLine(), "Missing subcommand (coldp|gbif|botascopia)")
 }
 
 @Component
@@ -253,6 +258,140 @@ class IngestGbifFromZipCommand(
                 0
             },
         )
+    }
+}
+
+@Component
+@Command(
+    name = "botascopia",
+    mixinStandardHelpOptions = true,
+    description = ["Botascopia descriptions: load a schema file, then import a data export."],
+    subcommands = [IngestBotascopiaSchemaCommand::class, IngestBotascopiaDataCommand::class],
+)
+class IngestBotascopiaCommand : Runnable {
+    @Spec lateinit var spec: CommandSpec
+
+    override fun run() = throw ParameterException(spec.commandLine(), "Missing subcommand (schema|data)")
+}
+
+@Component
+@Scope("prototype")
+@Command(
+    name = "schema",
+    mixinStandardHelpOptions = true,
+    description = [
+        "Load a schema file, written by the schema script, as the current description schema.",
+        "No stored value is changed; a file whose version is the current one writes nothing.",
+    ],
+)
+class IngestBotascopiaSchemaCommand(
+    private val speciesDescriptionImportApi: SpeciesDescriptionImportApi,
+) : Callable<Int> {
+
+    @Option(names = ["--file"], required = true, description = ["Path of the schema file (JSON)."])
+    lateinit var file: String
+
+    @Option(names = ["--dry-run"], description = ["Read, compare and count, write nothing."])
+    var dryRun: Boolean = false
+
+    override fun call(): Int = runBlocking {
+        speciesDescriptionImportApi.loadSchema(LoadDescriptionSchemaCommand(path = file, dryRun = dryRun)).fold(
+            { error ->
+                System.err.println("FAILED ${error.message}")
+                1
+            },
+            { event ->
+                print(event.report)
+                0
+            },
+        )
+    }
+
+    private fun print(report: DescriptionSchemaLoadReport) {
+        println(
+            when {
+                report.unchanged -> "Botascopia schema unchanged (nothing written)"
+                report.dryRun -> "Botascopia schema dry-run (nothing written)"
+                else -> "Botascopia schema load"
+            },
+        )
+        println("source_repository           ${report.sourceRepository}")
+        println("source_ref                  ${report.sourceRef}")
+        println("source_commit               ${report.sourceCommit}")
+        println("source_committed_at         ${report.sourceCommittedAt}")
+        println("nodes                       ${report.nodes}")
+        println("fields                      ${report.fields}")
+        println("options                     ${report.options}")
+        if (report.unchanged) return
+        println("fields_added                ${report.fieldsAdded}")
+        println("fields_removed              ${report.fieldsRemoved}")
+        println("fields_kind_changed         ${report.fieldsKindChanged}")
+        println("options_added               ${report.optionsAdded}")
+        println("options_removed             ${report.optionsRemoved}")
+        println("values_not_defined          ${report.valuesNotDefined.values.sum()}")
+        report.valuesNotDefined.forEach { (reason, count) -> println("values_not_defined[$reason] $count") }
+    }
+}
+
+@Component
+@Scope("prototype")
+@Command(
+    name = "data",
+    mixinStandardHelpOptions = true,
+    description = [
+        "Import a Botascopia data export (CSV). Run ./ingest coldp and ./ingest botascopia schema first.",
+        "The file is streamed; a failed import writes nothing; a second run only writes what changed.",
+        "The contributors of the export are never stored, printed or logged.",
+    ],
+)
+class IngestBotascopiaDataCommand(
+    private val speciesDescriptionImportApi: SpeciesDescriptionImportApi,
+) : Callable<Int> {
+    @Spec lateinit var spec: CommandSpec
+
+    @Option(names = ["--file"], required = true, description = ["Path of the data export (CSV)."])
+    lateinit var file: String
+
+    @Option(names = ["--names"], description = ["CSV file name,taxon_id for the names the referential does not resolve alone."])
+    var names: String? = null
+
+    @Option(names = ["--limit"], description = ["Stop after N lines read (test on the real file)."])
+    var limit: Int? = null
+
+    @Option(names = ["--dry-run"], description = ["Read, check and count, write nothing."])
+    var dryRun: Boolean = false
+
+    override fun call(): Int = runBlocking {
+        limit?.let { if (it <= 0) throw ParameterException(spec.commandLine(), "--limit must be above 0") }
+        speciesDescriptionImportApi.importData(ImportDescriptionDataCommand(path = file, namesPath = names, limit = limit, dryRun = dryRun)).fold(
+            { error ->
+                System.err.println("FAILED ${error.message}")
+                1
+            },
+            { event ->
+                print(event.counters)
+                0
+            },
+        )
+    }
+
+    private fun print(counters: DescriptionDataImportCounters) {
+        println(if (counters.dryRun) "Botascopia data dry-run (nothing written)" else "Botascopia data import")
+        println("lines_read                  ${counters.linesRead}")
+        println("values_accepted             ${counters.valuesAccepted}")
+        counters.linesSkipped.forEach { (reason, count) -> println("lines_skipped[$reason] $count") }
+        println("photos_skipped              ${counters.photosSkipped}")
+        println("sources_left_out            ${counters.sourcesLeftOut}")
+        println("taxa_matched                ${counters.taxaMatched}")
+        println("unresolved_names            ${counters.unresolvedNames.size}")
+        counters.unresolvedNames.forEach { (name, lines) -> println("unresolved_name[$name] $lines") }
+        if (!counters.dryRun) {
+            println("values_inserted             ${counters.valuesInserted}")
+            println("values_updated              ${counters.valuesUpdated}")
+            println("values_unchanged            ${counters.valuesUnchanged}")
+            println("values_kept_outside_file    ${counters.valuesKeptOutsideFile}")
+        }
+        println("duration_ms                 ${counters.durationMillis}")
     }
 }
 

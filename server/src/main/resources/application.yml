@@ -119,6 +119,20 @@ plantaludum:
       period: PT1M
       max-clients: 100000
       idle-expiry: PT10M
+    # One allowance for the descriptions of all taxa, so that a client cannot read the whole base
+    # at full speed by changing taxon.
+    taxon-description:
+      requests: 60
+      period: PT1M
+      max-clients: 100000
+      idle-expiry: PT10M
+    # Lower than the others: the schema is a response of more than a megabyte that a client reads
+    # once per version. A 304 counts too.
+    description-schema:
+      requests: 10
+      period: PT1M
+      max-clients: 100000
+      idle-expiry: PT10M
     # Per account for a caller with a token, per client address otherwise. idle-expiry must stay
     # longer than period, or an idle caller gets a full allowance again before its period is over.
     feedback:

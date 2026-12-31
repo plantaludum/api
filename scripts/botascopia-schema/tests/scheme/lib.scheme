@@ -1,0 +1,15 @@
+// Blocks shared by the other files.
+bool := [ yes [@fr "oui"] | no [@fr "non"] ];
+
+[@fr "Couleur des $things"]
+color := [ $basic-colors | other: text [@fr "autre"] ];
+
+basic-colors := [ green [@fr "vert"] | brown:1 [@fr "brun"] ];
+
+[@fr "Taille des $things" "Mesurez plusieurs $things."]
+size := ( 1 - 30 )mm;
+
+hair := {
+  [@fr "Longueur des poils"]
+  length: [ short [@fr "courts"] | long [@fr "longs"] ];
+};

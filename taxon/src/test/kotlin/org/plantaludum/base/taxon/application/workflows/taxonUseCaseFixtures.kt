@@ -52,6 +52,9 @@ internal class FakeFindTaxonPort(
   override suspend fun findSpeciesByCanonicalNames(names: Collection<String>): Either<WorkflowError, List<Taxon>> =
     Either.Right(taxa.values.filter { it.rank.isSpecies && it.scientificName.canonical.value in names }.sortedBy { it.id.value })
 
+  override suspend fun findAcceptedByCanonicalNames(names: Collection<String>): Either<WorkflowError, List<Taxon>> =
+    Either.Right(taxa.values.filter { it.scientificName.canonical.value in names }.sortedBy { it.id.value })
+
   /** Walks the seeded parents, like the recursive query of the real adapter. */
   override suspend fun resolveSpecies(ids: Collection<TaxonId>): Either<WorkflowError, Map<TaxonId, TaxonId?>> =
     Either.Right(

@@ -10,4 +10,6 @@ databaseChangeLog:
   - include:
       file: db/changelog/feedback/db.changelog-feedback.yaml
   - include:
+      file: db/changelog/species-description/db.changelog-species-description.yaml
+  - include:
       file: db/changelog/seeder/db.changelog-seeder.yaml

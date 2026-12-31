@@ -57,6 +57,10 @@ plantaludum:
   rate-limit:
     feedback:
       requests: 100000
+    taxon-description:
+      requests: 100000
+    description-schema:
+      requests: 100000
   # No test may reach Linear: with empty values no forwarding exists. A test that checks the
   # forwarding fills them and points base-url at its own server.
   feedback:

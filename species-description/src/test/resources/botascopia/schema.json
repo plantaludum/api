@@ -1,0 +1,383 @@
+{
+  "formatVersion": 1,
+  "source": {
+    "repository": "https://example.org/botascopia/model.git",
+    "ref": "production",
+    "commit": "580e655ddcb1a9e04f72f5ff9d860448e25a4803",
+    "committedAt": "2026-12-02T15:17:12Z"
+  },
+  "language": "fra",
+  "sections": [
+    {
+      "key": "morphology",
+      "path": "morphology",
+      "type": "GROUP",
+      "openedBy": null,
+      "label": "Morphologie",
+      "help": null,
+      "children": [
+        {
+          "key": "life-mode",
+          "path": "morphology.life-mode",
+          "type": "GROUP",
+          "openedBy": null,
+          "label": "Mode de vie",
+          "help": null,
+          "children": [
+            {
+              "key": "milieu",
+              "path": "morphology.life-mode.milieu",
+              "type": "FIELD",
+              "openedBy": null,
+              "label": "Milieu de vie",
+              "help": "Où vit la plante",
+              "identifiesItem": false,
+              "kind": "WEIGHTED_CHOICE",
+              "options": [
+                {
+                  "key": "terrestrial",
+                  "label": "terrestre",
+                  "help": null,
+                  "defaultWeight": null
+                },
+                {
+                  "key": "aquatic",
+                  "label": "aquatique",
+                  "help": null,
+                  "defaultWeight": null
+                },
+                {
+                  "key": "epiphyte",
+                  "label": "épiphyte",
+                  "help": null,
+                  "defaultWeight": null
+                }
+              ],
+              "children": []
+            },
+            {
+              "key": "dev-type",
+              "path": "morphology.life-mode.dev-type",
+              "type": "FIELD",
+              "openedBy": null,
+              "label": "Type de développement",
+              "help": null,
+              "identifiesItem": false,
+              "kind": "WEIGHTED_CHOICE",
+              "options": [
+                {
+                  "key": "annual",
+                  "label": "annuelle",
+                  "help": null,
+                  "defaultWeight": null
+                },
+                {
+                  "key": "biennial",
+                  "label": "bisannuelle",
+                  "help": null,
+                  "defaultWeight": null
+                },
+                {
+                  "key": "perennial",
+                  "label": "vivace",
+                  "help": "vit plus de deux ans",
+                  "defaultWeight": null
+                }
+              ],
+              "children": [
+                {
+                  "key": "perennial",
+                  "path": "morphology.life-mode.dev-type.perennial",
+                  "type": "FIELD",
+                  "openedBy": "perennial",
+                  "label": "Durée de vie",
+                  "help": null,
+                  "identifiesItem": false,
+                  "kind": "SINGLE_CHOICE",
+                  "options": [
+                    {
+                      "key": "short",
+                      "label": "courte",
+                      "help": null,
+                      "defaultWeight": null
+                    },
+                    {
+                      "key": "long",
+                      "label": "longue",
+                      "help": null,
+                      "defaultWeight": null
+                    }
+                  ],
+                  "children": []
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "key": "outlook",
+          "path": "morphology.outlook",
+          "type": "GROUP",
+          "openedBy": null,
+          "label": "Aspect général",
+          "help": null,
+          "children": [
+            {
+              "key": "maximal-height",
+              "path": "morphology.outlook.maximal-height",
+              "type": "FIELD",
+              "openedBy": null,
+              "label": "Hauteur maximale",
+              "help": null,
+              "identifiesItem": false,
+              "kind": "RANGE",
+              "unit": "cm",
+              "min": null,
+              "max": null,
+              "children": []
+            },
+            {
+              "key": "illustration",
+              "path": "morphology.outlook.illustration",
+              "type": "GROUP",
+              "openedBy": null,
+              "label": "Illustration",
+              "help": null,
+              "children": [
+                {
+                  "key": "photo",
+                  "path": "morphology.outlook.illustration.photo",
+                  "type": "FIELD",
+                  "openedBy": null,
+                  "label": "Photo",
+                  "help": null,
+                  "identifiesItem": false,
+                  "kind": "PHOTO",
+                  "children": []
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "key": "vegetative",
+          "path": "morphology.vegetative",
+          "type": "GROUP",
+          "openedBy": null,
+          "label": "Appareil végétatif",
+          "help": null,
+          "children": [
+            {
+              "key": "buds",
+              "path": "morphology.vegetative.buds",
+              "type": "LIST",
+              "openedBy": null,
+              "label": "Bourgeons",
+              "help": null,
+              "itemLabel": "Bourgeon",
+              "itemHelp": "Un type de bourgeon",
+              "children": [
+                {
+                  "key": "bud-length",
+                  "path": "morphology.vegetative.buds[].bud-length",
+                  "type": "FIELD",
+                  "openedBy": null,
+                  "label": "Longueur du bourgeon",
+                  "help": null,
+                  "identifiesItem": false,
+                  "kind": "RANGE",
+                  "unit": "mm",
+                  "min": null,
+                  "max": null,
+                  "children": []
+                },
+                {
+                  "key": "shape",
+                  "path": "morphology.vegetative.buds[].shape",
+                  "type": "FIELD",
+                  "openedBy": null,
+                  "label": "Forme",
+                  "help": null,
+                  "identifiesItem": false,
+                  "kind": "MULTIPLE_CHOICE",
+                  "options": [
+                    {
+                      "key": "round",
+                      "label": "ronde",
+                      "help": null,
+                      "defaultWeight": null
+                    },
+                    {
+                      "key": "pointed",
+                      "label": "pointue",
+                      "help": null,
+                      "defaultWeight": null
+                    }
+                  ],
+                  "children": []
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "ecology",
+      "path": "ecology",
+      "type": "GROUP",
+      "openedBy": null,
+      "label": "Écologie",
+      "help": null,
+      "children": [
+        {
+          "key": "eive",
+          "path": "ecology.eive",
+          "type": "GROUP",
+          "openedBy": null,
+          "label": "Valeurs indicatrices",
+          "help": null,
+          "children": [
+            {
+              "key": "light",
+              "path": "ecology.eive.light",
+              "type": "FIELD",
+              "openedBy": null,
+              "label": "EIVE-Lumière",
+              "help": null,
+              "identifiesItem": false,
+              "kind": "RANGE",
+              "unit": null,
+              "min": 1,
+              "max": 10,
+              "children": []
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "properties",
+      "path": "properties",
+      "type": "GROUP",
+      "openedBy": null,
+      "label": "Propriétés",
+      "help": null,
+      "children": [
+        {
+          "key": "anecdote",
+          "path": "properties.anecdote",
+          "type": "FIELD",
+          "openedBy": null,
+          "label": "Anecdote",
+          "help": null,
+          "identifiesItem": false,
+          "kind": "TEXT",
+          "maxLength": 150,
+          "markdown": true,
+          "placeholder": "Ranunculus signifie « petite grenouille »",
+          "children": []
+        },
+        {
+          "key": "human-toxicity",
+          "path": "properties.human-toxicity",
+          "type": "FIELD",
+          "openedBy": null,
+          "label": "Toxicité pour l'humain",
+          "help": null,
+          "identifiesItem": false,
+          "kind": "WEIGHTED_CHOICE",
+          "options": [
+            {
+              "key": "yes",
+              "label": "oui",
+              "help": null,
+              "defaultWeight": null
+            },
+            {
+              "key": "no",
+              "label": "non",
+              "help": null,
+              "defaultWeight": 1
+            }
+          ],
+          "children": []
+        }
+      ]
+    },
+    {
+      "key": "not-confuse",
+      "path": "not-confuse",
+      "type": "GROUP",
+      "openedBy": null,
+      "label": "Ne pas confondre",
+      "help": null,
+      "children": [
+        {
+          "key": "confusion-threat",
+          "path": "not-confuse.confusion-threat",
+          "type": "FIELD",
+          "openedBy": null,
+          "label": "Risque de confusion",
+          "help": null,
+          "identifiesItem": false,
+          "kind": "WEIGHTED_CHOICE",
+          "options": [
+            {
+              "key": "yes",
+              "label": "confusion possible avec une (ou plusieurs) autre(s) espèce(s)",
+              "help": null,
+              "defaultWeight": null
+            },
+            {
+              "key": "no",
+              "label": "aucune confusion",
+              "help": null,
+              "defaultWeight": null
+            }
+          ],
+          "children": [
+            {
+              "key": "yes",
+              "path": "not-confuse.confusion-threat.yes",
+              "type": "LIST",
+              "openedBy": "yes",
+              "label": null,
+              "help": null,
+              "itemLabel": "Confusion possible avec",
+              "itemHelp": null,
+              "children": [
+                {
+                  "key": "name",
+                  "path": "not-confuse.confusion-threat.yes[].name",
+                  "type": "FIELD",
+                  "openedBy": null,
+                  "label": "Nom scientifique",
+                  "help": "Vérifiez bien l'orthographe",
+                  "identifiesItem": true,
+                  "kind": "TAXON_NAME",
+                  "placeholder": "Bellis perennis",
+                  "children": []
+                },
+                {
+                  "key": "description",
+                  "path": "not-confuse.confusion-threat.yes[].description",
+                  "type": "FIELD",
+                  "openedBy": null,
+                  "label": "Description",
+                  "help": null,
+                  "identifiesItem": false,
+                  "kind": "TEXT",
+                  "maxLength": null,
+                  "markdown": false,
+                  "placeholder": null,
+                  "children": []
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

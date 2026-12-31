@@ -61,6 +61,8 @@ Every `/api/**` route needs a valid token, except the routes that
 | `GET /api/v1/feed` | [Feed](#feed) |
 | `GET /api/v1/observations/random-images` | [Random photos](#random-photos) |
 | `GET /api/v1/observations/photo-sources` | [Photo sources](#photo-sources) |
+| `GET /api/v1/taxons/{id}/description` | [Species descriptions](#species-descriptions) |
+| `GET /api/v1/description-schema` | [Species descriptions](#species-descriptions) |
 | `GET /api/v1/user-profiles/{id}` | [Profiles](#profiles) |
 | `GET /api/v1/user-profiles/{id}/avatar` | [Profiles](#profiles) |
 | `GET /api/v1/quiz-statistics/{userId}` | [Recording and reading games](#recording-and-reading-games) |
@@ -94,6 +96,8 @@ Three layers:
   - `POST /api/v1/quizzes/{id}/game-photos`
   - `GET /api/v1/observations/random-images`
   - `GET /api/v1/observations/photo-sources`
+  - `GET /api/v1/taxons/{id}/description`
+  - `GET /api/v1/description-schema`
 
   A token sent to a public route is still checked: an invalid one answers `401`.
 - **A specific role**: add a method-level check. Two equivalent ways to
@@ -499,6 +503,60 @@ every other quiz. The header never causes a `400`, and the response carries
 
 The order of `GET /api/v1/quizzes/search` does not depend on the header or on the
 language of a quiz.
+
+## Species descriptions
+
+| Endpoint | Access | Notes |
+|---|---|---|
+| `GET /api/v1/taxons/{id}/description?verification=` | **public** (`permitAll` in `SecurityConfig`, for `GET` on this path), rate limited per client address | `200 TaxonDescriptionDtoOut`, with empty `sections` when the taxon has no value; `400 INVALID_VERIFICATION_FILTER` when `verification` is not `all`, `verified` or `unverified`; `404 TAXON_NOT_FOUND` when no taxon of the referential has this id; `429 TOO_MANY_REQUESTS` with `Retry-After` over the rate limit |
+| `GET /api/v1/description-schema` | **public** (`permitAll` in `SecurityConfig`, for `GET` on this exact path), rate limited per client address | `200 DescriptionSchemaDtoOut` with an `ETag`; `304` without a body when `If-None-Match` holds the current `ETag`; `404 DESCRIPTION_SCHEMA_NOT_FOUND` while no schema is loaded; `429 TOO_MANY_REQUESTS` with `Retry-After` over the rate limit |
+
+Both routes need no token and answer the same content with one, whatever the roles: a
+description holds nothing about a person, since the contributors of the source are never
+imported. A token, when sent, is checked like on any route, so an invalid one answers `401`.
+No other path under `/api/v1/taxons/` is public.
+
+**Rate limit.** Each route has its own `ClientAddressRateLimitFilter`, per client address, with
+or without a token, with the same `429` answer as the random photos:
+
+- descriptions: 60 requests per minute (`plantaludum.rate-limit.taxon-description.requests`
+  and `.period`). The allowance is one for all taxa, so a client cannot read the whole base at
+  full speed by changing taxon;
+- schema: 10 requests per minute (`plantaludum.rate-limit.description-schema.requests` and
+  `.period`). The schema is a large response that a client reads once per version.
+
+Every request counts, whatever its answer: a `400`, a `404` and a `304` use the allowance too.
+The buckets of the two routes are their own: a client over one limit is still served by the
+other route and by every other route.
+
+**Description of a taxon.** The taxon can be of any rank. The answer is a tree: the nodes of
+the description schema that lead to a value, in the order of the schema, and the items of a
+list in the order of their index. Each value carries its sources and its verification state.
+It is not paginated.
+
+- `verification` defaults to `all`. `verified` and `unverified` keep the values in that state
+  and the nodes that lead to them. `filledCount` and `verifiedCount` always count the whole
+  description, whatever the filter.
+- The filter is checked before the taxon: a wrong filter on an unknown taxon answers `400`.
+- Only the values that the current schema defines are served and counted. Photos are never
+  served. While no schema is loaded, every taxon of the referential answers `200` with empty
+  `sections`.
+- An id that cannot be a taxon id answers `404 TAXON_NOT_FOUND` too.
+
+**Description schema.** The answer is the current schema as a tree, with its version (the
+commit of the scheme it was loaded from), its labels, help texts and input hints. It is large
+and changes only when a schema is loaded or a text changes: a client keeps the `ETag` and
+sends it in `If-None-Match`. The `ETag` depends on the requested languages, so a client that
+changes language gets a `200`.
+
+**Language.** Both routes read the optional `Accept-Language` header and answer
+`Vary: Accept-Language`, with the same parsing as the
+[vernacular names](#language-of-vernacular-names). A text is served in the first requested
+language that has it, else in English, else in French, the language of the source. A value
+written by a contributor (a free text) is served as stored.
+
+Nothing is written through the API: the schema and the descriptions are loaded by an operator
+with `./ingest botascopia` ([ingestion.md](ingestion.md#species-descriptions)).
 
 ## Language of vernacular names
 

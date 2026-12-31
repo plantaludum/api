@@ -151,3 +151,8 @@ mvn-settings.xml
 deploy/env/*.env
 deploy/local/env/
 deploy/local/data/
+
+### Python (scripts/) ###
+.venv/
+__pycache__/
+.pytest_cache/

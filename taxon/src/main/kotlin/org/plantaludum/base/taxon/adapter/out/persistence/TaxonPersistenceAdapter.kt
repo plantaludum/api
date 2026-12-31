@@ -126,6 +126,25 @@ internal class TaxonPersistenceAdapter(
         }
     }
 
+    // No index serves this lookup: it runs once per import of a description export, on about a
+    // thousand names, and a sequential scan of the referential is cheaper than an index kept on
+    // every taxon write.
+    override suspend fun findAcceptedByCanonicalNames(names: Collection<String>): Either<WorkflowError, List<Taxon>> = withContextIO {
+        either {
+            if (names.isEmpty()) return@either emptyList()
+            val ids = workflowBoundary {
+                jdbcClient.sql(
+                    """
+                    SELECT id FROM taxon
+                    WHERE status = '${Taxon.ACCEPTED}' AND scientific_name_canonical IN (:names)
+                    ORDER BY id
+                    """.trimIndent()
+                ).param("names", names.distinct()).query(String::class.java).list().filterNotNull()
+            }
+            load(ids, LanguagePreference.DEFAULT).bind()
+        }
+    }
+
     override suspend fun resolveSpecies(ids: Collection<TaxonId>): Either<WorkflowError, Map<TaxonId, TaxonId?>> = withContextIO {
         either {
             if (ids.isEmpty()) return@either emptyMap()

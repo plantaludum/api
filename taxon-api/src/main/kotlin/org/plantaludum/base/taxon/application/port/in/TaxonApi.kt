@@ -27,6 +27,13 @@ data class GetTaxaWithIdsQuery(
 data class GetTaxaByCanonicalNamesQuery(val names: List<String>): Query
 
 /**
+ * Accepted taxa of any rank (family, genus, species, subspecies...) whose canonical name is one
+ * of [names], matched exactly. A synonym is never returned. A name with several taxa is ambiguous
+ * and the caller decides what to do.
+ */
+data class GetAcceptedTaxaByCanonicalNamesQuery(val names: List<String>): Query
+
+/**
  * The species of each taxon in [taxonIds]: the taxon itself when it is a species, else its closest
  * species ancestor. Used to attach an observation to its species as well as to its exact taxon.
  */
@@ -55,6 +62,11 @@ data class TaxaByCanonicalNameRetrievedEvent(
     val byName: Map<String, List<TaxonDtoOut>>
 ): AppEvent(), TaxonEvent
 
+/** Every requested name is a key; its list is empty when no accepted taxon has that name. */
+data class AcceptedTaxaByCanonicalNameRetrievedEvent(
+    val byName: Map<String, List<TaxonDtoOut>>
+): AppEvent(), TaxonEvent
+
 /**
  * Unknown taxon ids are absent from [speciesByTaxon]. The value is null when the taxon is above
  * the species rank, or when no species ancestor is in the referential.
@@ -79,5 +91,6 @@ interface TaxonApi {
     suspend fun getTaxonWithId(query: GetTaxonWithIdQuery): Either<ApplicationError, TaxonRetrievedEvent>
     suspend fun getTaxaWithIds(query: GetTaxaWithIdsQuery): Either<ApplicationError, TaxaRetrievedEvent>
     suspend fun getTaxaByCanonicalNames(query: GetTaxaByCanonicalNamesQuery): Either<ApplicationError, TaxaByCanonicalNameRetrievedEvent>
+    suspend fun getAcceptedTaxaByCanonicalNames(query: GetAcceptedTaxaByCanonicalNamesQuery): Either<ApplicationError, AcceptedTaxaByCanonicalNameRetrievedEvent>
     suspend fun resolveObservationTaxa(query: ResolveObservationTaxaQuery): Either<ApplicationError, ObservationTaxaResolvedEvent>
 }

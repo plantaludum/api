@@ -2,9 +2,11 @@ package org.plantaludum.base.server.config
 
 import org.plantaludum.base.server.ratelimit.ClientAddressRateLimit
 import org.plantaludum.base.server.ratelimit.ClientAddressRateLimitFilter
+import org.plantaludum.base.server.ratelimit.DescriptionSchemaRateLimitProperties
 import org.plantaludum.base.server.ratelimit.FeedbackRateLimitProperties
 import org.plantaludum.base.server.ratelimit.PhotoSourcesRateLimitProperties
 import org.plantaludum.base.server.ratelimit.RandomImagesRateLimitProperties
+import org.plantaludum.base.server.ratelimit.TaxonDescriptionRateLimitProperties
 import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.boot.web.servlet.FilterRegistrationBean
 import org.springframework.boot.security.autoconfigure.web.servlet.SecurityFilterProperties
@@ -17,6 +19,8 @@ import org.springframework.context.annotation.Profile
 @EnableConfigurationProperties(
     RandomImagesRateLimitProperties::class,
     PhotoSourcesRateLimitProperties::class,
+    TaxonDescriptionRateLimitProperties::class,
+    DescriptionSchemaRateLimitProperties::class,
     FeedbackRateLimitProperties::class,
 )
 class RateLimitConfig {
@@ -29,13 +33,25 @@ class RateLimitConfig {
     fun photoSourcesRateLimitFilter(properties: PhotoSourcesRateLimitProperties): FilterRegistrationBean<ClientAddressRateLimitFilter> =
         beforeSecurity(ClientAddressRateLimitFilter.PHOTO_SOURCES_PATH, "photo sources", properties)
 
+    @Bean
+    fun taxonDescriptionRateLimitFilter(properties: TaxonDescriptionRateLimitProperties): FilterRegistrationBean<ClientAddressRateLimitFilter> =
+        beforeSecurity(ClientAddressRateLimitFilter.TAXON_DESCRIPTION_PATH, "species descriptions", properties, mapping = "/api/v1/taxons/*")
+
+    @Bean
+    fun descriptionSchemaRateLimitFilter(properties: DescriptionSchemaRateLimitProperties): FilterRegistrationBean<ClientAddressRateLimitFilter> =
+        beforeSecurity(ClientAddressRateLimitFilter.DESCRIPTION_SCHEMA_PATH, "the description schema", properties)
+
     /**
      * Runs before the Spring Security filter chain, so that a caller over the limit is refused
      * whether it sends a token or not, and before the token is decoded.
+     *
+     * [mapping] is the servlet mapping the filter is registered on. A servlet mapping has no
+     * wildcard inside a path, so a [path] with a variable is registered on its prefix, and the
+     * filter itself keeps the requests of its path.
      */
-    private fun beforeSecurity(path: String, subject: String, limit: ClientAddressRateLimit) =
+    private fun beforeSecurity(path: String, subject: String, limit: ClientAddressRateLimit, mapping: String = path) =
         FilterRegistrationBean(ClientAddressRateLimitFilter(path, subject, limit)).apply {
-            urlPatterns = listOf(path)
+            urlPatterns = listOf(mapping)
             order = SecurityFilterProperties.DEFAULT_FILTER_ORDER - 1
         }
 }

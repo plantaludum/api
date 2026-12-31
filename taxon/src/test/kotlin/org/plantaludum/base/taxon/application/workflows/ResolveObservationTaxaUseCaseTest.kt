@@ -4,6 +4,7 @@ import assertk.assertThat
 import assertk.assertions.isEqualTo
 import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.Test
+import org.plantaludum.base.taxon.application.port.`in`.GetAcceptedTaxaByCanonicalNamesQuery
 import org.plantaludum.base.taxon.application.port.`in`.GetTaxaByCanonicalNamesQuery
 import org.plantaludum.base.taxon.application.port.`in`.ResolveObservationTaxaQuery
 
@@ -46,6 +47,32 @@ class FindTaxaByCanonicalNamesUseCaseTest {
 
     assertThat(byName.mapValues { (_, taxa) -> taxa.map { it.id } }).isEqualTo(
       mapOf("Bellis perennis" to listOf("A1"), "Dup name" to listOf("D1", "D2"), "Bellis" to emptyList(), "Nope" to emptyList()),
+    )
+  }
+
+  @Test
+  fun `every requested name is a key, with the accepted taxa of that name at any rank`() {
+    val find = FakeFindTaxonPort().apply {
+      seed(aTaxon("F1", canonical = "Asteraceae", rank = "family"))
+      seed(aTaxon("G1", canonical = "Bellis", rank = "genus"))
+      seed(aTaxon("A1", canonical = "Bellis perennis"))
+      seed(aTaxon("D1", canonical = "Dup name"))
+      seed(aTaxon("D2", canonical = "Dup name", rank = "genus"))
+    }
+
+    val byName = runBlocking {
+      FindTaxaByCanonicalNamesUseCase(find)
+        .executeAnyRank(GetAcceptedTaxaByCanonicalNamesQuery(listOf("Asteraceae", "Bellis", "Bellis perennis", "Dup name", "Nope", "Bellis")))
+    }.getOrNull()!!.byName
+
+    assertThat(byName.mapValues { (_, taxa) -> taxa.map { it.id } }).isEqualTo(
+      mapOf(
+        "Asteraceae" to listOf("F1"),
+        "Bellis" to listOf("G1"),
+        "Bellis perennis" to listOf("A1"),
+        "Dup name" to listOf("D1", "D2"),
+        "Nope" to emptyList(),
+      ),
     )
   }
 }

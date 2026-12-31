@@ -32,3 +32,21 @@ class PhotoSourcesRateLimitProperties(
     override val maxClients: Long = 100_000,
     override val idleExpiry: Duration = Duration.ofMinutes(10),
 ) : ClientAddressRateLimit
+
+/** Rate limit of `GET /api/v1/taxons/{id}/description`, counted over all taxa. */
+@ConfigurationProperties(prefix = "plantaludum.rate-limit.taxon-description")
+class TaxonDescriptionRateLimitProperties(
+    override val requests: Long = 60,
+    override val period: Duration = Duration.ofMinutes(1),
+    override val maxClients: Long = 100_000,
+    override val idleExpiry: Duration = Duration.ofMinutes(10),
+) : ClientAddressRateLimit
+
+/** Rate limit of `GET /api/v1/description-schema`. */
+@ConfigurationProperties(prefix = "plantaludum.rate-limit.description-schema")
+class DescriptionSchemaRateLimitProperties(
+    override val requests: Long = 10,
+    override val period: Duration = Duration.ofMinutes(1),
+    override val maxClients: Long = 100_000,
+    override val idleExpiry: Duration = Duration.ofMinutes(10),
+) : ClientAddressRateLimit

@@ -1,0 +1,125 @@
+databaseChangeLog:
+  - changeSet:
+      id: species-description-1
+      author: celestin.besson
+      comment: >
+        Description schema, its labels, and the description values of the taxa with their sources.
+        Additive: a version of the API that does not know the tables ignores them, so the
+        migration can run before or after the deployment.
+      changes:
+        # description_schema_single_current: at most one version is the current schema.
+        # taxon_id has no foreign key: the description module reads the referential through its
+        # contract only, as the quiz module does.
+        # description_source_unique indexes a hash because a reference is free text of any length,
+        # which a B-tree entry cannot hold beyond a third of a page.
+        # description_label has no schema version: a text belongs to a position, so that a text
+        # added outside a schema load outlives the next version.
+        - sql:
+            sql: |
+              CREATE TABLE description_schema (
+                id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+                source_repository text NOT NULL,
+                source_ref text NOT NULL,
+                source_commit varchar(64) NOT NULL UNIQUE,
+                source_committed_at timestamptz NOT NULL,
+                loaded_at timestamptz NOT NULL,
+                current boolean NOT NULL
+              );
+              CREATE UNIQUE INDEX description_schema_single_current ON description_schema (current) WHERE current;
+
+              CREATE TABLE description_node (
+                schema_id bigint NOT NULL REFERENCES description_schema (id) ON DELETE CASCADE,
+                path text NOT NULL,
+                parent_path text,
+                position integer NOT NULL,
+                key text NOT NULL,
+                type varchar(16) NOT NULL CHECK (type IN ('GROUP', 'LIST', 'FIELD')),
+                opened_by text,
+                kind varchar(32) CHECK (kind IN (
+                  'WEIGHTED_CHOICE', 'MULTIPLE_CHOICE', 'SINGLE_CHOICE', 'TEXT', 'RANGE', 'PHOTO', 'TAXON_NAME'
+                )),
+                unit varchar(16),
+                min_value numeric,
+                max_value numeric,
+                max_length integer,
+                markdown boolean NOT NULL DEFAULT false,
+                identifies_item boolean NOT NULL DEFAULT false,
+                PRIMARY KEY (schema_id, path),
+                CONSTRAINT description_node_field_has_kind CHECK ((type = 'FIELD') = (kind IS NOT NULL))
+              );
+
+              CREATE TABLE description_option (
+                schema_id bigint NOT NULL,
+                field_path text NOT NULL,
+                key text NOT NULL,
+                position integer NOT NULL,
+                default_weight numeric,
+                PRIMARY KEY (schema_id, field_path, key),
+                FOREIGN KEY (schema_id, field_path) REFERENCES description_node (schema_id, path) ON DELETE CASCADE
+              );
+
+              CREATE TABLE description_label (
+                path text NOT NULL,
+                option_key text NOT NULL DEFAULT '',
+                kind varchar(16) NOT NULL CHECK (kind IN ('LABEL', 'HELP', 'PLACEHOLDER')),
+                language varchar(3) NOT NULL,
+                text text NOT NULL,
+                origin varchar(16) NOT NULL CHECK (origin IN ('BOTASCOPIA', 'PLANTALUDUM')),
+                updated_at timestamptz NOT NULL DEFAULT now(),
+                PRIMARY KEY (path, option_key, kind, language)
+              );
+              CREATE INDEX description_label_updated_at ON description_label (updated_at);
+
+              CREATE TABLE taxon_description_value (
+                id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+                taxon_id varchar(32) NOT NULL,
+                path text NOT NULL,
+                field_path text NOT NULL,
+                value jsonb NOT NULL,
+                verified boolean NOT NULL,
+                origin varchar(16) NOT NULL CHECK (origin IN ('BOTASCOPIA')),
+                updated_at timestamptz NOT NULL,
+                CONSTRAINT taxon_description_value_unique UNIQUE (taxon_id, path)
+              );
+              CREATE INDEX taxon_description_value_field_path ON taxon_description_value (field_path);
+
+              CREATE TABLE description_source (
+                id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+                kind varchar(16) NOT NULL CHECK (kind IN ('ISBN', 'URL', 'DOI', 'REFERENCE', 'OBSERVATION')),
+                reference text NOT NULL
+              );
+              CREATE UNIQUE INDEX description_source_unique ON description_source (kind, md5(reference));
+
+              CREATE TABLE taxon_description_value_source (
+                value_id bigint NOT NULL REFERENCES taxon_description_value (id) ON DELETE CASCADE,
+                position integer NOT NULL,
+                source_id bigint NOT NULL REFERENCES description_source (id),
+                PRIMARY KEY (value_id, position)
+              );
+              CREATE INDEX taxon_description_value_source_source ON taxon_description_value_source (source_id);
+        # The revision of the texts is their count and their latest updated_at: the trigger keeps
+        # it true for a text changed by any writer, including a manual statement.
+        - sql:
+            splitStatements: false
+            sql: |
+              CREATE FUNCTION description_label_touch() RETURNS trigger LANGUAGE plpgsql AS $$
+              BEGIN
+                NEW.updated_at := clock_timestamp();
+                RETURN NEW;
+              END
+              $$;
+              CREATE TRIGGER description_label_touch BEFORE INSERT OR UPDATE ON description_label
+                FOR EACH ROW EXECUTE FUNCTION description_label_touch();
+      # The loaded schemas, the labels and every description are lost; the schema load and the
+      # data import of the ingestion CLI restore what came from Botascopia.
+      rollback:
+        - sql:
+            sql: |
+              DROP TABLE IF EXISTS taxon_description_value_source;
+              DROP TABLE IF EXISTS description_source;
+              DROP TABLE IF EXISTS taxon_description_value;
+              DROP TABLE IF EXISTS description_label;
+              DROP FUNCTION IF EXISTS description_label_touch();
+              DROP TABLE IF EXISTS description_option;
+              DROP TABLE IF EXISTS description_node;
+              DROP TABLE IF EXISTS description_schema;

@@ -1,0 +1,9 @@
+# Entry point of the scheme written for the tests.
+plant := {
+  [@fr "Aspect"]
+  [@icon "/images/aspect.svg"]
+  aspect;
+  [@fr "Culture"]
+  culture: @[yes (culture) [@fr "oui"] | no [@fr "non"]];
+  notes;
+};

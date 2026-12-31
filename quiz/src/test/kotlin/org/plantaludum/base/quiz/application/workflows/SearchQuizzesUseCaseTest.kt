@@ -105,6 +105,7 @@ private class FakeTaxonApi(private val taxa: Map<Long, TaxonDtoOut>) : TaxonApi 
         }
     override suspend fun getTaxonWithId(query: GetTaxonWithIdQuery) = TODO()
   override suspend fun getTaxaByCanonicalNames(query: org.plantaludum.base.taxon.application.port.`in`.GetTaxaByCanonicalNamesQuery) = TODO()
+  override suspend fun getAcceptedTaxaByCanonicalNames(query: org.plantaludum.base.taxon.application.port.`in`.GetAcceptedTaxaByCanonicalNamesQuery) = TODO()
   override suspend fun resolveObservationTaxa(query: org.plantaludum.base.taxon.application.port.`in`.ResolveObservationTaxaQuery) = TODO()
 }
 

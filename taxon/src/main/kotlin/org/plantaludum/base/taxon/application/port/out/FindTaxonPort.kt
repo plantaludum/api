@@ -21,6 +21,9 @@ internal interface FindTaxonPort {
     /** Accepted species whose canonical name is exactly one of [names]. */
     suspend fun findSpeciesByCanonicalNames(names: Collection<String>): Either<WorkflowError, List<Taxon>>
 
+    /** Accepted taxa of any rank whose canonical name is exactly one of [names]. */
+    suspend fun findAcceptedByCanonicalNames(names: Collection<String>): Either<WorkflowError, List<Taxon>>
+
     /**
      * The species of each known taxon of [ids], walking up `parent_id`. Unknown ids are absent; the
      * value is null when no ancestor of rank species is in the referential.

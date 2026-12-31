@@ -408,6 +408,26 @@ class TaxonPersistenceAdapterArrowContractTest {
   }
 
   @Test
+  fun `finds accepted taxa of any rank by exact canonical name, and never a synonym`() {
+    insertTaxon(910_401, "Qanyrankaceae", rank = "family")
+    insertTaxon(910_402, "Qanyrank", rank = "genus")
+    insertTaxon(910_403, "Qanyrank alpha")
+    insertTaxon(910_404, "Qanyrank alpha subsp. beta", rank = "subspecies", parentId = 910_403)
+    insertTaxon(910_405, "Qanyrank shared")
+    insertTaxon(910_406, "Qanyrank shared", rank = "genus")
+    insertTaxon(910_407, "Qanyrank former")
+    jdbcClient.sql("update taxon set status = 'synonym' where id = '910407'").update()
+
+    val found = runBlocking {
+      taxonPersistenceAdapter.findAcceptedByCanonicalNames(
+        listOf("Qanyrankaceae", "Qanyrank", "Qanyrank alpha subsp. beta", "Qanyrank shared", "Qanyrank former", "Qanyrank alph"),
+      )
+    }.getOrNull()!!
+
+    assertThat(found.map { it.id.value }).containsExactly("910401", "910402", "910404", "910405", "910406")
+  }
+
+  @Test
   fun `resolves the species of a taxon by walking up its parents`() {
     insertTaxon(910_081, "Qresolve", rank = "genus")
     insertTaxon(910_082, "Qresolve alpha", parentId = 910_081)

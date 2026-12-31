@@ -1,0 +1,21 @@
+[@fr "Conditions de culture"]
+culture := {
+  [@fr "Arrosée"]
+  watered: ?bool;
+  [@fr "Remarque" "Une phrase."]
+  remark: (text [@placeholder "ex : $example"]
+                [@var-fr "example" "arrosée le soir"]
+                [@maxchar 70]
+                [@markdown]);
+  [@fr "Titre"]
+  title: text [@maxchar 40];
+};
+
+[@fr "Notes"]
+notes := {
+  [@fr "Risque"]
+  risk: [ no (no-risk) [@fr "aucun"] | yes [@fr "oui"] ];
+};
+
+[@fr "Pourquoi aucun risque"]
+no-risk := (text [@markdown]);

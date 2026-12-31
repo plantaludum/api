@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Thin wrapper around the ingestion CLI: `./ingest coldp|gbif ...`.
+# Thin wrapper around the ingestion CLI: `./ingest coldp|gbif|botascopia ...`.
 # Prerequisites: the target Postgres is up and its schema is migrated (`mvn -N liquibase:update`),
 # exactly like `./seed`. Order and volumes: docs/ingestion.md.
 # The heap is capped: the importers stream their files, so a full import needs no more.

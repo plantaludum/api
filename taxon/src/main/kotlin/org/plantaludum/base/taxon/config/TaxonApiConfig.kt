@@ -1,6 +1,7 @@
 package org.plantaludum.base.taxon.config
 
 import org.plantaludum.base.taxon.adapter.out.coldp.ColdpFileReader
+import org.plantaludum.base.taxon.application.port.`in`.GetAcceptedTaxaByCanonicalNamesQuery
 import org.plantaludum.base.taxon.application.port.`in`.GetTaxaByCanonicalNamesQuery
 import org.plantaludum.base.taxon.application.port.`in`.EnsureColSubspeciesCommand
 import org.plantaludum.common.application.error.ApplicationError
@@ -71,6 +72,9 @@ class TaxonApiConfig {
 
       override suspend fun getTaxaByCanonicalNames(query: GetTaxaByCanonicalNamesQuery) =
         findTaxaByCanonicalNamesUseCase.execute(query)
+
+      override suspend fun getAcceptedTaxaByCanonicalNames(query: GetAcceptedTaxaByCanonicalNamesQuery) =
+        findTaxaByCanonicalNamesUseCase.executeAnyRank(query)
 
       override suspend fun resolveObservationTaxa(query: ResolveObservationTaxaQuery) =
         resolveObservationTaxaUseCase.execute(query)

@@ -1,0 +1,22 @@
+[project]
+name = "botascopia-schema"
+version = "0.1.0"
+description = "Writes the description schema file from the Botascopia scheme repository"
+requires-python = ">=3.11"
+dependencies = []
+
+[project.scripts]
+botascopia-schema = "botascopia_schema.cli:main"
+
+[dependency-groups]
+dev = ["pytest>=8"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/botascopia_schema"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

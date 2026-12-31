@@ -60,6 +60,13 @@ jobs:
       - name: Test the promotion script
         run: scripts/promote-test.sh
 
+      - name: Set up uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+
+      # --locked fails when uv.lock no longer matches pyproject.toml, instead of resolving again.
+      - name: Test the schema script
+        run: uv run --locked --project scripts/botascopia-schema pytest
+
       - name: Determine the new commits
         id: new-commits
         env:

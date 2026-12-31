@@ -1,0 +1,48 @@
+[@fr "Aspect général"]
+[@var-fr "things" "tiges"]
+aspect := {
+  color;
+  [@fr "Hauteur"]
+  height: (10-400) cm;
+  [@fr "Indice"]
+  index: ?(1 - 9)ua;
+  [@main-image]
+  [@fr "Photo"]
+  photo: image;
+  [@fr "Poils"]
+  hairy: [
+      yes { $hair; density: bool } [@fr "poilue"]
+    | no:1 [@fr "glabre"]
+  ];
+  [@fr "Feuilles"]
+  [@var-fr "things" "feuilles"]
+  leaves: !leaf;
+  [@fr "Bourgeons"]
+  buds: ?[
+      none [@fr "aucun"]
+    | some (!bud) [@fr "présents"] [@var-fr "things" "bourgeons"]
+  ];
+  [@fr "Floraison"]
+  flowering: *[ spring [@fr "printemps"] | summer [@fr "été"] ];
+  [@fr "Forme"]
+  shape: [
+      round [@fr "ronde"]
+    | lobed [ shallow [@fr "peu"] | deep [@fr "beaucoup"] ] [@fr "lobée"]
+  ];
+};
+
+[@fr "Feuille"]
+leaf := {
+  [@key]
+  [@fr "Position"]
+  position: [ base [@fr "à la base"] | stem [@fr "sur la tige"] ];
+  size;
+  color;
+};
+
+[@fr "Bourgeon"]
+bud := ?{
+  [@key]
+  name: (taxon [@fr "Nom"]);
+  size;
+};

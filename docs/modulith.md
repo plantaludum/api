@@ -576,6 +576,33 @@ staging tables and the `COPY` streams stay inside each module's
 `observation`, declared in its ArchUnit rules. Neither module reads the other's
 tables.
 
+### Example: species descriptions and `taxon-api`
+
+`species-description` stores the description schema and the description of each taxon. It
+depends on `common`, on its own contract and on `taxon-api`, and on no other module.
+
+- Its contract module, `species-description-api`, holds only `SpeciesDescriptionImportApi`
+  (load a schema file, import a data export), which `./ingest botascopia` drives from `server`
+  like the two imports above.
+- Its two reads are web endpoints of the module itself. Their port,
+  `SpeciesDescriptionReadApi`, stays in the implementation module, as `FeedbackApi` does: no
+  other module reads a description.
+- A description is attached to a taxon by its id only. The table of values has no foreign key
+  to `taxon`, and the module never reads the tables of `taxon`.
+
+It asks `taxon` two questions, through its own port (`TaxonLookupPort`) and the
+`TaxonLookupAdapter` in `adapter.out.module`:
+
+- `TaxonApi.getAcceptedTaxaByCanonicalNames`: the accepted taxa of each name of an export, in
+  one call for the whole file. A name with no taxon or with several is left to the caller,
+  which looks it up in the mapping file of the operator;
+- `TaxonApi.getTaxaWithIds`: which ids exist, for the taxon of a read and for the ids of the
+  mapping file.
+
+The readers of the schema file and of the export are the `adapter.out.botascopia` adapter,
+declared in the ArchUnit rules of the module. `taxon` does not know that descriptions exist:
+the edge goes one way.
+
 ### Quiz creation enrichment
 
 The quiz JDBC adapter writes the quiz aggregate and its enrichment intention in one local

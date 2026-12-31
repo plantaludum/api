@@ -25,7 +25,7 @@ result of its push to `staging`, and it starts the
 
 | Check | What it verifies |
 | --- | --- |
-| `commits` | The messages of the new commits follow the [commit rule](#the-commit-rule), and the changelog and the version are the generated ones ([changelog check](#the-changelog-check)). It first runs `shellcheck` on the scripts of `scripts/`, which hold the rule, the [release](releases.md) and the [promotion](branching.md#promote), and their tests |
+| `commits` | The messages of the new commits follow the [commit rule](#the-commit-rule), and the changelog and the version are the generated ones ([changelog check](#the-changelog-check)). It first runs `shellcheck` on the scripts of `scripts/`, which hold the rule, the [release](releases.md) and the [promotion](branching.md#promote), and their tests, then the tests of the Python script that writes the [description schema file](../ingestion.md#the-schema-script), with `uv` |
 | `build` | The avatar generator builds and passes its tests, then the whole API compiles and passes every test with `mvn test`, [Testcontainers](../testcontainers.md) tests included |
 | `deployment` | The history holds no secret, the files of the [production stack](architecture.md) are valid, and the API image builds and runs a command. Nothing is pushed |
 
@@ -68,6 +68,9 @@ Open the failing check from the commit or the pull request on GitHub, then the s
   [Fix a rejected commit](#fix-a-rejected-commit).
 - **Check the changelog and the version**: the log lists each rejected commit with the reason.
   See [The changelog check](#the-changelog-check).
+- **Test the schema script**: pytest lists the failing tests under `FAILED`. A message about
+  `uv.lock` means that `scripts/botascopia-schema/pyproject.toml` changed without its lock file:
+  run `uv lock --project scripts/botascopia-schema` and commit the result.
 - **Build and test the API**: start from the end of the log. Maven names each failing test there,
   under `Failures:` or `Errors:`, or the file that does not compile. Do not search for `ERROR`: the
   tests of failure cases log errors in a green run too. See
@@ -101,6 +104,13 @@ The changelog check, on the same commits, with the same range and the same exit 
 
 ```sh
 scripts/check-changelog.sh
+```
+
+The tests of the schema script need [uv](https://docs.astral.sh/uv/), which installs Python and
+pytest by itself:
+
+```sh
+uv run --project scripts/botascopia-schema pytest
 ```
 
 The avatar generator, then the whole API, in the order of the workflow:

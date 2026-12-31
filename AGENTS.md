@@ -32,8 +32,9 @@ The root build is Maven-based. Current modules, as declared in `pom.xml`, are:
 - `quiz`, `quiz-api`
 - `feed`, `feed-api`
 - `feedback`
+- `species-description`, `species-description-api`
 
-In the current structure, the `*-api` modules define contracts that other modules can depend on. The concrete bounded-context modules (`user`, `taxon`, `observation`, `quiz`, `feed`) depend on `common` plus their own API module. `feedback` has no API module: no other module calls it. The `server` module composes the application.
+In the current structure, the `*-api` modules define contracts that other modules can depend on. The concrete bounded-context modules (`user`, `taxon`, `observation`, `quiz`, `feed`, `species-description`) depend on `common` plus their own API module. `feedback` has no API module: no other module calls it. The `server` module composes the application.
 
 ## Architecture Rules
 
@@ -164,6 +165,8 @@ Useful commands:
 - `mvn -pl quiz -am test`
 - `mvn -pl feed -am test`
 - `mvn -pl feedback -am test`
+- `mvn -pl species-description -am test`
+- `uv run --project scripts/botascopia-schema pytest` (the script that writes the description schema file)
 - `mvn -pl server test`
 - `docker compose -f dev/docker-compose.yaml up -d`: Postgres on port 5455 and Keycloak on port 8095
 - `mvn -N liquibase:update`: apply the migrations (development, reads `liquibase.properties`)

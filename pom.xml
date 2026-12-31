@@ -59,6 +59,8 @@
         <module>feed</module>
         <module>feed-api</module>
         <module>feedback</module>
+        <module>species-description</module>
+        <module>species-description-api</module>
 <!--        <module></module>-->
 <!--        <module>-api</module>-->
     </modules>
@@ -288,6 +290,16 @@
                 <artifactId>feedback</artifactId>
                 <version>1.0-SNAPSHOT</version>
             </dependency>
+            <dependency>
+                <groupId>org.plantaludum</groupId>
+                <artifactId>species-description-api</artifactId>
+                <version>1.0-SNAPSHOT</version>
+            </dependency>
+            <dependency>
+                <groupId>org.plantaludum</groupId>
+                <artifactId>species-description</artifactId>
+                <version>1.0-SNAPSHOT</version>
+            </dependency>
 
             <dependency>
                 <groupId>io.github.oshai</groupId>
@@ -485,7 +497,7 @@
                 <inherited>false</inherited>
                 <configuration>
                     <propertyFile>liquibase.properties</propertyFile>
-                    <searchPath>${project.basedir},${project.basedir}/server/src/main/resources,${project.basedir}/user/src/main/resources,${project.basedir}/taxon/src/main/resources,${project.basedir}/observation/src/main/resources,${project.basedir}/quiz/src/main/resources,${project.basedir}/feedback/src/main/resources</searchPath>
+                    <searchPath>${project.basedir},${project.basedir}/server/src/main/resources,${project.basedir}/user/src/main/resources,${project.basedir}/taxon/src/main/resources,${project.basedir}/observation/src/main/resources,${project.basedir}/quiz/src/main/resources,${project.basedir}/feedback/src/main/resources,${project.basedir}/species-description/src/main/resources</searchPath>
                 </configuration>
             </plugin>
         </plugins>
