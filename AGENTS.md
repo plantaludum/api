@@ -141,7 +141,7 @@ These constraints are not aspirational only; the repository already enforces key
 - `sdk/` is a separate Gradle project that generates the Kotlin client from the OpenAPI document.
 - When an endpoint or DTO changes, regenerate `sdk/specs/api-docs.json` and the SDK sources together with `sdk/scripts/generate.sh`. Never edit them by hand.
 - The SDK has the version of the API and is published by a release only, when the release commit is promoted to `main`: see [docs/deployment/releases.md](docs/deployment/releases.md). Before that, a client is built against the SDK sources or a local publication ([sdk/README.md](sdk/README.md)).
-- A breaking change needs an explicit versioning decision. Mark its commit with `!` or a `BREAKING CHANGE:` footer: it raises the major version.
+- A breaking change needs an explicit versioning decision. Mark its commit with `!` or a `BREAKING CHANGE:` footer: it raises the major version, or the minor version while the version is `0.x`.
 - State the pagination, default order, permissions and errors of every endpoint you change, and update `docs/roles-and-permissions.md`.
 
 ## Testing Expectations

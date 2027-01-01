@@ -143,19 +143,27 @@ add 2026-03-02T10:00:00Z 'fix: answer 404 on an unknown quiz'
 assert_next_version 0.22.1
 end
 
-begin 'a breaking change marked with ! raises the major number'
+begin 'a breaking change marked with ! raises the minor number of a 0.x version'
 released_history
 add 2026-03-01T10:00:00Z 'feat(quiz): rename a quiz'
 add 2026-03-02T10:00:00Z 'feat(api)!: remove the legacy feed route'
-assert_next_version 1.0.0
+assert_next_version 0.23.0
 end
 
-begin 'a breaking change in a footer raises the major number'
+begin 'a breaking change in a footer raises the minor number of a 0.x version'
 released_history
 add 2026-03-01T10:00:00Z 'fix(feed): keep the order of the feed' 'The order was lost on the second page.
 
 BREAKING CHANGE: the feed is ordered by date'
-assert_next_version 1.0.0
+assert_next_version 0.23.0
+end
+
+begin 'a breaking change raises the major number from 1.0.0 on'
+released_history
+add 2026-03-01T10:00:00Z 'chore(release): v1.0.0'
+git tag v1.0.0
+add 2026-03-02T10:00:00Z 'fix(api)!: remove the legacy feed route'
+assert_next_version 2.0.0
 end
 
 begin 'docs, build and ci commits only raise the patch number'

@@ -86,7 +86,8 @@ not choose it.
 
 | The commits hold | The version becomes | Example after `0.22.0` |
 | --- | --- | --- |
-| A breaking change | Next major version | `1.0.0` |
+| A breaking change, from `1.0.0` on | Next major version | `2.0.0` after `1.4.0` |
+| A breaking change, while the version is `0.x` | Next minor version | `0.23.0` |
 | Otherwise, a `feat` commit | Next minor version | `0.23.0` |
 | Otherwise, anything else | Next patch version | `0.22.1` |
 
@@ -94,8 +95,10 @@ A breaking change is a commit with `!` before the colon of its subject, or with 
 `BREAKING CHANGE:` footer in its body. A release that holds only `docs`, `build` or `ci`
 commits still gets a new patch version, because every deployment has a version.
 
-A major version tells that the contract of the API changed in a way that breaks a client of
-the previous version.
+From `1.0.0` on, a major version tells that the contract of the API changed in a way that
+breaks a client of the previous version. While the version is `0.x`, no commit raises the major
+number: a breaking change raises the minor number, and its section of the changelog still
+lists it under **Breaking Changes**. `1.0.0` is not computed: it needs a decision of its own.
 
 `VERSION`, at the root of the repository, holds the last prepared version. A release commit is
 a commit whose subject is `chore(release): vX.Y.Z` and whose `VERSION` file holds `X.Y.Z`.

@@ -99,4 +99,6 @@ sort_commits = "oldest"
 
 [bump]
 features_always_bump_minor = true
-breaking_always_bump_major = true
+# While the major number is 0, a breaking change raises the minor number: the first major
+# version is a decision of its own, not the side effect of one commit.
+breaking_always_bump_major = false

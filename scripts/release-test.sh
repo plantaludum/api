@@ -212,12 +212,18 @@ grep -q 'chore' CHANGELOG.md && fail 'a release commit is in the changelog'
 end
 
 begin 'raises the version when the new commits ask for it'
+fixture
+add 2026-02-10T10:00:00Z 'fix(feed): keep the order of the feed'
+publish
+run_release
+assert_status 0
+assert_output 'Version 0.21.1, after 0.21.0'
 add 2026-02-13T10:00:00Z 'feat(api)!: remove the legacy feed route'
 publish
 run_release
 assert_status 0
-assert_output 'Version 1.0.0, after 0.21.0'
-assert_file VERSION '1.0.0'
+assert_output 'Version 0.22.0, after 0.21.0'
+assert_file VERSION '0.22.0'
 [ "$(grep -c '^## \[' CHANGELOG.md)" -eq 1 ] || fail 'CHANGELOG.md holds more than one version'
 end
 
