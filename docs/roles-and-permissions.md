@@ -61,6 +61,9 @@ Every `/api/**` route needs a valid token, except the routes that
 | `GET /api/v1/feed` | [Feed](#feed) |
 | `GET /api/v1/observations/random-images` | [Random photos](#random-photos) |
 | `GET /api/v1/observations/photo-sources` | [Photo sources](#photo-sources) |
+| `GET /api/v1/observations/taxa/{taxonId}/photos` | [Photos of a taxon](#photos-of-a-taxon) |
+| `GET /api/v1/taxons/{id}` | [Reading a taxon](#reading-a-taxon) |
+| `GET /api/v1/taxons/{id}/vernacular-names` | [Reading a taxon](#reading-a-taxon) |
 | `GET /api/v1/taxons/{id}/description` | [Species descriptions](#species-descriptions) |
 | `GET /api/v1/description-schema` | [Species descriptions](#species-descriptions) |
 | `GET /api/v1/user-profiles/{id}` | [Profiles](#profiles) |
@@ -74,6 +77,8 @@ the first has a rule of its own before the public `/user-profiles/*` rule, and
 the second has no user id segment, so the public pattern does not match it.
 `GET /api/v1/user-profiles/me/avatar` is matched by the public avatar rule and
 answers `404`, because `me` is not a valid account id.
+`GET /api/v1/taxons/search` is not public either: the public `/taxons/*` rule matches
+its path, so it has an `authenticated()` rule of its own before that one.
 `/api/test/**` is also open: no controller of the application serves it, only
 a probe that exists in the test sources.
 
@@ -96,10 +101,17 @@ Three layers:
   - `POST /api/v1/quizzes/{id}/game-photos`
   - `GET /api/v1/observations/random-images`
   - `GET /api/v1/observations/photo-sources`
+  - `GET /api/v1/observations/taxa/{taxonId}/photos`
+  - `GET /api/v1/taxons/{id}`
+  - `GET /api/v1/taxons/{id}/vernacular-names`
   - `GET /api/v1/taxons/{id}/description`
   - `GET /api/v1/description-schema`
 
   A token sent to a public route is still checked: an invalid one answers `401`.
+  When the pattern of a public rule also matches a path that must stay closed, that path gets
+  an `authenticated()` rule placed before it: `GET /api/v1/taxons/search` before
+  `GET /api/v1/taxons/*`, as `GET /api/v1/user-profiles/me` before
+  `GET /api/v1/user-profiles/*`.
 - **A specific role**: add a method-level check. Two equivalent ways to
   write it, depending on where the code lives:
   - **Inside `user` itself**: use the convenience annotations in
@@ -384,8 +396,9 @@ address of the proxy.
 | `GET /api/v1/observations/photo-sources?page=&size=` | **public** (`permitAll` in `SecurityConfig`, for `GET` on this exact path), rate limited per client address | `200 PhotoSourcePageDtoOut`: one page of the GBIF datasets that at least one stored displayable photo comes from; `429 TOO_MANY_REQUESTS` with `Retry-After` over the rate limit. No `400`: `page` and `size` are brought back into range |
 
 The route needs no token, and answers the same content with one. A token, when sent, is
-checked like on any route, so an invalid one answers `401`. No other path under
-`/api/v1/observations/` is public apart from the random photos.
+checked like on any route, so an invalid one answers `401`. Under `/api/v1/observations/`,
+the public paths are this one, the random photos and the
+[photos of a taxon](#photos-of-a-taxon).
 
 **Content.** Each source carries `datasetKey` and `url`, and, once the dataset has been read
 from GBIF, `title`, `publisher`, `doi`, `licenseType` and `citation`. A field that GBIF does
@@ -410,6 +423,53 @@ without a token, with the same `429` answer and the same limits as the one of th
 photos. Its buckets are its own: a client over this limit is still served the random photos,
 and the reverse.
 
+## Photos of a taxon
+
+| Endpoint | Access | Notes |
+|---|---|---|
+| `GET /api/v1/observations/taxa/{taxonId}/photos?page=&size=` | **public** (`permitAll` in `SecurityConfig`, for `GET` on this path), rate limited per client address | `200 TaxonPhotoPageDtoOut`: one page of the stored observations of the taxon that have a displayable photo, possibly empty; `401` for a token that is invalid or expired; `429 TOO_MANY_REQUESTS` with `Retry-After` over the rate limit. No `400` and no `404`: `page` and `size` are brought back into range, and an id that no taxon has answers an empty page |
+
+The route needs no token and answers the same content with one, whatever the roles: a
+photo and its credit hold nothing about the caller. A token, when sent, is checked like on
+any route, so an invalid or expired one answers `401`. The other routes under
+`/api/v1/observations/taxa/` keep their rules: `GET .../{taxonId}/images` and
+`GET .../previews` need a token, `POST .../{taxonId}/ingest` needs the `ADMIN` role.
+
+**Content.** Each item is one observation, a `SpeciesObservationDtoOut`: its `id`, one
+`image` (`url`, `attributionText`, `licenseType`, `rightsHolder`), its `eventDate`, and
+`eventTime`, `countryCode`, `locality` and `institutionCode`, each `null` when unknown. An
+observation with several displayable photos gives one item, with its displayable image of
+lowest id. A photo that may not be redisplayed is never served, and an observation that has
+only such photos is not listed. The observations of a lower taxon, such as a variety, count
+for their species. Coordinates and the address of the source page are not served.
+
+**Pagination and order.** `page` starts at 0 and `size` is 20 by default, 100 at most. A
+negative `page` is read as 0 and a `size` outside 1 to 100 is brought back into this range.
+The answer carries `items`, `page`, `size`, `totalElements`, `totalPages` and `pending`; a
+page after the last one has no item and the real total. Items are ordered by observation
+date, the most recent first, then by observation id, the highest first, so two reads of
+unchanged data give the same order.
+
+**GBIF.** The route serves stored photos only and never calls GBIF during a request. A read
+of the first page of a species of the taxonomic reference that has fewer than 20 listed
+observations queues a background fetch, under the guards described in
+[enrichment.md](enrichment.md#photos-of-a-taxon): once per species per 30 days (1 hour
+after a failure), one GBIF call at a time, a bounded queue and a pause after failures in a
+row. A species that has at least one photo is answered at once. A species that has none
+makes the read wait for the fetch for at most 4 seconds, then answers with what is stored.
+`pending` is `true` when a fetch of the taxon is waiting or running when the route answers:
+a later read returns the photos stored in the meantime. An id that is not a registered
+species, a page other than the first and a species fetched recently queue nothing. A fetch
+that fails or finds nothing gives an empty page, never an error. An operator turns the
+fetch off with `observation.enrichment.photos.enabled: false`; the route then serves the
+stored photos only.
+
+**Rate limit.** A `ClientAddressRateLimitFilter` of its own accepts 60 requests per minute
+per client address (`plantaludum.rate-limit.taxon-photos.requests` and `.period`), with or
+without a token, with the same `429` answer as the random photos. The allowance is one for
+all taxa. Every request counts, whatever its answer. Its buckets are its own: a client over
+this limit is still served by every other route.
+
 ## Searching taxa
 
 | Endpoint | Access | Notes |
@@ -420,9 +480,13 @@ and the reverse.
 No route adds or changes a taxon: the referential is written by `./ingest coldp` only, and
 `POST /api/v1/taxons` answers `404`.
 
-Neither route has a `@PreAuthorize` or a `permitAll` line: the `/api/**`
-`.authenticated()` rule of `SecurityConfig` answers `401` to an anonymous call. The
-mobile app calls them from the quiz creation form only, where the user is signed in.
+Neither route has a `@PreAuthorize` or a `permitAll` line: `SecurityConfig` answers
+`401` to an anonymous call. The previews read is closed by the `/api/**`
+`.authenticated()` rule. The search has an `authenticated()` rule of its own, placed
+before the public rule of the [taxon read](#reading-a-taxon), whose pattern
+`/api/v1/taxons/*` matches its path too. The search reads the caller, so it must stay
+closed. The mobile app calls them from the quiz creation form only, where the user is
+signed in.
 
 **Matching.** `q` matches **species only** (`rank = 'species'`) of the Catalogue of
 Life referential, by the canonical scientific name, the vernacular names in the
@@ -476,6 +540,55 @@ This read never calls GBIF and never queues a fill.
 80 cases (`co`, about 23,800 matches), under 60 ms once a word has 3 characters
 (2026-12-14).
 
+## Reading a taxon
+
+| Endpoint | Access | Notes |
+|---|---|---|
+| `GET /api/v1/taxons/{id}` | **public** (`permitAll` in `SecurityConfig`, for `GET` on this path), rate limited per client address | `200 TaxonDtoOut`; `404 TAXON_NOT_FOUND` when no taxon of the referential has this id, or when the id cannot be a taxon id; `429 TOO_MANY_REQUESTS` with `Retry-After` over the rate limit |
+| `GET /api/v1/taxons/{id}/vernacular-names` | **public** (`permitAll` in `SecurityConfig`, for `GET` on this path), rate limited per client address | `200 TaxonVernacularNamesDtoOut`, with empty `groups` when the taxon has no name; `404 TAXON_NOT_FOUND` when no taxon of the referential has this id, or when the id cannot be a taxon id; `429 TOO_MANY_REQUESTS` with `Retry-After` over the rate limit |
+
+Both routes need no token and answer the same content with one, whatever the roles: a
+taxon and its names hold nothing about a person. A token, when sent, is checked like on
+any route, so an invalid or expired one answers `401`. The taxon can be of any rank.
+
+**Content of a taxon.** `id`, `scientificName` (the full name, with its authorship when known),
+`canonicalName` (the name without its authorship, `null` when it is not known),
+`classification` (kingdom, phylum, class, order, family and genus, each `null` when
+unknown) and `vernacularName`, chosen as the
+[language of vernacular names](#language-of-vernacular-names) says and `null` when no
+name is available for the reader. The read is not paginated.
+
+**Vernacular names of a taxon.** `taxonId` and `groups`, one group per language that has
+a name. A group holds its `language` and its `names`, each with its `name` and whether it
+is `preferred`. Every name kept for the taxon is served, in every language, except the
+names kept without a language (`und`). The read is not paginated: the whole list is in
+one response.
+
+- `language` is the two-letter ISO 639-1 code when the language has one (`fr`, `en`,
+  `de`), else the stored three-letter ISO 639-3 code (`nrf`).
+- Order of the groups: the languages requested with `Accept-Language`, in the order of
+  the request, then English when it was not requested, then the other languages by the
+  served language code. The header is read as for the
+  [language of vernacular names](#language-of-vernacular-names): at most 3 languages
+  besides English, same equivalences. It changes the order only: no language is left out.
+- Order in a group: the preferred name, then the other names in alphabetical order, an
+  accented letter sorting with its base letter.
+- The response carries `Vary: Accept-Language`, and the header never causes a `400`.
+
+**Rate limit.** Each route has its own `ClientAddressRateLimitFilter`, per client address,
+with or without a token, with the same `429` answer as the random photos:
+
+- taxon read: 60 requests per minute (`plantaludum.rate-limit.taxon-read.requests` and
+  `.period`);
+- vernacular names: 60 requests per minute
+  (`plantaludum.rate-limit.taxon-vernacular-names.requests` and `.period`).
+
+Each allowance is one for all taxa. Every request counts, whatever its answer: a `404`
+uses the allowance too. The buckets of each route are its own: a client over one limit is
+still served by the other route, by the description of a taxon and by every other route.
+`GET /api/v1/taxons/search` is not counted as a taxon read, although its path has the
+shape of one: the path pattern of the filter leaves the literal `search` out.
+
 ## Feed
 
 | Endpoint | Access | Notes |
@@ -514,7 +627,9 @@ language of a quiz.
 Both routes need no token and answer the same content with one, whatever the roles: a
 description holds nothing about a person, since the contributors of the source are never
 imported. A token, when sent, is checked like on any route, so an invalid one answers `401`.
-No other path under `/api/v1/taxons/` is public.
+Under `/api/v1/taxons/`, the public paths are the description of a taxon, the
+[read of a taxon](#reading-a-taxon) and the read of its vernacular names.
+`GET /api/v1/taxons/search` needs a token.
 
 **Rate limit.** Each route has its own `ClientAddressRateLimitFilter`, per client address, with
 or without a token, with the same `429` answer as the random photos:
@@ -542,6 +657,10 @@ It is not paginated.
   served. While no schema is loaded, every taxon of the referential answers `200` with empty
   `sections`.
 - An id that cannot be a taxon id answers `404 TAXON_NOT_FOUND` too.
+- A taxon name value holds `name` and `taxonId`: the id of the accepted taxon of the
+  referential whose canonical name is exactly this name, or `null` when no taxon or several
+  taxa have it. When the referential cannot be read for these names, every `taxonId` is
+  `null` and the description is still served.
 
 **Description schema.** The answer is the current schema as a tree, with its version (the
 commit of the scheme it was loaded from), its labels, help texts and input hints. It is large
@@ -570,6 +689,10 @@ with `./ingest botascopia` ([ingestion.md](ingestion.md#species-descriptions)).
 - Within a language, the preferred name, else the first in alphabetical order.
 - Codes are matched to the stored ISO 639-3 codes, with equivalences for Norwegian
   (`nb`, `nn`, `no`), Chinese (`zh`, `cmn`, `yue`) and Malay (`ms`, `zsm`).
+
+`GET /api/v1/taxons/{id}/vernacular-names` reads the same header, with the same parsing,
+to order its answer and not to choose one name: see
+[Reading a taxon](#reading-a-taxon).
 
 ## Usage statistics consent
 

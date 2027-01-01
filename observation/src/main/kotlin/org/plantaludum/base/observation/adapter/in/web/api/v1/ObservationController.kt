@@ -18,12 +18,15 @@ import org.plantaludum.base.observation.application.port.`in`.GetRandomImagesQue
 import org.plantaludum.base.observation.application.port.`in`.MAX_RANDOM_IMAGES
 import org.plantaludum.base.observation.application.port.`in`.GetTaxaPreviewsPort
 import org.plantaludum.base.observation.application.port.`in`.GetTaxaPreviewsQuery
+import org.plantaludum.base.observation.application.port.`in`.GetTaxonPhotosPort
+import org.plantaludum.base.observation.application.port.`in`.GetTaxonPhotosQuery
 import org.plantaludum.base.observation.application.port.`in`.MAX_PREVIEW_TAXA
 import org.plantaludum.base.observation.application.port.`in`.IngestObservationsDtoOut
 import org.plantaludum.base.observation.application.port.`in`.MediaDtoOut
 import org.plantaludum.base.observation.application.port.`in`.ObservationApi
 import org.plantaludum.base.observation.application.port.`in`.PhotoSourcePageDtoOut
 import org.plantaludum.base.observation.application.port.`in`.RefreshTaxonMediaCommand
+import org.plantaludum.base.observation.application.port.`in`.TaxonPhotoPageDtoOut
 import org.plantaludum.base.observation.application.port.`in`.TaxonPreviewDtoOut
 import org.plantaludum.base.user.application.port.`in`.HasRole
 import org.plantaludum.common.application.error.ApplicationError
@@ -50,6 +53,7 @@ class ObservationController internal constructor(
   private val getTaxaPreviewsPort: GetTaxaPreviewsPort,
   private val getRandomImagesPort: GetRandomImagesPort,
   private val getPhotoSourcesPort: GetPhotoSourcesPort,
+  private val getTaxonPhotosPort: GetTaxonPhotosPort,
 ) {
 
   @Operation(
@@ -176,6 +180,48 @@ class ObservationController internal constructor(
   ): ResponseEntity<*> =
     observationApi.getImagesForTaxon(GetImagesForTaxonQuery(taxonId = taxonId, limit = limit))
       .fold({ it.toErrorResponse() }, { ResponseEntity.ok(it.images) })
+
+  @Operation(
+    operationId = "getTaxonPhotos",
+    summary = "List the photos of a taxon",
+    description = "The stored observations of a taxon that have a displayable photo, one item per observation with " +
+      "one image, its credit and licence, the date and, when known, the local time, the country code, the place name " +
+      "and the institution. The observations of a lower taxon, such as a variety, count for their species. " +
+      "Coordinates and the address of the source page are not served. Paginated with `page` and `size`; a value out " +
+      "of range is brought back into range, so no parameter value is refused, and a page after the last one is " +
+      "empty with the real total. Default order: observation date, the most recent first, then observation id, the " +
+      "highest first, so that two reads of unchanged data give the same order. An id that no taxon has, or a taxon " +
+      "without a stored photo, answers an empty page, never a 404. The read serves stored photos only and never " +
+      "calls GBIF during the request. A read of the first page of a species of the taxonomic reference that has " +
+      "fewer than 20 such observations queues a guarded background fetch from GBIF; when the species has none, the " +
+      "read waits for that fetch for at most a few seconds, then serves what is stored. `pending` tells whether a " +
+      "fetch is still waiting or running: reading again later then returns the photos stored in the meantime. " +
+      "Public: no token is needed, and the content is the same with one, whatever the roles. Rate limited per " +
+      "client address.",
+  )
+  @ApiResponse(
+    responseCode = "200",
+    description = "One page of photos, possibly empty.",
+    content = [Content(schema = Schema(implementation = TaxonPhotoPageDtoOut::class))],
+  )
+  @ApiResponse(responseCode = "401", description = "A token was sent and is invalid or expired.", content = [Content()])
+  @ApiResponse(
+    responseCode = "429",
+    description = "Too many requests from this client address (TOO_MANY_REQUESTS). The `Retry-After` " +
+      "header gives the seconds to wait.",
+    headers = [Header(name = "Retry-After", description = "Seconds to wait before the next request.", schema = Schema(type = "integer"))],
+    content = [Content(schema = Schema(implementation = ApplicationError::class))],
+  )
+  @GetMapping(V1ObservationPaths.GET_PHOTOS)
+  suspend fun getPhotos(
+    @Parameter(description = "Catalogue of Life id of the taxon.", example = "3W7ZK") @PathVariable taxonId: String,
+    @Parameter(description = "Zero-based page index; a negative value is read as 0.", example = "0")
+    @RequestParam(defaultValue = "0") page: Int,
+    @Parameter(description = "Page size, 1 to $MAX_PAGE_SIZE; a value out of range is brought back into it.", example = "20")
+    @RequestParam(defaultValue = "$DEFAULT_PAGE_SIZE") size: Int,
+  ): ResponseEntity<*> =
+    getTaxonPhotosPort.getTaxonPhotos(GetTaxonPhotosQuery(taxonId, PageQuery(page, size)))
+      .fold({ it.toErrorResponse() }, { ResponseEntity.ok(it.photos) })
 
   /** Manual/forced refresh -- operational control, not something a regular user should trigger at will. */
   @Operation(

@@ -31,6 +31,9 @@ import org.plantaludum.base.observation.application.port.`in`.GetPhotoSourcesPor
 import org.plantaludum.base.observation.application.port.`in`.GetRandomImagesPort
 import org.plantaludum.base.observation.application.port.out.FindPhotoSourcesPort
 import org.plantaludum.base.observation.application.port.out.FindRandomPhotosPort
+import org.plantaludum.base.observation.application.port.out.FindTaxonPhotosPort
+import org.plantaludum.base.observation.application.port.`in`.GetTaxonPhotosPort
+import org.plantaludum.base.observation.application.workflows.GetTaxonPhotosUseCase
 import org.plantaludum.base.observation.application.service.RandomPhotoPool
 import org.plantaludum.base.observation.application.workflows.GetPhotoSourcesUseCase
 import org.plantaludum.base.observation.application.workflows.GetRandomImagesUseCase
@@ -101,6 +104,7 @@ class ObservationApiConfig {
           fetchPages = search.fetchPages,
           maxQueue = search.maxQueue,
         ),
+        photosEnabled = enrichmentProperties.photos.enabled,
         searchBurst = search.burst,
         breakerFailures = media.breakerFailures,
         breakerCooldown = media.breakerCooldown,
@@ -125,6 +129,29 @@ class ObservationApiConfig {
     findObservationPort: FindObservationPort,
     mediaFillScheduler: MediaFillScheduler,
   ): GetTaxaPreviewsPort = GetTaxaPreviewsUseCase(findObservationPort, mediaFillScheduler)
+
+  @Bean
+  internal fun getTaxonPhotosPort(
+    findTaxonPhotosPort: FindTaxonPhotosPort,
+    taxonResolutionPort: TaxonResolutionPort,
+    mediaRefreshStatePort: MediaRefreshStatePort,
+    mediaFillScheduler: MediaFillScheduler,
+    enrichmentProperties: ObservationEnrichmentProperties,
+    clock: Clock,
+  ): GetTaxonPhotosPort = GetTaxonPhotosUseCase(
+    findTaxonPhotosPort = findTaxonPhotosPort,
+    taxonResolutionPort = taxonResolutionPort,
+    mediaRefreshStatePort = mediaRefreshStatePort,
+    mediaFillPort = mediaFillScheduler,
+    settings = GetTaxonPhotosUseCase.Settings(
+      enabled = enrichmentProperties.photos.enabled,
+      topUpBelow = enrichmentProperties.photos.topUpBelow,
+      waitBudget = enrichmentProperties.photos.waitBudget,
+      guardTtl = enrichmentProperties.media.guardTtl,
+      failedRetryTtl = enrichmentProperties.media.failedRetryTtl,
+    ),
+    clock = clock,
+  )
 
   @Bean
   internal fun observationApiRegistration(

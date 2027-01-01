@@ -3,6 +3,7 @@ package org.plantaludum.base.observation.application.workflows
 import arrow.core.Either
 import org.plantaludum.base.observation.application.port.out.FindMediaPort
 import org.plantaludum.base.observation.application.port.out.FindObservationPort
+import org.plantaludum.base.observation.application.port.out.FindTaxonPhotosPort
 import org.plantaludum.base.observation.application.port.out.GbifOccurrenceClientPort
 import org.plantaludum.base.observation.application.port.out.MediaRefreshStatePort
 import org.plantaludum.base.observation.application.port.out.ObservationEventPort
@@ -10,6 +11,8 @@ import org.plantaludum.base.observation.application.port.out.TaxonResolutionPort
 import org.plantaludum.base.observation.domain.MediaItem
 import org.plantaludum.base.observation.domain.MediaReusePolicy
 import org.plantaludum.base.observation.domain.Observation
+import org.plantaludum.common.application.pagination.PageQuery
+import org.plantaludum.common.application.pagination.PagedResult
 import org.plantaludum.common.enrichment.RefreshAttempt
 import org.plantaludum.common.enrichment.RefreshOutcome
 import org.plantaludum.common.workflow.ServerError
@@ -42,7 +45,7 @@ internal class FakeGbifOccurrenceClientPort(
  */
 internal class FakeObservationStore(
   private val observations: MutableList<Observation> = mutableListOf(),
-) : FindObservationPort, FindMediaPort, ObservationEventPort {
+) : FindObservationPort, FindMediaPort, FindTaxonPhotosPort, ObservationEventPort {
 
   fun seed(observation: Observation) {
     observations.add(observation)
@@ -88,6 +91,18 @@ internal class FakeObservationStore(
           .take(perTaxon)
       },
     )
+  }
+
+  var findDisplayablePageCalls: Int = 0
+    private set
+
+  /** Same rule as the SQL of the real adapter: species or exact taxon, reusable image, date then id, both descending. */
+  override suspend fun findDisplayablePage(taxonId: String, page: PageQuery): Either<WorkflowError, PagedResult<Observation>> {
+    findDisplayablePageCalls++
+    val displayable = observations
+      .filter { it.belongsTo(taxonId) && it.hasUsableMedia() }
+      .sortedWith(compareByDescending<Observation> { it.eventDate }.thenByDescending { it.id.value })
+    return Either.Right(PagedResult.of(displayable.drop(page.offset.toInt()).take(page.safeSize), page, displayable.size.toLong()))
   }
 
   override suspend fun countByTaxonId(taxonId: String): Either<WorkflowError, Int> =

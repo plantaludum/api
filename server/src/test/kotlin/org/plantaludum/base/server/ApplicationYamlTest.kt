@@ -4,8 +4,13 @@ import assertk.assertThat
 import assertk.assertions.isEqualTo
 import assertk.assertions.isFalse
 import org.junit.jupiter.api.Test
+import org.plantaludum.base.server.ratelimit.ClientAddressRateLimit
+import org.plantaludum.base.server.ratelimit.TaxonPhotosRateLimitProperties
+import org.plantaludum.base.server.ratelimit.TaxonReadRateLimitProperties
+import org.plantaludum.base.server.ratelimit.TaxonVernacularNamesRateLimitProperties
 import org.springframework.core.io.FileSystemResource
 import org.yaml.snakeyaml.Yaml
+import java.time.Duration
 
 /**
  * Guards the YAML layout of the shipped `application.yml`.
@@ -64,6 +69,11 @@ class ApplicationYamlTest {
     val search = root.child("observation").child("enrichment").child("search")
     assertThat(search["enabled"]).isEqualTo(true)
 
+    val photos = root.child("observation").child("enrichment").child("photos")
+    assertThat(photos["enabled"]).isEqualTo(true)
+    assertThat(photos["top-up-below"]).isEqualTo(20)
+    assertThat(photos["wait-budget"]).isEqualTo("4s")
+
     assertThat(root.containsKey("taxon")).isFalse()
   }
 
@@ -85,5 +95,22 @@ class ApplicationYamlTest {
     assertThat(limit["requests"]).isEqualTo(5)
     assertThat(limit["period"]).isEqualTo("PT1H")
     assertThat(limit["idle-expiry"]).isEqualTo("PT2H")
+  }
+
+  // The tests of these three limits run with a longer period, so the shipped period is read here.
+  @Test
+  fun `the taxon read, the vernacular names read and the photos read ship 60 requests per minute, like their defaults`() {
+    listOf("taxon-read", "taxon-vernacular-names", "taxon-photos").forEach { name ->
+      val limit = root.child("plantaludum").child("rate-limit").child(name)
+
+      assertThat(limit["requests"], name).isEqualTo(60)
+      assertThat(limit["period"], name).isEqualTo("PT1M")
+    }
+    listOf<ClientAddressRateLimit>(
+      TaxonReadRateLimitProperties(), TaxonVernacularNamesRateLimitProperties(), TaxonPhotosRateLimitProperties(),
+    ).forEach { default ->
+      assertThat(default.requests).isEqualTo(60L)
+      assertThat(default.period).isEqualTo(Duration.ofMinutes(1))
+    }
   }
 }

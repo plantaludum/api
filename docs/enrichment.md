@@ -180,6 +180,51 @@ that has nothing to show:
 | `max-taxa-per-request` | `10` |
 | `max-queue` | `50` |
 
+## Photos of a taxon
+
+`GET /api/v1/observations/taxa/{taxonId}/photos` serves stored photos by pages and is public.
+It is on by default for the fill (`observation.enrichment.photos.enabled: true`). It never
+calls GBIF during the request: it may only queue a fill, and wait for it.
+
+A read queues a fill when all of these hold:
+
+1. it asks for the first page;
+2. the taxon is a **registered species**: the taxon module resolves the id to itself as its
+   species. An unknown id, a genus or a variety queues nothing, and so does a lookup that
+   fails;
+3. the species has fewer than `top-up-below` stored observations with a displayable image;
+4. its last refresh attempt is old enough for the 30 days / 1 hour guard
+   (`taxon_media_refresh`).
+
+The fill uses the detail lane of `MediaFillScheduler` (see below) with the fetch settings of
+the quiz detail: `RefreshTaxonMediaUseCase` without `force`, 20 observations in at most 2
+pages, at most `observation.enrichment.detail.max-queue` taxa queued or running. It has a
+switch of its own, so it works while `observation.enrichment.detail.enabled` is `false`.
+A taxon that a quiz detail or a search already waits for keeps its single ticket.
+
+What the read does next depends on what is stored:
+
+- **1 to 19 observations**: it answers at once with them; the fill runs after the answer.
+- **none**: it waits for the fill for at most `wait-budget`, then reads the storage again
+  and answers. The wait suspends a coroutine and holds no thread. The fill belongs to the
+  scheduler: it goes on after the wait, and after a caller that left.
+- A fill refused at once (queue full, fills paused by the circuit breaker) is not waited
+  for.
+
+The page carries `pending`: `true` while a fill of the taxon is waiting or running when the
+read answers, whoever asked for it. A refused fill is not pending. A fill that fails or
+finds nothing leaves an empty page, never an error, and the guard then keeps the species
+from being asked again for 1 hour or 30 days.
+
+| Property (`observation.enrichment.photos.*`) | Default |
+|---|---|
+| `enabled` (false = stored photos only, nothing queued) | `true` |
+| `top-up-below` | `20` |
+| `wait-budget` | `4s` |
+
+The route has its own rate limit, 60 requests per minute per client address
+(`plantaludum.rate-limit.taxon-photos`), which also bounds what one client can queue.
+
 ## Species search fill (009)
 
 `GET /api/v1/taxons/search` is on by default for this
@@ -205,7 +250,8 @@ A fill uses the same refresh as above, so it writes observations, media and
 - **search**: the newest request first, in the order of its page. A new search of the
   same user drops the taxa that only their previous search waits for. Past
   `max-queue`, the oldest waiting taxa are evicted.
-- **detail**: first in, first out; past `max-queue`, a request is refused.
+- **detail**: first in, first out; past `max-queue`, a request is refused. The fills asked
+  by the photos of a taxon wait in this lane too, and count for its `max-queue`.
 
 After `burst` search fills in a row, a waiting detail fill goes first. A taxon asked
 by both lanes is filled once, with the settings of the detail. A dropped or evicted

@@ -62,6 +62,26 @@ internal class TaxonPersistenceAdapter(
         either { load(ids.map { it.value }, language).bind() }
     }
 
+    // The names are read on their own, not through the taxon: a taxon is loaded with the names of
+    // the languages of one reader only.
+    override suspend fun findVernacularNames(id: TaxonId): Either<WorkflowError, List<VernacularName>> = withContextIO {
+        either {
+            val rows = workflowBoundary {
+                jdbcClient.sql(
+                    """
+                    SELECT language, name, preferred FROM taxon_vernacular_name
+                    WHERE taxon_id = :id AND language <> '${VernacularName.UNDETERMINED}'
+                    """.trimIndent()
+                ).param("id", id.value).query { rs, _ ->
+                    NameRow(rs.getString("language"), rs.getString("name"), rs.getBoolean("preferred"))
+                }.list()
+            }
+            either<ValidationErrors, List<VernacularName>> {
+                rows.map { VernacularName.of(it.name, it.language, it.preferred) }
+            }.mapLeft { WorkflowValidationError(it) }.bind()
+        }
+    }
+
     override suspend fun search(criteria: TaxonSearchCriteria): Either<WorkflowError, PagedResult<Taxon>> = withContextIO {
         either {
             val term = workflowBoundary { fold(criteria.term) }

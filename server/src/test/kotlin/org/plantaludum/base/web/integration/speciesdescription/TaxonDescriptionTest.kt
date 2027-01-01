@@ -95,6 +95,41 @@ class TaxonDescriptionTest : DescriptionWebTest() {
     }
 
     @Test
+    fun `a taxon name carries the id of the one taxon of the referential that has this canonical name, else null`() {
+        jdbc.update(
+            "insert into taxon (id, scientific_name_full, scientific_name_canonical, rank, status) values " +
+                "('940004', 'Tdesc twin L.', 'Tdesc twin', 'species', 'accepted'), " +
+                "('940005', 'Tdesc twin Mill.', 'Tdesc twin', 'species', 'accepted') on conflict do nothing",
+        )
+        val lookAlikes = "not-confuse.confusion-threat"
+        loadSchema()
+        importDescriptions(
+            listOf(
+                "Tdesc alba L.,$lookAlikes,[yes:1],,false",
+                "Tdesc alba L.,$lookAlikes.yes.type0.name,\"\"\"Tdesc nigra\"\"\",,false",
+                "Tdesc alba L.,$lookAlikes.yes.type1.name,\"\"\"Tdesc gr. nigra\"\"\",,false",
+                "Tdesc alba L.,$lookAlikes.yes.type2.name,\"\"\"Tdesc twin\"\"\",,false",
+            ),
+        )
+
+        listOf(user, null).forEach { token ->
+            val response = get("/api/v1/taxons/$species/description", token).then().statusCode(200).extract().response()
+
+            val found = response.node("$lookAlikes.yes.type0.name")
+            assertThat(found["kind"]).isEqualTo("TAXON_NAME")
+            assertThat(found.value()["name"]).isEqualTo("Tdesc nigra")
+            assertThat(found.value()["taxonId"]).isEqualTo(undescribed)
+            val unknown = response.node("$lookAlikes.yes.type1.name").value()
+            assertThat(unknown["name"]).isEqualTo("Tdesc gr. nigra")
+            assertThat(unknown.containsKey("taxonId")).isEqualTo(true)
+            assertThat(unknown["taxonId"]).isNull()
+            val shared = response.node("$lookAlikes.yes.type2.name").value()
+            assertThat(shared["name"]).isEqualTo("Tdesc twin")
+            assertThat(shared["taxonId"]).isNull()
+        }
+    }
+
+    @Test
     fun `a taxon of another rank has its own description`() {
         loadSchema()
         importDescriptions()

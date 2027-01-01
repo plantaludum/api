@@ -37,10 +37,11 @@ class MediaFillSchedulerTest {
         searchEnabled: Boolean = true,
         searchMaxQueue: Int = 30,
         searchBurst: Int = 3,
+        photosEnabled: Boolean = true,
     ) = MediaFillScheduler.Settings(
         detail = MediaFillScheduler.Lane(enabled, fetchTarget = 20, fetchPages = 2, maxQueue = maxQueue),
         search = MediaFillScheduler.Lane(searchEnabled, fetchTarget = 20, fetchPages = 1, maxQueue = searchMaxQueue),
-        searchBurst = searchBurst, breakerFailures = breakerFailures, breakerCooldown = breakerCooldown,
+        photosEnabled = photosEnabled, searchBurst = searchBurst, breakerFailures = breakerFailures, breakerCooldown = breakerCooldown,
     )
 
     private fun MediaFillScheduler.request(taxonIds: List<String>) = request(taxonIds, FillLane.Detail)
@@ -338,6 +339,76 @@ class MediaFillSchedulerTest {
           MediaFillScheduler(recorder::refresh, settings(searchEnabled = false)).use { scheduler ->
               assertThat(scheduler.search("1").getValue("1").await()).isInstanceOf(MediaFillResult.Skipped::class)
               assertThat(recorder.commands).hasSize(0)
+          }
+      }
+    }
+
+    @Test
+    fun `the photos of a taxon are filled as for a detail while the detail lane is off`() {
+      runBlocking {
+          val recorder = Recorder()
+          MediaFillScheduler(recorder::refresh, settings(enabled = false)).use { scheduler ->
+              val result = scheduler.request(listOf("1"), FillLane.Photos).getValue("1").await()
+
+              assertThat(result).isEqualTo(MediaFillResult.Filled(RefreshOutcome.REFRESHED))
+              val command = recorder.commands.single()
+              assertThat(command.force).isFalse()
+              assertThat(command.fetchTarget).isEqualTo(20)
+              assertThat(command.fetchPages).isEqualTo(2)
+              assertThat(command.maxNewObservations).isEqualTo(20)
+              assertThat(scheduler.request(listOf("2")).getValue("2").await()).isInstanceOf(MediaFillResult.Skipped::class)
+          }
+      }
+    }
+
+    @Test
+    fun `photos fills turned off are skipped without calling the refresh`() {
+      runBlocking {
+          val recorder = Recorder()
+          MediaFillScheduler(recorder::refresh, settings(photosEnabled = false)).use { scheduler ->
+              val ticket = scheduler.request(listOf("1"), FillLane.Photos).getValue("1")
+
+              assertThat(ticket.isCompleted).isTrue()
+              assertThat(ticket.await()).isInstanceOf(MediaFillResult.Skipped::class)
+              assertThat(recorder.commands).hasSize(0)
+          }
+      }
+    }
+
+    @Test
+    fun `the photos share the queue of the detail, its bound and its tickets`() {
+      runBlocking {
+          val recorder = Recorder().apply { gate = CompletableDeferred() }
+          MediaFillScheduler(recorder::refresh, settings(maxQueue = 2)).use { scheduler ->
+              val detail = scheduler.request(listOf("1"))
+              val photos = scheduler.request(listOf("1", "2", "3"), FillLane.Photos)
+
+              assertThat(photos.getValue("1") === detail.getValue("1")).isTrue()
+              assertThat(photos.getValue("2").isCompleted).isFalse()
+              assertThat(scheduler.isInFlight("2")).isTrue()
+              assertThat(photos.getValue("3").isCompleted).isTrue()
+              assertThat(photos.getValue("3").await()).isInstanceOf(MediaFillResult.Skipped::class)
+              assertThat(scheduler.isInFlight("3")).isFalse()
+              recorder.gate!!.complete(Unit)
+              photos.values.forEach { it.await() }
+              assertThat(recorder.commands.map { it.taxonId }).containsExactly("1", "2")
+          }
+      }
+    }
+
+    @Test
+    fun `paused fills skip the photos at once`() {
+      runBlocking {
+          val recorder = Recorder(outcome = RefreshOutcome.FAILED)
+          MediaFillScheduler(recorder::refresh, settings()).use { scheduler ->
+              scheduler.search("1", "2", "3").values.forEach { it.await() }
+
+              val ticket = scheduler.request(listOf("4"), FillLane.Photos).getValue("4")
+
+              assertThat(ticket.isCompleted).isTrue()
+              assertThat(ticket.await()).isInstanceOf(MediaFillResult.Skipped::class)
+              assertThat(scheduler.isInFlight("4")).isFalse()
+              assertThat(recorder.commands).hasSize(3)
           }
       }
     }

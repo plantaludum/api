@@ -2,6 +2,7 @@ package org.plantaludum.base.taxon.adapter.`in`.web.api.v1
 
 import io.swagger.v3.oas.annotations.Operation
 import io.swagger.v3.oas.annotations.Parameter
+import io.swagger.v3.oas.annotations.headers.Header
 import io.swagger.v3.oas.annotations.media.Content
 import io.swagger.v3.oas.annotations.media.Schema
 import io.swagger.v3.oas.annotations.responses.ApiResponse
@@ -14,6 +15,9 @@ import org.plantaludum.base.taxon.application.port.`in`.SearchTaxaQuery
 import org.plantaludum.base.taxon.application.port.`in`.TaxonApi
 import org.plantaludum.base.taxon.application.port.`in`.TaxonDtoOut
 import org.plantaludum.base.taxon.application.port.`in`.TaxonSearchPageDtoOut
+import org.plantaludum.base.taxon.application.port.`in`.TaxonVernacularNamesDtoOut
+import org.plantaludum.base.taxon.application.port.`in`.TaxonVernacularNamesPort
+import org.plantaludum.base.taxon.application.port.`in`.GetTaxonVernacularNamesQuery
 import org.plantaludum.base.user.application.port.`in`.AuthenticatedUser
 import org.plantaludum.common.application.error.ApplicationError
 import org.plantaludum.common.application.error.AuthorizationApplicationError
@@ -26,6 +30,7 @@ import org.plantaludum.common.types.LanguagePreference
 import org.plantaludum.common.web.ACCEPT_LANGUAGE_DESCRIPTION
 import org.plantaludum.common.web.ACCEPT_LANGUAGE_HEADER
 import org.plantaludum.common.web.varyByLanguage
+import org.springframework.http.HttpHeaders
 import org.springframework.http.HttpStatus
 import org.springframework.http.ResponseEntity
 import org.springframework.web.bind.annotation.GetMapping
@@ -39,6 +44,7 @@ import org.springframework.web.bind.annotation.RestController
 class TaxonController internal constructor(
   private val taxonApi: TaxonApi,
   private val searchTaxaPort: SearchTaxaPort,
+  private val vernacularNamesPort: TaxonVernacularNamesPort,
 ) {
 
   // Declared before getById for readability only: Spring prefers the literal `/search` segment
@@ -103,16 +109,27 @@ class TaxonController internal constructor(
   @Operation(
     operationId = "getTaxon",
     summary = "Get a taxon by id",
-    description = "Returns a taxon and its classification by its Catalogue of Life id.",
+    description = "Returns a taxon of any rank, with its full scientific name, its classification and one " +
+      "vernacular name, by its Catalogue of Life id. Not paginated. " +
+      "Public: no token is needed, and the answer is the same with one, whatever the roles. " +
+      "Limited to 60 requests per minute per client address, over all taxa.",
   )
   @ApiResponse(
     responseCode = "200",
     description = "The requested taxon.",
     content = [Content(schema = Schema(implementation = TaxonDtoOut::class))],
   )
+  @ApiResponse(responseCode = "401", description = "A token was sent and it is invalid or expired.", content = [Content()])
   @ApiResponse(
     responseCode = "404",
-    description = "No taxon with this id.",
+    description = "No taxon of the referential has this id, or it cannot be a taxon id (code `TAXON_NOT_FOUND`).",
+    content = [Content(schema = Schema(implementation = ApplicationError::class))],
+  )
+  @ApiResponse(
+    responseCode = "429",
+    description = "Too many requests from this client address (code `TOO_MANY_REQUESTS`). The `Retry-After` " +
+      "header gives the seconds to wait.",
+    headers = [Header(name = HttpHeaders.RETRY_AFTER, description = "Seconds to wait before the next request.", schema = Schema(type = "integer"))],
     content = [Content(schema = Schema(implementation = ApplicationError::class))],
   )
   @GetMapping(V1TaxonPaths.GET_TAXON)
@@ -123,6 +140,49 @@ class TaxonController internal constructor(
   ): ResponseEntity<*> =
     taxonApi.getTaxonWithId(GetTaxonWithIdQuery(id, LanguagePreference.fromAcceptLanguage(acceptLanguage)))
       .fold({ it.toErrorResponse() }, { ResponseEntity.ok().varyByLanguage().body(it.taxonDto) })
+
+  @Operation(
+    operationId = "getTaxonVernacularNames",
+    summary = "Get all the vernacular names of a taxon",
+    description = "Returns every vernacular name kept for a taxon of any rank, in every language, grouped by " +
+      "language. Names without a known language are not served. Not paginated: the whole list is in one " +
+      "response. Order of the groups: the requested languages in the order of the request, then English when " +
+      "it was not requested, then the other languages by language code. Order in a group: the preferred name, " +
+      "then alphabetical order, an accented letter sorting with its base letter. " +
+      "Public: no token is needed, and the answer is the same with one, whatever the roles. " +
+      "Limited to 60 requests per minute per client address, over all taxa.",
+  )
+  @ApiResponse(
+    responseCode = "200",
+    description = "The names of the taxon; `groups` is empty when the taxon has no name.",
+    headers = [Header(name = HttpHeaders.VARY, description = "`Accept-Language`: the order of the groups depends on it.", schema = Schema(type = "string"))],
+    content = [Content(schema = Schema(implementation = TaxonVernacularNamesDtoOut::class))],
+  )
+  @ApiResponse(responseCode = "401", description = "A token was sent and it is invalid or expired.", content = [Content()])
+  @ApiResponse(
+    responseCode = "404",
+    description = "No taxon of the referential has this id, or it cannot be a taxon id (code `TAXON_NOT_FOUND`).",
+    content = [Content(schema = Schema(implementation = ApplicationError::class))],
+  )
+  @ApiResponse(
+    responseCode = "429",
+    description = "Too many requests from this client address (code `TOO_MANY_REQUESTS`). The `Retry-After` " +
+      "header gives the seconds to wait.",
+    headers = [Header(name = HttpHeaders.RETRY_AFTER, description = "Seconds to wait before the next request.", schema = Schema(type = "integer"))],
+    content = [Content(schema = Schema(implementation = ApplicationError::class))],
+  )
+  @GetMapping(V1TaxonPaths.GET_TAXON_VERNACULAR_NAMES)
+  suspend fun getVernacularNames(
+    @Parameter(description = "Catalogue of Life id of the taxon.", example = "3W7ZK") @PathVariable id: String,
+    @Parameter(
+      description = "Languages that come first in the answer, as a BCP 47 weighted list. It changes the order " +
+        "of the groups only: every language is served. Never causes a 400.",
+    )
+    @RequestHeader(ACCEPT_LANGUAGE_HEADER, required = false) acceptLanguage: String?,
+  ): ResponseEntity<*> =
+    vernacularNamesPort.getVernacularNames(
+      GetTaxonVernacularNamesQuery(id, LanguagePreference.fromAcceptLanguage(acceptLanguage)),
+    ).fold({ it.toErrorResponse() }, { ResponseEntity.ok().varyByLanguage().body(it.result) })
 }
 
 private fun ApplicationError.toErrorResponse(): ResponseEntity<ApplicationError> =

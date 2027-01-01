@@ -88,6 +88,6 @@ internal fun List<VernacularName>.displayNameIn(preference: LanguagePreference):
     }
 
 // A collator, so that accented initials sort with their letter instead of after `z`.
-private val PREFERRED_THEN_ALPHABETICAL: Comparator<VernacularName> =
+internal val PREFERRED_THEN_ALPHABETICAL: Comparator<VernacularName> =
     compareByDescending<VernacularName> { it.preferred }
         .thenBy(Collator.getInstance(Locale.ROOT)) { it.name.value }

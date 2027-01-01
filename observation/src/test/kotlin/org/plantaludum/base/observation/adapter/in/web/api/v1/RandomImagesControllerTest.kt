@@ -41,6 +41,7 @@ class RandomImagesControllerTest {
         getTaxaPreviewsPort = unused(),
         getRandomImagesPort = randomImages,
         getPhotoSourcesPort = unused(),
+        getTaxonPhotosPort = unused(),
     )
 
     private inline fun <reified T : Any> unused(): T =

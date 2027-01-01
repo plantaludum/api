@@ -25,7 +25,8 @@ import org.plantaludum.common.observability.observedJob
 import java.time.Duration
 
 /**
- * Bounded, single-flight GBIF media fills for the species search and the quiz detail.
+ * Bounded, single-flight GBIF media fills for the species search, the quiz detail and the photos
+ * of a taxon.
  *
  * - **Owned by the scheduler**: fills run in this scope, not in the request. A reader that stops
  *   waiting does not stop the fill, and the next read finds it.
@@ -35,6 +36,8 @@ import java.time.Duration
  *   requester drops what only that requester still waits for, and past [Lane.maxQueue] the oldest
  *   waiting taxa are evicted, so that the worker follows what users look at now.
  * - **Detail lane**: first in, first out; past [Lane.maxQueue] taxa a request is skipped at once.
+ *   The photos of a taxon use this lane, its queue and its fetch settings, behind
+ *   [Settings.photosEnabled] instead of the switch of the detail.
  * - **No starvation**: after [Settings.searchBurst] search fills in a row, a waiting detail fill
  *   goes first.
  * - **Single-flight**: a taxon already queued or running returns the same ticket in both lanes.
@@ -65,6 +68,8 @@ internal class MediaFillScheduler(
     data class Settings(
         val detail: Lane,
         val search: Lane,
+        /** Whether the photos of a taxon may ask for a fill, which then runs in the detail lane. */
+        val photosEnabled: Boolean,
         val searchBurst: Int,
         val breakerFailures: Int,
         val breakerCooldown: Duration,
@@ -96,7 +101,8 @@ internal class MediaFillScheduler(
         synchronized(lock) {
             val tickets = when (lane) {
                 is FillLane.Search -> requestForSearch(taxonIds.distinct(), lane.requesterKey)
-                FillLane.Detail -> taxonIds.distinct().associateWith(::requestForDetail)
+                FillLane.Detail -> taxonIds.distinct().associateWith { requestForDetail(it, settings.detail.enabled) }
+                FillLane.Photos -> taxonIds.distinct().associateWith { requestForDetail(it, settings.photosEnabled) }
             }
             startWorker()
             tickets
@@ -104,8 +110,8 @@ internal class MediaFillScheduler(
 
     override fun isInFlight(taxonId: String): Boolean = synchronized(lock) { taxonId in entries }
 
-    private fun requestForDetail(taxonId: String): Deferred<MediaFillResult> {
-        if (!settings.detail.enabled) return skipped(DISABLED)
+    private fun requestForDetail(taxonId: String, enabled: Boolean): Deferred<MediaFillResult> {
+        if (!enabled) return skipped(DISABLED)
         if (breakerIsOpen()) return skipped(BREAKER_OPEN)
         entries[taxonId]?.let {
             // A taxon that a search also waits for keeps its place in the search lane.

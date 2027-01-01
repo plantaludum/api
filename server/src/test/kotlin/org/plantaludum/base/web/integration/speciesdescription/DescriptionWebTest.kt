@@ -64,11 +64,12 @@ abstract class DescriptionWebTest : BaseWebTest() {
         (json.substring(0, start) + json.substring(end)).replace(commit, newerCommit)
     }
 
-    protected fun importDescriptions() {
+    /** [moreLines] are export lines added after the eight common ones, each for one more value. */
+    protected fun importDescriptions(moreLines: List<String> = emptyList()) {
         val file = files.resolve("export.csv")
         Files.writeString(
             file,
-            listOf(
+            (listOf(
                 "Latin,Path,Value,Source,Verified",
                 "Tdesc alba L.,morphology.life-mode.milieu,[terrestrial:1],isbn:9782410013184,true",
                 "Tdesc alba L.,morphology.life-mode.dev-type,[perennial:0.5 annual:0.5],isbn:9782410013184;url:https://flora.test/alba,false",
@@ -78,10 +79,10 @@ abstract class DescriptionWebTest : BaseWebTest() {
                 "Tdesc alba L.,morphology.vegetative.buds.type0.bud-length,(1 - 3),,false",
                 "Tdesc alba L.,properties.anecdote,\"\"\"Une anecdote\"\"\",obs:Obs. pers.,true",
                 "Tdescaceae ,morphology.life-mode.milieu,[aquatic:1],,true",
-            ).joinToString("\n", postfix = "\n"),
+            ) + moreLines).joinToString("\n", postfix = "\n"),
         )
         val imported = runBlocking { importApi.importData(ImportDescriptionDataCommand(file.toString())) }
-        assertThat(imported.getOrNull()?.counters?.valuesInserted == 8L).isTrue()
+        assertThat(imported.getOrNull()?.counters?.valuesInserted == 8L + moreLines.size).isTrue()
     }
 
     protected fun addText(path: String, language: String, text: String, optionKey: String = "") {

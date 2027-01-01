@@ -26,6 +26,7 @@ package org.plantaludum.api.sdk.api
 import org.plantaludum.api.sdk.model.ApplicationError
 import org.plantaludum.api.sdk.model.TaxonDtoOut
 import org.plantaludum.api.sdk.model.TaxonSearchPageDtoOut
+import org.plantaludum.api.sdk.model.TaxonVernacularNamesDtoOut
 
 import org.plantaludum.api.sdk.infrastructure.*
 import io.ktor.client.HttpClient
@@ -58,7 +59,7 @@ open class TaxaApi : ApiClient {
 
     /**
      * Get a taxon by id
-     * Returns a taxon and its classification by its Catalogue of Life id.
+     * Returns a taxon of any rank, with its full scientific name, its classification and one vernacular name, by its Catalogue of Life id. Not paginated. Public: no token is needed, and the answer is the same with one, whatever the roles. Limited to 60 requests per minute per client address, over all taxa.
      * @param id Catalogue of Life id of the taxon.
      * @param acceptLanguage Languages for vernacular names, as a BCP 47 weighted list. A name is served in the first requested language that has one, else in English, else it is null. Never causes a 400. (optional)
      * @return TaxonDtoOut
@@ -78,6 +79,41 @@ open class TaxaApi : ApiClient {
         val localVariableConfig = RequestConfig<kotlin.Any?>(
             RequestMethod.GET,
             "/api/v1/taxons/{id}".replace("{" + "id" + "}", "$id"),
+            query = localVariableQuery,
+            headers = localVariableHeaders,
+            requiresAuthentication = false,
+        )
+
+        return request(
+            localVariableConfig,
+            localVariableBody,
+            localVariableAuthNames
+        ).wrap()
+    }
+
+
+    /**
+     * Get all the vernacular names of a taxon
+     * Returns every vernacular name kept for a taxon of any rank, in every language, grouped by language. Names without a known language are not served. Not paginated: the whole list is in one response. Order of the groups: the requested languages in the order of the request, then English when it was not requested, then the other languages by language code. Order in a group: the preferred name, then alphabetical order, an accented letter sorting with its base letter. Public: no token is needed, and the answer is the same with one, whatever the roles. Limited to 60 requests per minute per client address, over all taxa.
+     * @param id Catalogue of Life id of the taxon.
+     * @param acceptLanguage Languages that come first in the answer, as a BCP 47 weighted list. It changes the order of the groups only: every language is served. Never causes a 400. (optional)
+     * @return TaxonVernacularNamesDtoOut
+     */
+    @Suppress("UNCHECKED_CAST")
+    open suspend fun getTaxonVernacularNames(id: kotlin.String, acceptLanguage: kotlin.String? = null): HttpResponse<TaxonVernacularNamesDtoOut> {
+
+        val localVariableAuthNames = listOf<String>()
+
+        val localVariableBody = 
+            io.ktor.client.utils.EmptyContent
+
+        val localVariableQuery = mutableMapOf<String, List<String>>()
+        val localVariableHeaders = mutableMapOf<String, String>()
+        acceptLanguage?.apply { localVariableHeaders["Accept-Language"] = this.toString() }
+
+        val localVariableConfig = RequestConfig<kotlin.Any?>(
+            RequestMethod.GET,
+            "/api/v1/taxons/{id}/vernacular-names".replace("{" + "id" + "}", "$id"),
             query = localVariableQuery,
             headers = localVariableHeaders,
             requiresAuthentication = false,

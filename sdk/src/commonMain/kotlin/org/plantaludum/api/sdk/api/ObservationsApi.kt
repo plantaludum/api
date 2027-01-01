@@ -27,6 +27,7 @@ import org.plantaludum.api.sdk.model.ApplicationError
 import org.plantaludum.api.sdk.model.IngestObservationsDtoOut
 import org.plantaludum.api.sdk.model.MediaDtoOut
 import org.plantaludum.api.sdk.model.PhotoSourcePageDtoOut
+import org.plantaludum.api.sdk.model.TaxonPhotoPageDtoOut
 import org.plantaludum.api.sdk.model.TaxonPreviewDtoOut
 
 import org.plantaludum.api.sdk.infrastructure.*
@@ -223,6 +224,43 @@ open class ObservationsApi : ApiClient {
             override fun deserialize(decoder: Decoder) = GetTaxonImagesResponse(serializer.deserialize(decoder))
         }
     }
+
+    /**
+     * List the photos of a taxon
+     * The stored observations of a taxon that have a displayable photo, one item per observation with one image, its credit and licence, the date and, when known, the local time, the country code, the place name and the institution. The observations of a lower taxon, such as a variety, count for their species. Coordinates and the address of the source page are not served. Paginated with &#x60;page&#x60; and &#x60;size&#x60;; a value out of range is brought back into range, so no parameter value is refused, and a page after the last one is empty with the real total. Default order: observation date, the most recent first, then observation id, the highest first, so that two reads of unchanged data give the same order. An id that no taxon has, or a taxon without a stored photo, answers an empty page, never a 404. The read serves stored photos only and never calls GBIF during the request. A read of the first page of a species of the taxonomic reference that has fewer than 20 such observations queues a guarded background fetch from GBIF; when the species has none, the read waits for that fetch for at most a few seconds, then serves what is stored. &#x60;pending&#x60; tells whether a fetch is still waiting or running: reading again later then returns the photos stored in the meantime. Public: no token is needed, and the content is the same with one, whatever the roles. Rate limited per client address.
+     * @param taxonId Catalogue of Life id of the taxon.
+     * @param page Zero-based page index; a negative value is read as 0. (optional, default to 0)
+     * @param size Page size, 1 to 100; a value out of range is brought back into it. (optional, default to 20)
+     * @return TaxonPhotoPageDtoOut
+     */
+    @Suppress("UNCHECKED_CAST")
+    open suspend fun getTaxonPhotos(taxonId: kotlin.String, page: kotlin.Int? = 0, size: kotlin.Int? = 20): HttpResponse<TaxonPhotoPageDtoOut> {
+
+        val localVariableAuthNames = listOf<String>()
+
+        val localVariableBody = 
+            io.ktor.client.utils.EmptyContent
+
+        val localVariableQuery = mutableMapOf<String, List<String>>()
+        page?.apply { localVariableQuery["page"] = listOf("$page") }
+        size?.apply { localVariableQuery["size"] = listOf("$size") }
+        val localVariableHeaders = mutableMapOf<String, String>()
+
+        val localVariableConfig = RequestConfig<kotlin.Any?>(
+            RequestMethod.GET,
+            "/api/v1/observations/taxa/{taxonId}/photos".replace("{" + "taxonId" + "}", "$taxonId"),
+            query = localVariableQuery,
+            headers = localVariableHeaders,
+            requiresAuthentication = false,
+        )
+
+        return request(
+            localVariableConfig,
+            localVariableBody,
+            localVariableAuthNames
+        ).wrap()
+    }
+
 
     /**
      * Ingest observations for a taxon

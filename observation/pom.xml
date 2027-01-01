@@ -49,6 +49,13 @@
             <type>test-jar</type>
             <scope>test</scope>
         </dependency>
+        <!-- Virtual time for the tests of a bounded wait. -->
+        <dependency>
+            <groupId>org.jetbrains.kotlinx</groupId>
+            <artifactId>kotlinx-coroutines-test</artifactId>
+            <version>${coroutines.version}</version>
+            <scope>test</scope>
+        </dependency>
         <dependency>
             <groupId>io.ktor</groupId>
             <artifactId>ktor-client-okhttp-jvm</artifactId>

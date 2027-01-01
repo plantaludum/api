@@ -1,8 +1,11 @@
 package org.plantaludum.base.test
 
+import org.springframework.security.oauth2.core.OAuth2Error
+import org.springframework.security.oauth2.core.OAuth2ErrorCodes
 import org.springframework.security.oauth2.jwt.BadJwtException
 import org.springframework.security.oauth2.jwt.Jwt
 import org.springframework.security.oauth2.jwt.JwtDecoder
+import org.springframework.security.oauth2.jwt.JwtValidationException
 import java.time.Instant
 import java.util.concurrent.ConcurrentHashMap
 
@@ -13,13 +16,24 @@ import java.util.concurrent.ConcurrentHashMap
  */
 class FakeJwtDecoder : JwtDecoder {
   private val tokens = ConcurrentHashMap<String, Jwt>()
+  private val expired = ConcurrentHashMap.newKeySet<String>()
 
   fun register(tokenValue: String, jwt: Jwt) {
     tokens[tokenValue] = jwt
   }
 
-  override fun decode(token: String): Jwt =
-    tokens[token] ?: throw BadJwtException("Unknown test token: $token")
+  /** Makes [tokenValue] fail as an expired token fails in the real decoder, registered or not. */
+  fun expire(tokenValue: String) {
+    expired += tokenValue
+  }
+
+  override fun decode(token: String): Jwt {
+    if (token in expired) {
+      val error = OAuth2Error(OAuth2ErrorCodes.INVALID_TOKEN, "Jwt expired at ${Instant.now().minusSeconds(60)}", null)
+      throw JwtValidationException(error.description, listOf(error))
+    }
+    return tokens[token] ?: throw BadJwtException("Unknown test token: $token")
+  }
 
   companion object {
     fun jwt(

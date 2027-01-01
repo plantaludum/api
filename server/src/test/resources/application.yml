@@ -25,11 +25,14 @@ security:
       secretKey: ThisIsSecretForJWTHS512SignatureAlgorithmThatMUSTHave64ByteLength
       validityInMs: 3600000 # 1 HOUR
 
-# A search fills the images of its results in the background. No test may reach the real GBIF, so
-# only the tests that stub GBIF turn the fill on.
+# A search fills the images of its results in the background, and a read of the photos of a
+# species with few photos queues a fill. No test may reach the real GBIF, so only the tests that
+# stub GBIF turn a fill on.
 observation:
   enrichment:
     search:
+      enabled: false
+    photos:
       enabled: false
   # The dataset job reads the GBIF registry. A test of the job turns it on itself and stubs GBIF.
   dataset-metadata:
@@ -56,6 +59,12 @@ plantaludum:
   # requests of the test classes that share a context. The test of the limit sets its own.
   rate-limit:
     feedback:
+      requests: 100000
+    taxon-photos:
+      requests: 100000
+    taxon-read:
+      requests: 100000
+    taxon-vernacular-names:
       requests: 100000
     taxon-description:
       requests: 100000

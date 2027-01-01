@@ -5,6 +5,7 @@ import arrow.core.nonEmptyListOf
 import arrow.core.raise.either
 import org.plantaludum.base.observation.application.port.out.FindMediaPort
 import org.plantaludum.base.observation.application.port.out.FindObservationPort
+import org.plantaludum.base.observation.application.port.out.FindTaxonPhotosPort
 import org.plantaludum.base.observation.application.port.out.ObservationEventPort
 import org.plantaludum.base.observation.domain.CachedObservation
 import org.plantaludum.base.observation.domain.GbifReference
@@ -15,6 +16,8 @@ import org.plantaludum.base.observation.domain.MediaItem
 import org.plantaludum.base.observation.domain.MediaReusePolicy
 import org.plantaludum.base.observation.domain.MediaType
 import org.plantaludum.base.observation.domain.Observation
+import org.plantaludum.common.application.pagination.PageQuery
+import org.plantaludum.common.application.pagination.PagedResult
 import org.plantaludum.common.ext.withContextIO
 import org.plantaludum.common.ext.workflowBoundary
 import org.plantaludum.common.types.ValidationError
@@ -33,7 +36,7 @@ internal class ObservationPersistenceAdapter(
     private val jdbcClient: JdbcClient,
     transactionManager: PlatformTransactionManager,
     private val datasets: GbifDatasetDictionary = GbifDatasetDictionary(jdbcClient),
-) : FindObservationPort, FindMediaPort, ObservationEventPort {
+) : FindObservationPort, FindMediaPort, FindTaxonPhotosPort, ObservationEventPort {
     private val transaction = TransactionTemplate(transactionManager)
 
     override suspend fun findByGbifId(gbifId: Long): Either<WorkflowError, Observation?> = withContextIO {
@@ -150,6 +153,34 @@ internal class ObservationPersistenceAdapter(
             }
         }
     }
+
+    override suspend fun findDisplayablePage(taxonId: String, page: PageQuery): Either<WorkflowError, PagedResult<Observation>> =
+        withContextIO {
+            either {
+                val (total, ids) = workflowBoundary {
+                    val total = jdbcClient.sql("SELECT count(*) FROM observation o WHERE $OF_TAXON AND $REUSABLE_IMAGE")
+                        .param("taxonId", taxonId)
+                        .query(Long::class.java)
+                        .single()
+                    val ids = jdbcClient.sql(
+                        """
+                        SELECT o.id FROM observation o
+                        WHERE $OF_TAXON AND $REUSABLE_IMAGE
+                        ORDER BY o.event_date DESC, o.id DESC
+                        LIMIT :limit OFFSET :offset
+                        """.trimIndent()
+                    )
+                        .param("taxonId", taxonId)
+                        .param("limit", page.safeSize)
+                        .param("offset", page.offset)
+                        .query { row, _ -> row.getLong(1) }
+                        .list()
+                    total to ids
+                }
+                val byId = workflowBoundary { loadByIds(ids.toSet()) }.map { it.toDomain().bind() }.associateBy { it.id.value }
+                PagedResult.of(ids.mapNotNull(byId::get), page, total)
+            }
+        }
 
     override suspend fun findImagesByTaxonId(taxonId: String, limit: Int, reuse: MediaReusePolicy): Either<WorkflowError, List<MediaItem>> =
         withContextIO {
@@ -425,5 +456,7 @@ internal const val REUSABLE_MEDIA_PREDICATE =
 
 private const val REUSABLE_IMAGE =
     "EXISTS (SELECT 1 FROM observation_media m WHERE m.observation_id = o.id AND $REUSABLE_MEDIA_PREDICATE)"
+
+private const val OF_TAXON = "(o.species_taxon_id = :taxonId OR o.taxon_id = :taxonId)"
 
 private const val ANY_IMAGE = """EXISTS (SELECT 1 FROM observation_media m WHERE m.observation_id = o.id AND m.type = 'STILL_IMAGE')"""

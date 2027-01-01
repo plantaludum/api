@@ -20,6 +20,9 @@ internal data class VernacularName(
         /** ISO 639-3 code of French, the language of the name given when a taxon is registered. */
         const val FRENCH = "fra"
 
+        /** Language code of a name whose source gives no language. */
+        const val UNDETERMINED = "und"
+
         /**
          * Builds a validated name. Blank (not merely empty) text is rejected: `"  "` would be
          * served as a name, while only a null value says that a taxon has no name.

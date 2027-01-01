@@ -45,7 +45,15 @@ class GetTaxonDescriptionUseCaseTest {
     private val book = DescriptionSource.of(SourceKind.ISBN, "9782410013184")!!
     private val site = DescriptionSource.of(SourceKind.URL, "https://example.org/")!!
 
-    private val taxa = FakeTaxonLookup(taxonIds = setOf("T1", "T2"))
+    private val taxa = FakeTaxonLookup(
+        acceptedByName = mapOf(
+            "Papaver dubium" to listOf("PD1"),
+            "Papaver argemone" to listOf("PA1"),
+            "Papaver shared" to listOf("PS1", "PS2"),
+            "Papaver emptied" to emptyList(),
+        ),
+        taxonIds = setOf("T1", "T2"),
+    )
 
     private fun value(
         path: String,
@@ -379,6 +387,76 @@ class GetTaxonDescriptionUseCaseTest {
 
         taxa.failure = DescriptionFailure.Unavailable("The taxon referential failed: UNEXPECTED_ERROR")
         assertThat(read(emptyList()).leftOrNull()!!).isInstanceOf(ApplicationError.Unexpected::class)
+    }
+
+    private val lookAlikes = "not-confuse.confusion-threat"
+
+    private fun lookAlike(index: Int, name: String, verified: Boolean = false) =
+        value("$lookAlikes.yes.type$index.name", FieldValue.TaxonName(name), verified = verified)
+
+    private fun TaxonDescriptionDtoOut.lookAlike(index: Int): DescriptionValueDtoOut = node("$lookAlikes.yes.type$index.name").value!!
+
+    @Test
+    fun `a taxon name that exactly one taxon has carries the id of that taxon`() {
+        val description = description(lookAlike(0, "Papaver dubium"), lookAlike(1, "Papaver argemone"))
+
+        assertThat(description.lookAlike(0)).isEqualTo(DescriptionValueDtoOut(name = "Papaver dubium", taxonId = "PD1"))
+        assertThat(description.lookAlike(1)).isEqualTo(DescriptionValueDtoOut(name = "Papaver argemone", taxonId = "PA1"))
+    }
+
+    @Test
+    fun `a taxon name that no taxon or several taxa have carries no id`() {
+        val description = description(
+            lookAlike(0, "Papaver gr. dubium"),
+            lookAlike(1, "Papaver shared"),
+            lookAlike(2, "Papaver emptied"),
+            lookAlike(3, "papaver dubium"),
+        )
+
+        assertThat(description.lookAlike(0)).isEqualTo(DescriptionValueDtoOut(name = "Papaver gr. dubium"))
+        assertThat(description.lookAlike(1)).isEqualTo(DescriptionValueDtoOut(name = "Papaver shared"))
+        assertThat(description.lookAlike(2)).isEqualTo(DescriptionValueDtoOut(name = "Papaver emptied"))
+        assertThat(description.lookAlike(3)).isEqualTo(DescriptionValueDtoOut(name = "papaver dubium"))
+    }
+
+    @Test
+    fun `the names of a description are resolved in one lookup, each name once`() {
+        description(lookAlike(0, "Papaver dubium"), lookAlike(1, "Papaver argemone"), lookAlike(2, "Papaver dubium"), value(milieu))
+
+        assertThat(taxa.nameCalls).containsExactly(setOf("Papaver dubium", "Papaver argemone"))
+    }
+
+    @Test
+    fun `only the names of the served values are looked up`() {
+        val description = description(
+            lookAlike(0, "Papaver dubium", verified = true),
+            lookAlike(1, "Papaver argemone"),
+            verification = "verified",
+        )
+
+        assertThat(taxa.nameCalls).containsExactly(setOf("Papaver dubium"))
+        assertThat(description.lookAlike(0).taxonId).isEqualTo("PD1")
+    }
+
+    @Test
+    fun `a failing lookup of the names leaves the ids null and the description is served`() {
+        taxa.nameFailure = DescriptionFailure.Unavailable("The taxon referential failed: UNEXPECTED_ERROR")
+
+        val description = read(listOf(lookAlike(0, "Papaver dubium"), value(milieu))).getOrNull()!!
+
+        assertThat(description.lookAlike(0)).isEqualTo(DescriptionValueDtoOut(name = "Papaver dubium"))
+        assertThat(description.valuePaths()).containsExactly(milieu, "$lookAlikes.yes.type0.name")
+        assertThat(description.filledCount).isEqualTo(2)
+    }
+
+    @Test
+    fun `a description without a taxon name makes no lookup`() {
+        description(value(milieu), value("properties.anecdote", FieldValue.Text("Papaver dubium")))
+        read(emptyList(), taxonId = "T2")
+        read(listOf(lookAlike(0, "Papaver dubium")), schema = null)
+        description(lookAlike(0, "Papaver dubium", verified = false), verification = "verified")
+
+        assertThat(taxa.nameCalls).isEmpty()
     }
 
     @Test

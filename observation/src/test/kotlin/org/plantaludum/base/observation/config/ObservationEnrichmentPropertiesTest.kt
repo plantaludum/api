@@ -48,4 +48,26 @@ class ObservationEnrichmentPropertiesTest {
     assertThat(properties.search.burst).isEqualTo(3)
     assertThat(properties.detail.enabled).isFalse()
   }
+
+  @Test
+  fun `the photos fill is on by default, below 20 photos, with a wait of 4 s`() {
+    val properties = bind()
+
+    assertThat(properties.photos.enabled).isTrue()
+    assertThat(properties.photos.topUpBelow).isEqualTo(20)
+    assertThat(properties.photos.waitBudget).isEqualTo(Duration.ofSeconds(4))
+  }
+
+  @Test
+  fun `the photos settings are read under photos`() {
+    val properties = bind(
+      "observation.enrichment.photos.enabled" to "false",
+      "observation.enrichment.photos.top-up-below" to "5",
+      "observation.enrichment.photos.wait-budget" to "1s",
+    )
+
+    assertThat(properties.photos.enabled).isFalse()
+    assertThat(properties.photos.topUpBelow).isEqualTo(5)
+    assertThat(properties.photos.waitBudget).isEqualTo(Duration.ofSeconds(1))
+  }
 }

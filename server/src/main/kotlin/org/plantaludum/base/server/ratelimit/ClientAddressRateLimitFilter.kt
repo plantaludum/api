@@ -69,6 +69,11 @@ class ClientAddressRateLimitFilter(
     companion object {
         const val RANDOM_IMAGES_PATH = "/api/v1/observations/random-images"
         const val PHOTO_SOURCES_PATH = "/api/v1/observations/photo-sources"
+        const val TAXON_PHOTOS_PATH = "/api/v1/observations/taxa/{taxonId}/photos"
+        // `search` is left out because GET /api/v1/taxons/search is another route, which this
+        // pattern would otherwise count as the read of a taxon.
+        const val TAXON_READ_PATH = "/api/v1/taxons/{id:(?!search$).+}"
+        const val TAXON_VERNACULAR_NAMES_PATH = "/api/v1/taxons/{id}/vernacular-names"
         const val TAXON_DESCRIPTION_PATH = "/api/v1/taxons/{id}/description"
         const val DESCRIPTION_SCHEMA_PATH = "/api/v1/description-schema"
         private val SECOND_NANOS = TimeUnit.SECONDS.toNanos(1)

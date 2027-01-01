@@ -66,12 +66,26 @@ class SecurityConfig(
         // GBIF, the same for every caller, and has its own rate limit per client address. GET on
         // the exact path only. Must precede the /api/** rule (matched top-down).
         .requestMatchers(HttpMethod.GET, "/api/v1/observations/photo-sources").permitAll()
+        // Public photos of a taxon: the route serves stored photos, the same for every caller, and
+        // reaches GBIF only through a guarded background fetch, for a registered species that has
+        // few photos. It has its own rate limit per client address. GET on this path only: the
+        // other routes under /api/v1/observations/taxa/ stay closed. Must precede the /api/** rule
+        // (matched top-down).
+        .requestMatchers(HttpMethod.GET, "/api/v1/observations/taxa/*/photos").permitAll()
         // Public description of a taxon and public description schema: both read stored data only,
         // answer the same to every caller and hold nothing about a person. Each has its own rate
         // limit per client address (ClientAddressRateLimitFilter). GET on these paths only. Must
         // precede the /api/** rule (matched top-down).
         .requestMatchers(HttpMethod.GET, "/api/v1/taxons/*/description").permitAll()
         .requestMatchers(HttpMethod.GET, ClientAddressRateLimitFilter.DESCRIPTION_SCHEMA_PATH).permitAll()
+        // Public read of a taxon and public read of its vernacular names: both read the referential
+        // only, answer the same to every caller and hold nothing about a person. Each has its own
+        // rate limit per client address (ClientAddressRateLimitFilter). The pattern of the taxon
+        // read also matches the literal /search path, which reads the caller and needs a token, so
+        // its rule comes first (matched top-down). All must precede the /api/** rule.
+        .requestMatchers(HttpMethod.GET, "/api/v1/taxons/search").authenticated()
+        .requestMatchers(HttpMethod.GET, "/api/v1/taxons/*").permitAll()
+        .requestMatchers(HttpMethod.GET, "/api/v1/taxons/*/vernacular-names").permitAll()
         // Public profile of a user: the id, the username and the member-since date of an account,
         // the same for every caller. The literal /me path is the profile of the caller and needs a
         // token, so its rule comes first (matched top-down).

@@ -172,6 +172,45 @@ class TaxonPersistenceAdapterArrowContractTest {
       }
   }
 
+  private fun storedNames(taxonId: String): List<String> =
+    jdbcClient.sql("select language || ':' || name || ':' || preferred from taxon_vernacular_name where taxon_id = :id order by 1")
+      .param("id", taxonId).query(String::class.java).list().filterNotNull()
+
+  // The names carry a prefix of their own, so that no search test of this class matches them.
+  @Test
+  fun `reads all the names of a taxon in every language but und, and writes nothing`() {
+      runBlocking {
+          insertTaxon("3170060", "Qallnames alpha", vernacularName = "Qvn beta")
+          addVernacular("3170060", "fra", "Qvn delta", preferred = false)
+          addVernacular("3170060", "eng", "Qvn alpha", preferred = true)
+          addVernacular("3170060", "deu", "Qvn gamma", preferred = false)
+          addVernacular("3170060", "und", "Qvn epsilon", preferred = false)
+          insertTaxon("3170061", "Qallnames beta", vernacularName = "Qvn other taxon")
+          val before = storedNames("3170060")
+
+          val names = (taxonPersistenceAdapter.findVernacularNames(taxonId(3170060L)) as Either.Right).value
+
+          assertThat(names.map { Triple(it.language, it.name.value, it.preferred) }.sortedBy { it.second }).containsExactly(
+              Triple("eng", "Qvn alpha", true),
+              Triple("fra", "Qvn beta", true),
+              Triple("fra", "Qvn delta", false),
+              Triple("deu", "Qvn gamma", false),
+          )
+          assertThat(before).hasSize(5)
+          assertThat(storedNames("3170060")).isEqualTo(before)
+      }
+  }
+
+  @Test
+  fun `a taxon without a name and an unknown taxon have no names`() {
+      runBlocking {
+          insertTaxon("3170062", "Qallnames gamma")
+
+          assertThat((taxonPersistenceAdapter.findVernacularNames(taxonId(3170062L)) as Either.Right).value).isEmpty()
+          assertThat((taxonPersistenceAdapter.findVernacularNames(taxonId(Long.MAX_VALUE)) as Either.Right).value).isEmpty()
+      }
+  }
+
   // Search tests share the container with the tests above, so each one inserts its own taxa
   // under a canonical name made unique by a per-test prefix, and searches for that prefix.
 

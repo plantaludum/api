@@ -46,12 +46,30 @@ internal class GetTaxonDescriptionUseCase(
         val defined = valueStore.valuesOf(query.taxonId).mapLeft { it.toApplicationError() }.bind()
             .filter { current.schema.defines(it.path.toSchemaPath(), it.value) }
 
+        val served = defined.filter(filter::keeps)
+
         TaxonDescriptionDtoOut(
             taxonId = query.taxonId,
             schemaVersion = current.schema.version.commit,
             filledCount = defined.size,
             verifiedCount = defined.count { it.verified },
-            sections = DescriptionTree(current, query.language.languages).of(defined.filter(filter::keeps)),
+            sections = DescriptionTree(current, query.language.languages, taxonIdsNamedIn(served)).of(served),
+        )
+    }
+
+    /**
+     * The id of the taxon of each name held by [values], for the names that exactly one accepted
+     * taxon has. One lookup for all the names, and none without a name.
+     *
+     * A failing lookup gives no id instead of an error: the description is complete without the
+     * ids, which only link a name to its taxon.
+     */
+    private suspend fun taxonIdsNamedIn(values: List<StoredValue>): Map<String, String> {
+        val names = values.mapNotNull { (it.value as? FieldValue.TaxonName)?.name }.toSet()
+        if (names.isEmpty()) return emptyMap()
+        return taxonLookup.acceptedTaxaByCanonicalName(names).fold(
+            { emptyMap() },
+            { accepted -> accepted.mapNotNull { (name, ids) -> ids.singleOrNull()?.let { name to it } }.toMap() },
         )
     }
 }
@@ -72,7 +90,11 @@ private enum class VerificationFilter {
 }
 
 /** Assembles the nodes that lead to the values of one description, in the order of the schema. */
-private class DescriptionTree(private val current: StoredSchema, private val languages: List<String>) {
+private class DescriptionTree(
+    private val current: StoredSchema,
+    private val languages: List<String>,
+    private val taxonIdsByName: Map<String, String>,
+) {
 
     fun of(values: List<StoredValue>): List<DescriptionNodeDtoOut> {
         val root = Draft(path = null, schemaPath = null, itemIndex = null)
@@ -138,7 +160,7 @@ private class DescriptionTree(private val current: StoredSchema, private val lan
         }
         is FieldValue.Range -> DescriptionValueDtoOut(min = value.min, max = value.max)
         is FieldValue.Text -> DescriptionValueDtoOut(text = value.text)
-        is FieldValue.TaxonName -> DescriptionValueDtoOut(name = value.name)
+        is FieldValue.TaxonName -> DescriptionValueDtoOut(name = value.name, taxonId = taxonIdsByName[value.name])
     }
 
     private fun node(path: DataPath, type: String, label: String?, openedBy: String?, children: List<DescriptionNodeDtoOut>) =

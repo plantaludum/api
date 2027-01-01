@@ -28,6 +28,8 @@ import org.plantaludum.base.observation.domain.MediaItem
 import org.plantaludum.base.observation.domain.MediaReusePolicy
 import org.plantaludum.base.observation.domain.MediaType
 import org.plantaludum.base.observation.domain.Observation
+import org.plantaludum.base.observation.domain.displayImage
+import org.plantaludum.common.application.pagination.PageQuery
 import org.plantaludum.common.enrichment.RefreshAttempt
 import org.plantaludum.common.enrichment.RefreshOutcome
 import org.springframework.beans.factory.annotation.Autowired
@@ -591,5 +593,90 @@ class ObservationPersistenceAdapterArrowContractTest {
     assertThat(second.containsAll(drawn.getValue("DRAW-BATCH-2"))).isTrue()
     assertThat(drawn.getValue("DRAW-BATCH-2").size).isEqualTo(2)
     assertThat(drawn.getValue("DRAW-BATCH-3")).isEmpty()
+  }
+
+  /** One stored observation of [date] with one image per licence of [licenses], in this order; returns its id. */
+  private fun insertDated(taxonId: String, date: String, speciesTaxonId: String? = null, licenses: List<String> = listOf("CC_BY")): Long {
+    val gbifId = nextGbifId.getAndIncrement()
+    val id = jdbcClient.sql(
+      "INSERT INTO observation (taxon_id, species_taxon_id, gbif_id, event_date) VALUES (:taxon, :species, :gbif, :date::date) RETURNING id",
+    ).param("taxon", taxonId).param("species", speciesTaxonId).param("gbif", gbifId).param("date", date).query(Long::class.java).single()
+    licenses.forEachIndexed { index, license ->
+      jdbcClient.sql(
+        "INSERT INTO observation_media (observation_id, type, url, license_type, license_rights_holder) " +
+          "VALUES (:observation, 'STILL_IMAGE', :url, :license, 'Jane Doe')",
+      ).param("observation", id).param("url", "https://example.org/$gbifId-$index.jpg").param("license", license).update()
+    }
+    return id
+  }
+
+  private fun photosPage(taxonId: String, page: Int = 0, size: Int = 20) = runBlocking {
+    (observationPersistenceAdapter.findDisplayablePage(taxonId, PageQuery(page, size)) as Either.Right).value
+  }
+
+  @Test
+  fun `the photos of a taxon are its displayable observations, the most recent first then the highest id, the same at each read`() {
+    val old = insertDated("PAGE-ORDER", "2020-03-01")
+    val sameDayFirst = insertDated("PAGE-ORDER", "2024-06-10")
+    val sameDaySecond = insertDated("PAGE-ORDER", "2024-06-10")
+    val recent = insertDated("PAGE-ORDER", "2025-01-05")
+    insertDated("PAGE-ORDER", "2026-01-01", licenses = listOf("ALL_RIGHTS_RESERVED", "NO_DERIVATIVES"))
+
+    val first = photosPage("PAGE-ORDER")
+    val second = photosPage("PAGE-ORDER")
+
+    assertThat(first.items.map { it.id.value }).isEqualTo(listOf(recent, sameDaySecond, sameDayFirst, old))
+    assertThat(first.totalElements).isEqualTo(4L)
+    assertThat(second.items.map { it.id.value }).isEqualTo(first.items.map { it.id.value })
+  }
+
+  @Test
+  fun `an observation with several photos is one item, shown with its reusable image of lowest id`() {
+    val id = insertDated("PAGE-MEDIA", "2024-06-10", licenses = listOf("ALL_RIGHTS_RESERVED", "CC_BY_NC", "CC0"))
+    val reusableMediaIds = jdbcClient
+      .sql("SELECT id FROM observation_media WHERE observation_id = :id AND license_type <> 'ALL_RIGHTS_RESERVED' ORDER BY id")
+      .param("id", id).query(Long::class.java).list()
+
+    val page = photosPage("PAGE-MEDIA")
+
+    assertThat(page.items.map { it.id.value }).isEqualTo(listOf(id))
+    assertThat(page.totalElements).isEqualTo(1L)
+    val image = page.items.single().displayImage()!!
+    assertThat(image.id).isEqualTo(reusableMediaIds.first())
+    assertThat(image.license.type).isEqualTo(LicenseType.CC_BY_NC)
+  }
+
+  @Test
+  fun `the photos of a variety count for its species, and an unknown taxon has an empty page`() {
+    val ofSpecies = insertDated("PAGE-SPECIES", "2024-05-01", speciesTaxonId = "PAGE-SPECIES")
+    val ofVariety = insertDated("PAGE-VARIETY", "2024-05-02", speciesTaxonId = "PAGE-SPECIES")
+
+    assertThat(photosPage("PAGE-SPECIES").items.map { it.id.value }).isEqualTo(listOf(ofVariety, ofSpecies))
+    assertThat(photosPage("PAGE-SPECIES").totalElements).isEqualTo(2L)
+    assertThat(photosPage("PAGE-VARIETY").items.map { it.id.value }).isEqualTo(listOf(ofVariety))
+    val unknown = photosPage("PAGE-NONE")
+    assertThat(unknown.items).isEmpty()
+    assertThat(unknown.totalElements).isEqualTo(0L)
+    assertThat(unknown.totalPages).isEqualTo(0)
+  }
+
+  @Test
+  fun `the photos of a taxon are cut in pages that keep the total, also after the last page`() {
+    val ids = (1..5).map { insertDated("PAGE-CUT", "2024-05-0$it") }.reversed()
+
+    val first = photosPage("PAGE-CUT", page = 0, size = 2)
+    val last = photosPage("PAGE-CUT", page = 2, size = 2)
+    val after = photosPage("PAGE-CUT", page = 3, size = 2)
+    val clamped = photosPage("PAGE-CUT", page = -1, size = 500)
+
+    assertThat(first.items.map { it.id.value }).isEqualTo(ids.take(2))
+    assertThat(first.totalElements).isEqualTo(5L)
+    assertThat(first.totalPages).isEqualTo(3)
+    assertThat(last.items.map { it.id.value }).isEqualTo(ids.drop(4))
+    assertThat(after.items).isEmpty()
+    assertThat(after.totalElements).isEqualTo(5L)
+    assertThat(clamped.page).isEqualTo(0)
+    assertThat(clamped.size).isEqualTo(100)
+    assertThat(clamped.items.map { it.id.value }).isEqualTo(ids)
   }
 }

@@ -49,6 +49,10 @@ internal class FakeFindTaxonPort(
   override suspend fun findByIds(ids: List<TaxonId>, language: LanguagePreference): Either<WorkflowError, List<Taxon>> =
     Either.Right(ids.mapNotNull { taxa[it.value] })
 
+  /** The names of the seeded taxon in every language, where the real adapter reads them apart. */
+  override suspend fun findVernacularNames(id: TaxonId): Either<WorkflowError, List<VernacularName>> =
+    Either.Right(taxa[id.value]?.vernacularNames.orEmpty().filter { it.language != VernacularName.UNDETERMINED })
+
   override suspend fun findSpeciesByCanonicalNames(names: Collection<String>): Either<WorkflowError, List<Taxon>> =
     Either.Right(taxa.values.filter { it.rank.isSpecies && it.scientificName.canonical.value in names }.sortedBy { it.id.value })
 

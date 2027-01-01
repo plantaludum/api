@@ -37,6 +37,7 @@ import kotlinx.serialization.encoding.*
  * @param max Maximum of a range. Equal to the minimum for a single number.
  * @param text Content of a text field.
  * @param name Scientific name held by a taxon name field, as it was entered.
+ * @param taxonId For a taxon name field, the Catalogue of Life id of the accepted taxon whose canonical name is exactly `name`. Null when no taxon or several taxa have this name, when the referential could not be read, and for the other kinds.
  */
 @Serializable
 
@@ -55,7 +56,10 @@ data class DescriptionValueDtoOut (
     @SerialName(value = "text") val text: kotlin.String? = null,
 
     /* Scientific name held by a taxon name field, as it was entered. */
-    @SerialName(value = "name") val name: kotlin.String? = null
+    @SerialName(value = "name") val name: kotlin.String? = null,
+
+    /* For a taxon name field, the Catalogue of Life id of the accepted taxon whose canonical name is exactly `name`. Null when no taxon or several taxa have this name, when the referential could not be read, and for the other kinds. */
+    @SerialName(value = "taxonId") val taxonId: kotlin.String? = null
 
 ) {
 

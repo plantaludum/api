@@ -18,6 +18,7 @@ internal fun Taxon.toClassificationDtoOut(): ClassificationDtoOut = Classificati
 internal fun Taxon.toDtoOut(language: LanguagePreference): TaxonDtoOut = TaxonDtoOut(
   id = id.value,
   scientificName = scientificName.full.value,
+  canonicalName = scientificName.canonical.value,
   classification = toClassificationDtoOut(),
   vernacularName = vernacularNames.displayNameIn(language)?.name?.value,
 )

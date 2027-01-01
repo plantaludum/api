@@ -1138,7 +1138,7 @@
           "taxa"
         ],
         "summary": "Get a taxon by id",
-        "description": "Returns a taxon and its classification by its Catalogue of Life id.",
+        "description": "Returns a taxon of any rank, with its full scientific name, its classification and one vernacular name, by its Catalogue of Life id. Not paginated. Public: no token is needed, and the answer is the same with one, whatever the roles. Limited to 60 requests per minute per client address, over all taxa.",
         "operationId": "getTaxon",
         "parameters": [
           {
@@ -1172,8 +1172,114 @@
               }
             }
           },
+          "401": {
+            "description": "A token was sent and it is invalid or expired."
+          },
           "404": {
-            "description": "No taxon with this id.",
+            "description": "No taxon of the referential has this id, or it cannot be a taxon id (code `TAXON_NOT_FOUND`).",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApplicationError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests from this client address (code `TOO_MANY_REQUESTS`). The `Retry-After` header gives the seconds to wait.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before the next request.",
+                "style": "simple",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApplicationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/taxons/{id}/vernacular-names": {
+      "get": {
+        "tags": [
+          "taxa"
+        ],
+        "summary": "Get all the vernacular names of a taxon",
+        "description": "Returns every vernacular name kept for a taxon of any rank, in every language, grouped by language. Names without a known language are not served. Not paginated: the whole list is in one response. Order of the groups: the requested languages in the order of the request, then English when it was not requested, then the other languages by language code. Order in a group: the preferred name, then alphabetical order, an accented letter sorting with its base letter. Public: no token is needed, and the answer is the same with one, whatever the roles. Limited to 60 requests per minute per client address, over all taxa.",
+        "operationId": "getTaxonVernacularNames",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Catalogue of Life id of the taxon.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "example": "3W7ZK"
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "description": "Languages that come first in the answer, as a BCP 47 weighted list. It changes the order of the groups only: every language is served. Never causes a 400.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The names of the taxon; `groups` is empty when the taxon has no name.",
+            "headers": {
+              "Vary": {
+                "description": "`Accept-Language`: the order of the groups depends on it.",
+                "style": "simple",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaxonVernacularNamesDtoOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "A token was sent and it is invalid or expired."
+          },
+          "404": {
+            "description": "No taxon of the referential has this id, or it cannot be a taxon id (code `TAXON_NOT_FOUND`).",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApplicationError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests from this client address (code `TOO_MANY_REQUESTS`). The `Retry-After` header gives the seconds to wait.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before the next request.",
+                "style": "simple",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
             "content": {
               "*/*": {
                 "schema": {
@@ -1860,6 +1966,86 @@
                   "items": {
                     "$ref": "#/components/schemas/UserQuizProgressionDtoOut"
                   }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/observations/taxa/{taxonId}/photos": {
+      "get": {
+        "tags": [
+          "observations"
+        ],
+        "summary": "List the photos of a taxon",
+        "description": "The stored observations of a taxon that have a displayable photo, one item per observation with one image, its credit and licence, the date and, when known, the local time, the country code, the place name and the institution. The observations of a lower taxon, such as a variety, count for their species. Coordinates and the address of the source page are not served. Paginated with `page` and `size`; a value out of range is brought back into range, so no parameter value is refused, and a page after the last one is empty with the real total. Default order: observation date, the most recent first, then observation id, the highest first, so that two reads of unchanged data give the same order. An id that no taxon has, or a taxon without a stored photo, answers an empty page, never a 404. The read serves stored photos only and never calls GBIF during the request. A read of the first page of a species of the taxonomic reference that has fewer than 20 such observations queues a guarded background fetch from GBIF; when the species has none, the read waits for that fetch for at most a few seconds, then serves what is stored. `pending` tells whether a fetch is still waiting or running: reading again later then returns the photos stored in the meantime. Public: no token is needed, and the content is the same with one, whatever the roles. Rate limited per client address.",
+        "operationId": "getTaxonPhotos",
+        "parameters": [
+          {
+            "name": "taxonId",
+            "in": "path",
+            "description": "Catalogue of Life id of the taxon.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "example": "3W7ZK"
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "description": "Zero-based page index; a negative value is read as 0.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "default": 0
+            },
+            "example": 0
+          },
+          {
+            "name": "size",
+            "in": "query",
+            "description": "Page size, 1 to 100; a value out of range is brought back into it.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "default": 20
+            },
+            "example": 20
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "One page of photos, possibly empty.",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaxonPhotoPageDtoOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "A token was sent and is invalid or expired."
+          },
+          "429": {
+            "description": "Too many requests from this client address (TOO_MANY_REQUESTS). The `Retry-After` header gives the seconds to wait.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before the next request.",
+                "style": "simple",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApplicationError"
                 }
               }
             }
@@ -3686,7 +3872,12 @@
           },
           "scientificName": {
             "type": "string",
-            "description": "Canonical scientific name.",
+            "description": "Full scientific name, with its authorship when known.",
+            "example": "Bellis perennis L."
+          },
+          "canonicalName": {
+            "type": "string",
+            "description": "Scientific name without its authorship, as stored in the referential; null when it is not known.",
             "example": "Bellis perennis"
           },
           "classification": {
@@ -3702,6 +3893,68 @@
           "classification",
           "id",
           "scientificName"
+        ]
+      },
+      "TaxonVernacularNamesDtoOut": {
+        "type": "object",
+        "description": "Every vernacular name kept for a taxon, grouped by language.",
+        "properties": {
+          "taxonId": {
+            "type": "string",
+            "description": "Catalogue of Life id of the taxon.",
+            "example": "3W7ZK"
+          },
+          "groups": {
+            "type": "array",
+            "description": "One group per language that has a name; empty when the taxon has no name. First the requested languages in the order of the request, then English when it was not requested, then the other languages by language code.",
+            "items": {
+              "$ref": "#/components/schemas/VernacularNameGroupDtoOut"
+            }
+          }
+        },
+        "required": [
+          "groups",
+          "taxonId"
+        ]
+      },
+      "VernacularNameDtoOut": {
+        "type": "object",
+        "description": "One vernacular name of a taxon.",
+        "properties": {
+          "name": {
+            "type": "string",
+            "example": "Coquelicot"
+          },
+          "preferred": {
+            "type": "boolean",
+            "description": "True for the name to prefer in its language. At most one name per language is preferred."
+          }
+        },
+        "required": [
+          "name",
+          "preferred"
+        ]
+      },
+      "VernacularNameGroupDtoOut": {
+        "type": "object",
+        "description": "The vernacular names of a taxon in one language.",
+        "properties": {
+          "language": {
+            "type": "string",
+            "description": "Language of the names: the two-letter ISO 639-1 code when the language has one, else its three-letter ISO 639-3 code.",
+            "example": "fr"
+          },
+          "names": {
+            "type": "array",
+            "description": "Names in this language, never empty: the preferred name first, then the others in alphabetical order, an accented letter sorting with its base letter.",
+            "items": {
+              "$ref": "#/components/schemas/VernacularNameDtoOut"
+            }
+          }
+        },
+        "required": [
+          "language",
+          "names"
         ]
       },
       "ChosenOptionDtoOut": {
@@ -3861,6 +4114,11 @@
           "name": {
             "type": "string",
             "description": "Scientific name held by a taxon name field, as it was entered."
+          },
+          "taxonId": {
+            "type": "string",
+            "description": "For a taxon name field, the Catalogue of Life id of the accepted taxon whose canonical name is exactly `name`. Null when no taxon or several taxa have this name, when the referential could not be read, and for the other kinds.",
+            "example": "3W7ZK"
           }
         }
       },
@@ -4355,6 +4613,56 @@
         "required": [
           "items",
           "page",
+          "size",
+          "totalElements",
+          "totalPages"
+        ]
+      },
+      "TaxonPhotoPageDtoOut": {
+        "type": "object",
+        "description": "A page of the photos of a taxon, one item per observation; `totalPages` derives from `totalElements` and `size`.",
+        "properties": {
+          "items": {
+            "type": "array",
+            "description": "Observations of this page, each with one displayable image: the most recent observation date first, then the highest observation id.",
+            "items": {
+              "$ref": "#/components/schemas/SpeciesObservationDtoOut"
+            }
+          },
+          "page": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Zero-based page index actually served (clamped to >= 0).",
+            "example": 0
+          },
+          "size": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Page size actually served (clamped to 1..100).",
+            "example": 20
+          },
+          "totalElements": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Number of stored observations of the taxon with a displayable image, across all pages.",
+            "example": 45
+          },
+          "totalPages": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Number of pages for this size.",
+            "example": 3
+          },
+          "pending": {
+            "type": "boolean",
+            "description": "True while photos of this taxon are being fetched from GBIF: a fetch is waiting or running when the API answers. Reading again a few seconds later can then return more photos. False when nothing is being fetched.",
+            "example": false
+          }
+        },
+        "required": [
+          "items",
+          "page",
+          "pending",
           "size",
           "totalElements",
           "totalPages"

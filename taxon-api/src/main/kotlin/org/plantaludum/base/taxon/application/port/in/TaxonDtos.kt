@@ -6,8 +6,14 @@ import io.swagger.v3.oas.annotations.media.Schema
 data class TaxonDtoOut(
     @get:Schema(description = "Catalogue of Life id of the taxon.", example = "3W7ZK")
     val id: String,
-    @get:Schema(description = "Canonical scientific name.", example = "Bellis perennis")
+    @get:Schema(description = "Full scientific name, with its authorship when known.", example = "Bellis perennis L.")
     val scientificName: String,
+    @get:Schema(
+        description = "Scientific name without its authorship, as stored in the referential; null when it is not known.",
+        nullable = true,
+        example = "Bellis perennis",
+    )
+    val canonicalName: String? = null,
     val classification: ClassificationDtoOut,
     @get:Schema(
         description = "Vernacular name in the first requested language that has one, else in English, else " +

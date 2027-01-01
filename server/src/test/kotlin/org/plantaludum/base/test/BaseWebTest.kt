@@ -69,6 +69,13 @@ open class BaseWebTest {
     return tokenValue
   }
 
+  /** Registers a token that was valid and has expired, and returns its value. */
+  protected fun expiredTokenFor(tokenValue: String, roles: List<String> = emptyList()): String {
+    tokenFor(tokenValue, roles = roles)
+    (jwtDecoder as FakeJwtDecoder).expire(tokenValue)
+    return tokenValue
+  }
+
   protected fun get(path: String, token: String? = null, acceptLanguage: String? = null): Response =
     RestAssured.given().baseUri("http://localhost:$port").apply {
       token?.let { header("Authorization", "Bearer $it") }

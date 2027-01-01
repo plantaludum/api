@@ -18,7 +18,9 @@ import org.plantaludum.base.taxon.application.port.out.FindTaxonPort
 import org.plantaludum.base.taxon.application.port.out.TaxonEventPort
 import org.plantaludum.base.taxon.application.port.out.TaxonMediaPort
 import org.plantaludum.base.taxon.application.workflows.FindTaxaByCanonicalNamesUseCase
+import org.plantaludum.base.taxon.application.port.`in`.TaxonVernacularNamesPort
 import org.plantaludum.base.taxon.application.workflows.GetTaxonUseCase
+import org.plantaludum.base.taxon.application.workflows.GetTaxonVernacularNamesUseCase
 import org.plantaludum.base.taxon.application.workflows.ImportColdpUseCase
 import org.plantaludum.base.taxon.application.workflows.ResolveObservationTaxaUseCase
 import org.plantaludum.base.taxon.application.workflows.SearchTaxaUseCase
@@ -36,6 +38,10 @@ class TaxonApiConfig {
   @Bean
   internal fun searchTaxaPort(findTaxonPort: FindTaxonPort, taxonMediaPort: TaxonMediaPort): SearchTaxaPort =
     SearchTaxaUseCase(findTaxonPort, taxonMediaPort)
+
+  @Bean
+  internal fun taxonVernacularNamesPort(findTaxonPort: FindTaxonPort): TaxonVernacularNamesPort =
+    GetTaxonVernacularNamesUseCase(findTaxonPort)
 
   @Bean
   internal fun coldpSourcePort(): ColdpSourcePort = ColdpFileReader()

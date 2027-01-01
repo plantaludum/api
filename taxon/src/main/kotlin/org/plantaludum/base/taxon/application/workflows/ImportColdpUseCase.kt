@@ -15,6 +15,7 @@ import org.plantaludum.base.taxon.application.port.out.StagedVernacularName
 import org.plantaludum.base.taxon.application.port.out.TaxonBulkLoadPort
 import org.plantaludum.base.taxon.application.port.out.TaxonLoadSession
 import org.plantaludum.base.taxon.domain.Taxon
+import org.plantaludum.base.taxon.domain.VernacularName
 import org.plantaludum.common.application.error.ApplicationError
 import org.plantaludum.common.logging.LoggerDelegate
 import org.plantaludum.common.workflow.WorkflowError
@@ -191,7 +192,7 @@ internal class ImportColdpUseCase(
 
   private companion object {
     const val PROVISIONALLY_ACCEPTED = "provisionally accepted"
-    const val UNDETERMINED_LANGUAGE = "und"
+    const val UNDETERMINED_LANGUAGE = VernacularName.UNDETERMINED
     const val PROGRESS_EVERY = 100_000L
 
     const val MALFORMED = "malformed line"

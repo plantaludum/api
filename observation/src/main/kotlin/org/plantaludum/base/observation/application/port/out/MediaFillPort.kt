@@ -28,6 +28,12 @@ internal sealed interface FillLane {
 
     /** A quiz detail: served in the order of the requests. */
     data object Detail : FillLane
+
+    /**
+     * The photos of a taxon: queued and filled as for a [Detail], with a switch of its own, so
+     * that it works while the fills of the quiz detail are off.
+     */
+    data object Photos : FillLane
 }
 
 internal sealed interface MediaFillResult {

@@ -76,6 +76,14 @@ data class DescriptionValueDtoOut(
     val text: String? = null,
     @get:Schema(description = "Scientific name held by a taxon name field, as it was entered.", nullable = true)
     val name: String? = null,
+    @get:Schema(
+        description = "For a taxon name field, the Catalogue of Life id of the accepted taxon whose canonical " +
+            "name is exactly `name`. Null when no taxon or several taxa have this name, when the referential " +
+            "could not be read, and for the other kinds.",
+        nullable = true,
+        example = "3W7ZK",
+    )
+    val taxonId: String? = null,
 )
 
 @Schema(description = "One chosen option of a choice value.")

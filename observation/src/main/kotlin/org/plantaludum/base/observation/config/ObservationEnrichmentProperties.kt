@@ -13,6 +13,7 @@ class ObservationEnrichmentProperties(
   val media: MediaProperties = MediaProperties(),
   val detail: DetailProperties = DetailProperties(),
   val search: SearchProperties = SearchProperties(),
+  val photos: PhotosProperties = PhotosProperties(),
 ) {
   class MediaProperties(
     val guardTtl: Duration = Duration.ofDays(30),
@@ -73,5 +74,18 @@ class ObservationEnrichmentProperties(
     val maxQueue: Int = 30,
     /** Search fills in a row after which a waiting quiz detail fill goes first. */
     val burst: Int = 3,
+  )
+
+  /**
+   * Background fill asked by the read of the photos of a taxon, for a registered species with few
+   * stored photos. It uses the queue and the fetch settings of [DetailProperties], and works while
+   * the detail fill is off.
+   */
+  class PhotosProperties(
+    val enabled: Boolean = true,
+    /** A species is filled when it has fewer observations with a displayable image than this. */
+    val topUpBelow: Int = 20,
+    /** How long a read of a species without any photo waits for its fill before answering. */
+    val waitBudget: Duration = Duration.ofSeconds(4),
   )
 }

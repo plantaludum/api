@@ -77,11 +77,14 @@ internal class FakeTaxonLookup(
     private val taxonIds: Set<String> = emptySet(),
 ) : TaxonLookupPort {
     var failure: DescriptionFailure? = null
+
+    /** Fails the lookup by name only, where [failure] fails every lookup. */
+    var nameFailure: DescriptionFailure? = null
     val nameCalls = mutableListOf<Set<String>>()
 
     override suspend fun acceptedTaxaByCanonicalName(names: Collection<String>): Either<DescriptionFailure, Map<String, List<String>>> {
         nameCalls += names.toSet()
-        return failure?.left() ?: acceptedByName.filterKeys { it in names }.right()
+        return (failure ?: nameFailure)?.left() ?: acceptedByName.filterKeys { it in names }.right()
     }
 
     override suspend fun existing(taxonIds: Collection<String>): Either<DescriptionFailure, Set<String>> =

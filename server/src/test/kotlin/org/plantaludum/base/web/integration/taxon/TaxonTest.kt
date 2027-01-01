@@ -48,8 +48,33 @@ class TaxonTest : BaseWebTest() {
       .extract()
 
     assertThat(response.jsonPath().getString("id")).isEqualTo("TT51")
+    assertThat(response.jsonPath().getString("scientificName")).isEqualTo("Papaver rhoeas L.")
+    assertThat(response.jsonPath().getString("canonicalName")).isEqualTo("Papaver rhoeas")
     assertThat(response.jsonPath().getString("classification.family")).isEqualTo("Papaveraceae")
     assertThat(response.jsonPath().getMap<String, Any>("").containsKey("gbifReference")).isEqualTo(false)
+  }
+
+  @Test
+  fun `a taxon is public and the same for every caller, and an expired token answers 401`() {
+    insertTaxon("TT54")
+
+    val anonymous = get("/api/v1/taxons/TT54").then().statusCode(200).extract().asString()
+
+    assertThat(anonymous.contains("Papaver rhoeas L.")).isEqualTo(true)
+    assertThat(get("/api/v1/taxons/TT54", tokenFor("token-user-5", roles = listOf("USER"))).then().statusCode(200).extract().asString())
+      .isEqualTo(anonymous)
+    assertThat(get("/api/v1/taxons/TT54", tokenFor("token-no-role-5")).then().statusCode(200).extract().asString())
+      .isEqualTo(anonymous)
+    get("/api/v1/taxons/TT54", expiredTokenFor("token-expired-5", roles = listOf("USER"))).then().statusCode(401)
+    get("/api/v1/taxons/TT54", "token-unknown-5").then().statusCode(401)
+  }
+
+  @Test
+  fun `fetching an unknown or malformed taxon id without a token returns 404`() {
+    listOf("ZZZZZZZ", "not_an_id").forEach { id ->
+      val response = get("/api/v1/taxons/$id").then().statusCode(404).extract()
+      assertThat(response.jsonPath().getString("code"), name = "id $id").isEqualTo("TAXON_NOT_FOUND")
+    }
   }
 
   @Test

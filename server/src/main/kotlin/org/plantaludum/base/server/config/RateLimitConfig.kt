@@ -7,6 +7,9 @@ import org.plantaludum.base.server.ratelimit.FeedbackRateLimitProperties
 import org.plantaludum.base.server.ratelimit.PhotoSourcesRateLimitProperties
 import org.plantaludum.base.server.ratelimit.RandomImagesRateLimitProperties
 import org.plantaludum.base.server.ratelimit.TaxonDescriptionRateLimitProperties
+import org.plantaludum.base.server.ratelimit.TaxonPhotosRateLimitProperties
+import org.plantaludum.base.server.ratelimit.TaxonReadRateLimitProperties
+import org.plantaludum.base.server.ratelimit.TaxonVernacularNamesRateLimitProperties
 import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.boot.web.servlet.FilterRegistrationBean
 import org.springframework.boot.security.autoconfigure.web.servlet.SecurityFilterProperties
@@ -19,6 +22,9 @@ import org.springframework.context.annotation.Profile
 @EnableConfigurationProperties(
     RandomImagesRateLimitProperties::class,
     PhotoSourcesRateLimitProperties::class,
+    TaxonPhotosRateLimitProperties::class,
+    TaxonReadRateLimitProperties::class,
+    TaxonVernacularNamesRateLimitProperties::class,
     TaxonDescriptionRateLimitProperties::class,
     DescriptionSchemaRateLimitProperties::class,
     FeedbackRateLimitProperties::class,
@@ -32,6 +38,18 @@ class RateLimitConfig {
     @Bean
     fun photoSourcesRateLimitFilter(properties: PhotoSourcesRateLimitProperties): FilterRegistrationBean<ClientAddressRateLimitFilter> =
         beforeSecurity(ClientAddressRateLimitFilter.PHOTO_SOURCES_PATH, "photo sources", properties)
+
+    @Bean
+    fun taxonPhotosRateLimitFilter(properties: TaxonPhotosRateLimitProperties): FilterRegistrationBean<ClientAddressRateLimitFilter> =
+        beforeSecurity(ClientAddressRateLimitFilter.TAXON_PHOTOS_PATH, "taxon photos", properties, mapping = "/api/v1/observations/taxa/*")
+
+    @Bean
+    fun taxonReadRateLimitFilter(properties: TaxonReadRateLimitProperties): FilterRegistrationBean<ClientAddressRateLimitFilter> =
+        beforeSecurity(ClientAddressRateLimitFilter.TAXON_READ_PATH, "taxa", properties, mapping = "/api/v1/taxons/*")
+
+    @Bean
+    fun taxonVernacularNamesRateLimitFilter(properties: TaxonVernacularNamesRateLimitProperties): FilterRegistrationBean<ClientAddressRateLimitFilter> =
+        beforeSecurity(ClientAddressRateLimitFilter.TAXON_VERNACULAR_NAMES_PATH, "vernacular names", properties, mapping = "/api/v1/taxons/*")
 
     @Bean
     fun taxonDescriptionRateLimitFilter(properties: TaxonDescriptionRateLimitProperties): FilterRegistrationBean<ClientAddressRateLimitFilter> =
