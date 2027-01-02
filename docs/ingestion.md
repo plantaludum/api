@@ -169,8 +169,8 @@ The descriptions come from [Botascopia](https://botascopia.inria.fr). Two inputs
 - the **scheme repository** (`https://gitlab.inria.fr/botascopia/model.git`), which defines the
   questions of a description. [The schema script](#the-schema-script) turns one commit of it
   into a schema file;
-- a **data export**, a CSV file with one line per answer. It is not public: the Botascopia team
-  provides it.
+- a **data export**, a CSV file with one line per answer, downloaded from the
+  [Botascopia site](https://botascopia.inria.fr).
 
 Neither is committed. Keep the clone, the schema file and the export under the git-ignored
 `inputs/` directory.
